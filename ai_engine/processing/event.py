@@ -855,6 +855,26 @@ def extract_fundamental_events(
     )
 
 
+def future_events_unavailable(ticker: str, exc_or_msg: Any) -> Dict[str, Any]:
+    """Build the failure marker that future_events_failed() recognises.
+
+    Every loader (processing service, brief context, /api/data/future-events) must
+    build it here: the earnings-missing flag reads these exact keys, and hand-written
+    copies drifting apart is how that flag silently broke before.
+    """
+    if isinstance(exc_or_msg, BaseException):
+        detail = f"{type(exc_or_msg).__name__}: {exc_or_msg}"
+    else:
+        detail = str(exc_or_msg)
+    return {
+        "ticker": ticker,
+        "events": None,
+        "count": None,
+        "available": False,
+        "error": f"Upcoming events unavailable: {detail}",
+    }
+
+
 def future_events_failed(future_events: Any) -> bool:
     """True when a future-events payload is a failure marker rather than a real calendar.
 

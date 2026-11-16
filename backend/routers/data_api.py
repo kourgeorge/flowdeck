@@ -29,6 +29,7 @@ from api_docs import (
 )
 from api_docs_examples import EXAMPLES as _EVENTS_EXAMPLES
 from auth import get_current_user
+from ai_engine.processing.event import future_events_unavailable
 from data_layer import get_data_gateway
 from services.share_service import get_share_url
 
@@ -655,7 +656,7 @@ async def data_future_events(ticker: str):
         return await asyncio.to_thread(_gateway().get_future_events, ticker)
     except Exception as e:
         # events is null, not [], so a Yahoo failure can't be read as "nothing coming up".
-        return {"ticker": ticker.upper(), "events": None, "count": None, "available": False, "error": str(e)}
+        return future_events_unavailable(ticker.upper(), e)
 
 @fundamentals_router.get(
     "/similar-tickers/{ticker}",
