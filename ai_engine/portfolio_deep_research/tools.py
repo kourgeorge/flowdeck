@@ -9,6 +9,7 @@ from typing import Any, List, Optional
 from langchain_core.tools import tool
 
 from ai_engine import serpapi_client
+from ai_engine.report_meta import pick_recommendation_meta
 
 from ai_engine.tradingagents.agents.utils.core_stock_tools import get_ticker_data
 from ai_engine.tradingagents.agents.utils.technical_indicators_tools import get_indicators
@@ -71,14 +72,14 @@ def get_latest_reports(tickers: str) -> str:
             continue
         types = list(reports.keys())
         takeaways = []
-        rec = None
-        for rt, data in reports.items():
-            kt = data.get("key_takeaways") or []
+        for data in reports.values():
+            kt = (data or {}).get("key_takeaways") or []
             if kt:
                 takeaways.extend(kt[:2])
-            if rt == "final_trade_decision" and data.get("recommendation"):
-                rec = data.get("recommendation")
-        rec = rec or reports.get("investment_plan", {}).get("recommendation") or "—"
+        # Same pick as the ticker page, watchlist, chat and figures, so the AI is not
+        # told an old final_trade_decision call that the rest of the app does not show.
+        _rec_key, rec_meta = pick_recommendation_meta(reports)
+        rec = rec_meta.get("recommendation") or "—"
         lines.append(
             f"{t} (run {report_date}): {', '.join(types)}. Recommendation: {rec}. "
             + ("Key takeaways: " + "; ".join(takeaways[:3]) if takeaways else "")
