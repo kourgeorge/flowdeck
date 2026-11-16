@@ -156,6 +156,11 @@ def _analyze_task_complexity(
             content = content.strip()
         
         result = json.loads(content)
+        # Valid JSON is not enough: a model that answers ["long-horizon"] or
+        # "simple" would crash planning_node's .get() and fail the whole chat
+        # turn, so treat any non-object reply like unparseable JSON.
+        if not isinstance(result, dict):
+            raise ValueError(f"complexity reply is not a JSON object: {type(result).__name__}")
         logger.info("Task complexity analysis: %s", result)
         return result
     except Exception as exc:
@@ -208,9 +213,16 @@ def _create_task_plan(
             content = content.strip()
         
         plan = json.loads(content)
-        
+        # A plan that parses but isn't an object, or whose todos aren't a list
+        # of objects, can't be shown or executed; fall back like bad JSON.
+        if not isinstance(plan, dict):
+            raise ValueError(f"plan reply is not a JSON object: {type(plan).__name__}")
+        todos = plan.get("todos")
+        if not isinstance(todos, list) or not all(isinstance(t, dict) for t in todos):
+            raise ValueError("plan reply has no usable todos list")
+
         # Add status field to each todo
-        for todo in plan.get("todos", []):
+        for todo in todos:
             todo["status"] = "pending"
             todo["actual_tools_used"] = []
         
@@ -319,12 +331,12 @@ def planning_node(state: AgentState, config: RunnableConfig) -> Dict[str, Any]:
     return {
         "task_type": "long-horizon",
         "planning_phase": "awaiting_approval",
-        "todo_list": plan["todos"],
+        "todo_list": plan.get("todos", []),
         "plan_approved": False,
         "current_step": 0,
         "discoveries": [],
         "messages": [SystemMessage(
-            content=f"[PLAN_CREATED] {plan['explanation']}\n\nEstimated duration: {plan.get('estimated_duration', 'unknown')}"
+            content=f"[PLAN_CREATED] {plan.get('explanation', '')}\n\nEstimated duration: {plan.get('estimated_duration', 'unknown')}"
         )]
     }
 

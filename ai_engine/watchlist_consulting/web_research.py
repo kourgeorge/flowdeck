@@ -130,6 +130,10 @@ Extract key learnings and generate follow-up questions. Return a JSON object wit
         content = content.split("```")[1]
     try:
         out = json.loads(content)
+        if not isinstance(out, dict):
+            # Valid JSON of the wrong shape (e.g. a bare list) carries no
+            # learnings we can trust; same outcome as unparseable JSON.
+            return {"learnings": [], "follow_up_questions": []}
         return {
             "learnings": out.get("learnings") or [],
             "follow_up_questions": out.get("follow_up_questions") or [],
