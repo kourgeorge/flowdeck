@@ -12,7 +12,7 @@ import urllib.request
 import urllib.parse
 import json
 
-from ai_engine.report_meta import pick_recommendation_meta
+from ai_engine.report_meta import RECOMMENDATION_SOURCE_ORDER, pick_recommendation_meta
 
 
 def _fetch_via_http(base_url: str, path: str, params: Optional[Dict[str, str]] = None) -> Any:
@@ -51,6 +51,30 @@ def fetch_figure_data_via_http(tickers: List[str], base_url: str) -> Dict[str, D
         except Exception as e:
             result[t]["financial_charts"] = {"ticker": t, "error": str(e)}
     return result
+
+
+_RETURN_FIELDS = ("expected_return_pct", "bear_case_return_pct", "bull_case_return_pct")
+
+
+def _has_returns(meta: Any) -> bool:
+    return isinstance(meta, dict) and any(meta.get(f) is not None for f in _RETURN_FIELDS)
+
+
+def _pick_returns_meta(reports: Dict[str, Any], rec_key: Optional[str]) -> Dict[str, Any]:
+    """Metadata to read the expected/bear/bull returns from, taken as one block.
+
+    The returns must come from the report that made the recommendation, otherwise one
+    figure row can show investment_plan's HOLD next to an old final_trade_decision's
+    BUY-sized upside. Only when that report has no return figures at all (or no report
+    made a call) do we fall back to the first report, in the same source order, that
+    has any; all three fields still come from that one report, never mixed.
+    """
+    if rec_key and _has_returns(reports.get(rec_key)):
+        return reports[rec_key]
+    for key in RECOMMENDATION_SOURCE_ORDER:
+        if _has_returns(reports.get(key)):
+            return reports[key]
+    return {}
 
 
 def build_figure_data_and_payload(
@@ -94,14 +118,12 @@ def build_figure_data_and_payload(
         rep = existing_reports.get(t) or {}
         reports = rep.get("reports") or {}
         if isinstance(reports, dict):
-            ftd = reports.get("final_trade_decision") or {}
-            tip = reports.get("investment_plan") or {}
-            _rec_key, rec_meta = pick_recommendation_meta(reports)
+            rec_key, rec_meta = pick_recommendation_meta(reports)
             if rec_meta:
                 entry["recommendation"] = rec_meta["recommendation"]
-            entry["expected_return_pct"] = ftd.get("expected_return_pct") or tip.get("expected_return_pct")
-            entry["bear_case_return_pct"] = ftd.get("bear_case_return_pct") or tip.get("bear_case_return_pct")
-            entry["bull_case_return_pct"] = ftd.get("bull_case_return_pct") or tip.get("bull_case_return_pct")
+            returns_meta = _pick_returns_meta(reports, rec_key)
+            for field in _RETURN_FIELDS:
+                entry[field] = returns_meta.get(field)
         entries.append(entry)
 
     payload = {"user": {}, "tickers": tickers, "entries": entries}

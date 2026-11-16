@@ -107,3 +107,84 @@ def test_no_recommendation_anywhere_gives_none():
     assert entry["recommendation"] is None
     assert entry["confidence"] is None
     assert entry["bull_viewpoint"] is None
+
+
+# --- Portfolio deep research: get_latest_reports and the figure rows ---
+
+import io
+import json
+import urllib.request
+
+from ai_engine.portfolio_deep_research import tools as pdr_tools
+from ai_engine.portfolio_deep_research.figures import build_figure_data_and_payload
+
+
+def _latest_reports_line(monkeypatch, reports):
+    monkeypatch.setenv("INFO_SERVICE_URL", "http://info.test")
+    body = json.dumps(
+        {"tickers": {"AAPL": {"report_date": "2026-11-01", "reports": reports}}}
+    ).encode()
+    monkeypatch.setattr(
+        urllib.request, "urlopen", lambda req, timeout=None: io.BytesIO(body)
+    )
+    return pdr_tools.get_latest_reports.invoke({"tickers": "AAPL"})
+
+
+def test_latest_reports_prefers_investment_plan_over_final_trade_decision(monkeypatch):
+    out = _latest_reports_line(monkeypatch, {
+        "investment_plan": {"recommendation": "HOLD"},
+        "final_trade_decision": {"recommendation": "BUY"},
+    })
+    assert "Recommendation: HOLD." in out
+
+
+def test_latest_reports_uses_trader_when_it_is_the_only_call(monkeypatch):
+    out = _latest_reports_line(monkeypatch, {
+        "market_report": {"key_takeaways": ["x"]},
+        "trader_investment_plan": {"recommendation": "SELL"},
+    })
+    assert "Recommendation: SELL." in out
+
+
+def _figure_entry(reports):
+    _fig, payload = build_figure_data_and_payload(
+        ["AAPL"], {"AAPL": {"reports": reports}}, config={"configurable": {}}
+    )
+    return payload["entries"][0]
+
+
+def test_figure_returns_come_from_the_recommending_report(monkeypatch):
+    monkeypatch.delenv("INFO_SERVICE_URL", raising=False)
+    entry = _figure_entry({
+        "investment_plan": {
+            "recommendation": "HOLD",
+            "expected_return_pct": 2.0,
+            "bear_case_return_pct": -5.0,
+            # No bull figure: must stay None, not be borrowed from final_trade_decision.
+        },
+        "final_trade_decision": {
+            "recommendation": "BUY",
+            "expected_return_pct": 20.0,
+            "bear_case_return_pct": -1.0,
+            "bull_case_return_pct": 40.0,
+        },
+    })
+    assert entry["recommendation"] == "HOLD"
+    assert entry["expected_return_pct"] == 2.0
+    assert entry["bear_case_return_pct"] == -5.0
+    assert entry["bull_case_return_pct"] is None
+
+
+def test_figure_returns_fall_back_as_one_block_when_recommender_has_none(monkeypatch):
+    monkeypatch.delenv("INFO_SERVICE_URL", raising=False)
+    entry = _figure_entry({
+        "investment_plan": {"recommendation": "HOLD"},
+        "final_trade_decision": {
+            "expected_return_pct": 3.0,
+            "bear_case_return_pct": -4.0,
+            "bull_case_return_pct": 9.0,
+        },
+    })
+    assert entry["recommendation"] == "HOLD"
+    assert (entry["expected_return_pct"], entry["bear_case_return_pct"],
+            entry["bull_case_return_pct"]) == (3.0, -4.0, 9.0)
