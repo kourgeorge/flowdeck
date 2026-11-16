@@ -222,3 +222,34 @@ def test_brief_context_marks_future_events_unavailable():
         rsi_data={},
     )
     assert summary.earnings_data_unavailable is True
+
+
+def test_every_loader_builds_the_same_failure_marker():
+    # The service loader, the brief context and the API route used to hand-write this
+    # marker separately; future_events_failed() only works if they all match it.
+    from ai_engine.processing.event import future_events_failed, future_events_unavailable
+
+    exc = RuntimeError("Upcoming events could not be loaded: TimeoutError")
+    expected = future_events_unavailable("ABC", exc)
+    assert expected == {
+        "ticker": "ABC",
+        "events": None,
+        "count": None,
+        "available": False,
+        "error": "Upcoming events unavailable: RuntimeError: Upcoming events could not be loaded: TimeoutError",
+    }
+    assert future_events_failed(expected)
+    assert future_events_unavailable("ABC", "boom")["error"] == "Upcoming events unavailable: boom"
+
+    fetcher = _Fetcher(future_events_error=True)
+    assert service.load_future_events(fetcher, "ABC") == expected
+    assert _load_future_events(fetcher, ["ABC"]) == {"ABC": expected}
+
+    app = FastAPI()
+    app.include_router(data_router)
+    gw = MagicMock()
+    gw.get_quote.return_value = {"current_price": 100.0}
+    gw.get_future_events.side_effect = exc
+    with patch("routers.data_api.get_data_gateway", return_value=gw):
+        body = TestClient(app).get("/api/data/future-events/abc").json()
+    assert body == expected
