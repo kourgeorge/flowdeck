@@ -109,7 +109,15 @@ def _load_future_events(fetcher: Any, tickers: List[str]) -> Dict[str, Any]:
             out[ticker] = getter(ticker) or {}
         except Exception as e:
             logger.debug("Future events for %s: %s", ticker, e)
-            out[ticker] = {}
+            # Not {}: the brief would read that as "no upcoming events", and the event
+            # summary uses this marker to flag the missing earnings signal.
+            out[ticker] = {
+                "ticker": ticker,
+                "events": None,
+                "count": None,
+                "available": False,
+                "error": f"Upcoming events unavailable: {type(e).__name__}: {e}",
+            }
     return out
 
 

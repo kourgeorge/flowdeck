@@ -52,7 +52,9 @@ def _get_or_set(namespace: str, *, parts: List[Any], ttl_seconds: Optional[int],
 
 _TICKER_EVENT_CACHE_NAMESPACE = "processing:ticker_events"
 # v2: summaries gained available/error, and v1 may hold 0.0 scores cached from failed loads.
-_TICKER_EVENT_CACHE_VERSION = "v2"
+# v3: summaries gained earnings_data_unavailable/warnings, and v2 may hold summaries built
+# from a failed future-events load that looked like an empty calendar.
+_TICKER_EVENT_CACHE_VERSION = "v3"
 _TICKER_EVENT_WARMER = ThreadPoolExecutor(max_workers=4, thread_name_prefix="ticker-event-summary")
 _TICKER_EVENT_WARMING_KEYS: set[str] = set()
 _TICKER_EVENT_WARMING_LOCK = Lock()
@@ -121,6 +123,18 @@ class _EventDataUnavailable(Exception):
     """
 
 
+class _PartialEventSummary(Exception):
+    """Raised inside the cached compute when a secondary input (future events) failed.
+
+    The summary is still returned to the caller, but it isn't cached, so the next call
+    retries the failed input instead of hiding the earnings signal for the whole TTL.
+    """
+
+    def __init__(self, payload: Dict[str, Any]):
+        super().__init__("partial event summary")
+        self.payload = payload
+
+
 def _unavailable_summary(ticker: str, error: str) -> TickerEventSummary:
     return TickerEventSummary(ticker=ticker, event_score=None, available=False, error=error)
 
@@ -148,8 +162,15 @@ def _future_events(fetcher: Any, ticker: str) -> Any:
         if getter is None:
             return {}
         return getter(ticker) or {}
-    except Exception:
-        return {}
+    except Exception as exc:
+        # A failure marker, not {}: an empty payload reads as "no earnings coming up".
+        return {
+            "ticker": ticker,
+            "events": None,
+            "count": None,
+            "available": False,
+            "error": f"Upcoming events could not be loaded: {type(exc).__name__}: {exc}",
+        }
 
 
 def _insider_transactions(fetcher: Any, ticker: str, *, limit: int) -> Any:
@@ -286,6 +307,10 @@ def get_ticker_event_summary(
     fetch raises or returns no bars), the result has ``event_score=None``,
     ``available=False`` and an ``error``, and it is not cached. The same holds when the
     caller passes preloaded ``bars`` that are empty.
+
+    When only the future events fail to load, the summary is still computed from the
+    price data but has ``earnings_data_unavailable=True`` and a warning, and is also
+    not cached.
     """
 
     ticker_upper = ticker.upper()
@@ -324,7 +349,10 @@ def get_ticker_event_summary(
             start_date=start_date,
             end_date=end_date,
         )
-        return summary.model_dump(mode="json")
+        payload = summary.model_dump(mode="json")
+        if summary.earnings_data_unavailable:
+            raise _PartialEventSummary(payload)
+        return payload
 
     try:
         payload = _get_or_set(
@@ -346,4 +374,6 @@ def get_ticker_event_summary(
         )
     except _EventDataUnavailable as exc:
         return _unavailable_summary(ticker_upper, str(exc))
+    except _PartialEventSummary as exc:
+        payload = exc.payload
     return TickerEventSummary.model_validate(payload)

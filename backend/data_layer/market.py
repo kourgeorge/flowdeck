@@ -256,7 +256,10 @@ class MarketDataLayer:
         return _cached(f"analyst:v6:{ticker.upper()}", DATA_CACHE_TTL_ANALYST, lambda: yf_get_analyst_recommendations(ticker))
 
     def get_future_events(self, ticker: str) -> Dict[str, Any]:
-        return _cached(f"future_events:{ticker.upper()}", DATA_CACHE_TTL_ANALYST, lambda: yf_get_future_events(ticker))
+        # yf_get_future_events raises when Yahoo fails, and the cache never stores an
+        # exception, so the next call retries. v2 skips the "no events" payloads that
+        # v1 cached from failed fetches.
+        return _cached(f"future_events:v2:{ticker.upper()}", DATA_CACHE_TTL_ANALYST, lambda: yf_get_future_events(ticker))
 
     def get_similar_tickers(self, ticker: str, limit: int = 10, offset: int = 0) -> Dict[str, Any]:
         return _cached(f"similar_tickers:v3:{ticker.upper()}:{limit}:{offset}", DATA_CACHE_TTL_SIMILAR_TICKERS,

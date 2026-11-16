@@ -808,15 +808,21 @@ export const tickerApi = {
       type: 'earnings' | 'ex_dividend';
       label: string;
       eps_estimate?: number;
-    }>;
-    count: number;
+    }> | null;
+    // events and count are null (with available false and an error) when Yahoo couldn't
+    // be reached; [] means there really is nothing scheduled.
+    count: number | null;
+    available?: boolean;
     error?: string;
   }> => {
+    const cacheKey = `future-events:${ticker.toUpperCase()}`;
     const response = await getCachedRequest(
-      `future-events:${ticker.toUpperCase()}`,
+      cacheKey,
       30 * 60 * 1000,
       () => api.get(`/api/data/future-events/${ticker}`),
     );
+    // Don't keep a failed load for 30 minutes; the next visit should retry Yahoo.
+    if (response.data?.events == null) requestCache.delete(cacheKey);
     return response.data;
   },
 

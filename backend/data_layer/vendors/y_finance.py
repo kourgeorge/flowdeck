@@ -851,52 +851,61 @@ def get_fund_info(ticker: str) -> dict:
 
 
 def get_future_events(ticker: str) -> dict:
-    """Get upcoming earnings and ex-dividend dates from yfinance."""
+    """Get upcoming earnings and ex-dividend dates from yfinance.
+
+    Raises when Yahoo can't be reached. An empty ``events`` list means Yahoo answered
+    and there really is nothing scheduled.
+    """
     import math
     from datetime import timezone
 
     ticker = ticker.upper()
     today = datetime.now().date()
     events = []
+    # Failures are not swallowed here: a Yahoo timeout used to come back as
+    # {"events": [], "count": 0}, which got cached for an hour and read everywhere
+    # (ticker page, event score, Daily Brief) as "nothing coming up".
     try:
         t = yf.Ticker(ticker, session=get_yf_session())
         info = t.info or {}
-        ex_ts = info.get("exDividendDate")
-        if ex_ts is not None:
-            try:
-                ex_date = datetime.fromtimestamp(ex_ts, tz=timezone.utc).date()
-            except Exception:
-                ex_date = datetime.fromtimestamp(ex_ts).date()
-            if ex_date >= today:
-                events.append({"date": ex_date.strftime("%Y-%m-%d"), "type": "ex_dividend", "label": "Ex-dividend date"})
+    except Exception as exc:
+        raise RuntimeError(f"Upcoming events could not be loaded: {type(exc).__name__}: {exc}") from exc
+    ex_ts = info.get("exDividendDate")
+    if ex_ts is not None:
         try:
-            ed = None if _is_fund_like(info) else t.get_earnings_dates(limit=12)
-            if ed is not None and not ed.empty:
-                for idx, row in ed.iterrows():
-                    d = idx
-                    if hasattr(d, "tz_localize") and d.tzinfo is not None:
-                        d = d.tz_localize(None)
-                    if hasattr(d, "date"):
-                        d = d.date()
-                    if d < today:
-                        continue
-                    date_str = d.strftime("%Y-%m-%d") if hasattr(d, "strftime") else str(d)
-                    eps_est = row.get("EPS Estimate")
-                    label = "Earnings"
-                    eps_val = None
-                    if eps_est is not None:
-                        try:
-                            fval = float(eps_est)
-                            if not math.isnan(fval):
-                                eps_val = fval
-                                label = f"Earnings (EPS est. ${fval:.2f})"
-                        except (TypeError, ValueError):
-                            pass
-                    events.append({"date": date_str, "type": "earnings", "label": label, "eps_estimate": eps_val})
+            ex_date = datetime.fromtimestamp(ex_ts, tz=timezone.utc).date()
         except Exception:
-            pass
-    except Exception:
-        pass
+            ex_date = datetime.fromtimestamp(ex_ts).date()
+        if ex_date >= today:
+            events.append({"date": ex_date.strftime("%Y-%m-%d"), "type": "ex_dividend", "label": "Ex-dividend date"})
+    try:
+        ed = None if _is_fund_like(info) else t.get_earnings_dates(limit=12)
+        if ed is not None and not ed.empty:
+            for idx, row in ed.iterrows():
+                d = idx
+                if hasattr(d, "tz_localize") and d.tzinfo is not None:
+                    d = d.tz_localize(None)
+                if hasattr(d, "date"):
+                    d = d.date()
+                if d < today:
+                    continue
+                date_str = d.strftime("%Y-%m-%d") if hasattr(d, "strftime") else str(d)
+                eps_est = row.get("EPS Estimate")
+                label = "Earnings"
+                eps_val = None
+                if eps_est is not None:
+                    try:
+                        fval = float(eps_est)
+                        if not math.isnan(fval):
+                            eps_val = fval
+                            label = f"Earnings (EPS est. ${fval:.2f})"
+                    except (TypeError, ValueError):
+                        pass
+                events.append({"date": date_str, "type": "earnings", "label": label, "eps_estimate": eps_val})
+    except Exception as exc:
+        # Returning just the ex-dividend date here would read as "no earnings
+        # scheduled" and silently drop the earnings signal from the event score.
+        raise RuntimeError(f"Upcoming earnings dates could not be loaded: {type(exc).__name__}: {exc}") from exc
     return {"ticker": ticker, "events": events, "count": len(events)}
 
 

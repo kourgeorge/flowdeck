@@ -68,6 +68,17 @@ class TickerEventSummary(BaseModel):
         description="False when price history could not be loaded, so no score was computed.",
     )
     error: Optional[str] = Field(default=None, description="Why the summary is unavailable, when `available` is false.")
+    earnings_data_unavailable: bool = Field(
+        default=False,
+        description=(
+            "True when upcoming earnings/ex-dividend dates could not be loaded. The score still "
+            "uses the price data, but an upcoming earnings event may be missing from it."
+        ),
+    )
+    warnings: List[str] = Field(
+        default_factory=list,
+        description="Inputs that failed to load without making the whole summary unavailable.",
+    )
 
 
 _EVENT_WEIGHT: Dict[str, float] = {
@@ -844,6 +855,19 @@ def extract_fundamental_events(
     )
 
 
+def future_events_failed(future_events: Any) -> bool:
+    """True when a future-events payload is a failure marker rather than a real calendar.
+
+    Failed loads are passed around as ``{"events": None, "available": False, "error": ...}``
+    so they can't be mistaken for an empty calendar (``{"events": []}``).
+    """
+    if not isinstance(future_events, dict):
+        return False
+    if future_events.get("available") is False:
+        return True
+    return "events" in future_events and future_events.get("events") is None and bool(future_events.get("error"))
+
+
 def extract_ticker_events(
     ticker: str,
     *,
@@ -894,10 +918,23 @@ def extract_ticker_events(
 
     events.extend(indicator_events.events)
     event_score, dominant_events = _score_events(events)
+    # Price data was fine, so the summary stays available, but callers must know the
+    # earnings_upcoming signal may be missing rather than read its absence as "no earnings".
+    earnings_unavailable = future_events_failed(future_events)
+    warnings: List[str] = []
+    if earnings_unavailable:
+        reason = str(future_events.get("error") or "").strip()
+        warnings.append(
+            "Upcoming earnings dates could not be loaded, so an upcoming earnings event may be missing"
+            + (f" ({reason})" if reason else "")
+            + "."
+        )
     return TickerEventSummary(
         ticker=ticker.upper(),
         events=events,
         event_score=event_score,
         dominant_events=dominant_events,
         event_count=len(events),
+        earnings_data_unavailable=earnings_unavailable,
+        warnings=warnings,
     )

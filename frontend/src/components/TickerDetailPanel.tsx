@@ -629,7 +629,7 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
     setIsLoadingRecommendations(true);
     tickerApi.getAnalystRecommendations(ticker).then(setAnalystRecommendations).catch(() => {}).finally(() => setIsLoadingRecommendations(false));
     setIsLoadingFutureEvents(true);
-    tickerApi.getFutureEvents(ticker).then(setFutureEvents).catch(() => {}).finally(() => setIsLoadingFutureEvents(false));
+    tickerApi.getFutureEvents(ticker).then(setFutureEvents).catch(() => setFutureEvents({ events: null, available: false, error: 'Request failed' })).finally(() => setIsLoadingFutureEvents(false));
     setIsLoadingEvents(true);
     setEventsError(undefined);
     tickerApi
@@ -708,7 +708,7 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
       setIsLoadingRecommendations(true);
       tickerApi.getAnalystRecommendations(ticker).then(setAnalystRecommendations).catch(() => {}).finally(() => setIsLoadingRecommendations(false));
       setIsLoadingFutureEvents(true);
-      tickerApi.getFutureEvents(ticker).then(setFutureEvents).catch(() => {}).finally(() => setIsLoadingFutureEvents(false));
+      tickerApi.getFutureEvents(ticker).then(setFutureEvents).catch(() => setFutureEvents({ events: null, available: false, error: 'Request failed' })).finally(() => setIsLoadingFutureEvents(false));
       setIsLoadingEvents(true);
       tickerApi.getEvents(ticker).then(setEventsData).catch((err) => setEventsError(getErrorMessage(err))).finally(() => setIsLoadingEvents(false));
     } else {
@@ -1620,6 +1620,12 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
                       </li>
                     ))}
                   </ul>
+                </div>
+              ) : futureEvents && (futureEvents.available === false || futureEvents.events == null) ? (
+                // Shown instead of hiding the panel, so a Yahoo failure isn't read as "nothing coming up".
+                <div className="bg-gray-800 rounded-lg border border-gray-700 p-4">
+                  <h3 className="text-sm font-semibold text-white mb-1">Upcoming Events</h3>
+                  <p className="text-gray-400 text-sm">Upcoming events unavailable right now. Try again later.</p>
                 </div>
               ) : null}
 

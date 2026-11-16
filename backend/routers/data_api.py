@@ -654,7 +654,8 @@ async def data_future_events(ticker: str):
     try:
         return await asyncio.to_thread(_gateway().get_future_events, ticker)
     except Exception as e:
-        return {"ticker": ticker.upper(), "events": [], "count": 0, "error": str(e)}
+        # events is null, not [], so a Yahoo failure can't be read as "nothing coming up".
+        return {"ticker": ticker.upper(), "events": None, "count": None, "available": False, "error": str(e)}
 
 @fundamentals_router.get(
     "/similar-tickers/{ticker}",
