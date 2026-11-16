@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ai_engine.processing import get_ticker_event_summary, parse_rsi_indicator_data
+from ai_engine.processing.service import load_future_events
 
 from .state import DigestContext
 
@@ -99,26 +100,10 @@ def _load_ohlcv_history(
 
 def _load_future_events(fetcher: Any, tickers: List[str]) -> Dict[str, Any]:
     """Fetch structured future-event payloads when available."""
-    out: Dict[str, Any] = {}
-    for ticker in tickers:
-        try:
-            getter = getattr(fetcher, "get_future_events", None)
-            if getter is None:
-                out[ticker] = {}
-                continue
-            out[ticker] = getter(ticker) or {}
-        except Exception as e:
-            logger.debug("Future events for %s: %s", ticker, e)
-            # Not {}: the brief would read that as "no upcoming events", and the event
-            # summary uses this marker to flag the missing earnings signal.
-            out[ticker] = {
-                "ticker": ticker,
-                "events": None,
-                "count": None,
-                "available": False,
-                "error": f"Upcoming events unavailable: {type(e).__name__}: {e}",
-            }
-    return out
+    # A failed load comes back as the failure marker, not {}: the brief would read {}
+    # as "no upcoming events", and the event summary uses the marker to flag the
+    # missing earnings signal.
+    return {ticker: load_future_events(fetcher, ticker) for ticker in tickers}
 
 
 def _load_insider_transactions(fetcher: Any, tickers: List[str], limit: int = 20) -> Dict[str, Any]:

@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from typing import Any, Callable, Dict, List, Optional
 
-from .event import TickerEventSummary, extract_ticker_events, parse_rsi_indicator_data
+from .event import (
+    TickerEventSummary,
+    extract_ticker_events,
+    future_events_unavailable,
+    parse_rsi_indicator_data,
+)
+
+logger = logging.getLogger(__name__)
 
 # The cache lives in the backend (services.platform_cache / services.data_cache) and
 # ai_engine may not import backend code. So the backend plugs its cache in through
@@ -156,21 +164,17 @@ def _historical_bars(fetcher: Any, ticker: str, *, period: str, interval: str) -
     return bars
 
 
-def _future_events(fetcher: Any, ticker: str) -> Any:
+def load_future_events(fetcher: Any, ticker: str) -> Any:
+    """Fetch one ticker's future-events payload, or the failure marker if the load fails."""
     try:
         getter = getattr(fetcher, "get_future_events", None)
         if getter is None:
             return {}
         return getter(ticker) or {}
     except Exception as exc:
+        logger.debug("Future events for %s: %s", ticker, exc)
         # A failure marker, not {}: an empty payload reads as "no earnings coming up".
-        return {
-            "ticker": ticker,
-            "events": None,
-            "count": None,
-            "available": False,
-            "error": f"Upcoming events could not be loaded: {type(exc).__name__}: {exc}",
-        }
+        return future_events_unavailable(ticker, exc)
 
 
 def _insider_transactions(fetcher: Any, ticker: str, *, limit: int) -> Any:
@@ -328,7 +332,7 @@ def get_ticker_event_summary(
             # here as an empty list. Scoring that 0.0 would present it as quiet.
             raise _EventDataUnavailable("Price history could not be loaded: no bars provided.")
 
-        resolved_future_events = future_events if future_events is not None else _future_events(fetcher, ticker_upper)
+        resolved_future_events = future_events if future_events is not None else load_future_events(fetcher, ticker_upper)
         resolved_insider = (
             insider_transactions
             if insider_transactions is not None
