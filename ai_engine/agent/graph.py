@@ -525,8 +525,18 @@ def _llm_select_skill(
             content = content.strip()
 
         parsed = json.loads(content)
+        # Valid JSON of the wrong shape (e.g. {"args": ["AAPL", "MSFT"]} or
+        # {"skill": ["stock_deep_dive"]}) used to crash skill_node later on the
+        # ** unpacking or the registry lookup, failing the whole chat turn.
+        # Treat it like unparseable output and use the normal tool-calling path.
+        if not isinstance(parsed, dict):
+            raise ValueError(f"skill reply is not an object: {type(parsed).__name__}")
         skill_name = parsed.get("skill")
         args = parsed.get("args", {}) or {}
+        if skill_name is not None and not isinstance(skill_name, str):
+            raise ValueError(f"skill name is not a string: {type(skill_name).__name__}")
+        if not isinstance(args, dict):
+            raise ValueError(f"skill args are not an object: {type(args).__name__}")
 
         if skill_name:
             logger.info("skill_router | LLM selected skill=%s args=%s", skill_name, args)
@@ -623,6 +633,14 @@ def skill_node(state: AgentState, config: RunnableConfig) -> Dict[str, Any]:
     skill_registry = SkillRegistry()
     skill_registry.register_many(ALL_SKILLS)
     if not skill_name:
+        return {"skill_used": None}
+    # State can be set by callers other than _llm_select_skill; a bad shape here
+    # would raise before SkillExecutor.run starts, so fall back instead.
+    if not isinstance(skill_name, str) or not isinstance(skill_args, dict):
+        logger.warning(
+            "skill_node | bad skill shape (skill=%r, args=%r), falling back",
+            type(skill_name).__name__, type(skill_args).__name__,
+        )
         return {"skill_used": None}
 
     skill = skill_registry.get(skill_name)
