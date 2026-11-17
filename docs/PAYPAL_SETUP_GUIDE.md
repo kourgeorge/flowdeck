@@ -28,7 +28,7 @@ PAYPAL_CLIENT_ID=your_sandbox_client_id_here
 PAYPAL_CLIENT_SECRET=your_sandbox_secret_here
 
 # Frontend URL (for redirects)
-FRONTEND_URL=http://localhost:5173
+FRONTEND_URL=http://localhost:3003
 ```
 
 3. Start the backend:
@@ -46,7 +46,7 @@ npm run dev
 
 ### Step 4: Test It! (5 min)
 
-1. Open http://localhost:5173
+1. Open http://localhost:3003
 2. Log in or create an account
 3. Go to your Profile page
 4. Scroll to "Purchase Tokens" section
