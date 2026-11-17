@@ -198,3 +198,11 @@ def test_captured_examples_match_declared_keys():
     # data_responses() tolerates this by omitting their 200 example.
     missing = declared - set(EXAMPLES)
     assert missing <= {"insider_sentiment", "reports_dates"}, missing
+
+
+def test_description_names_session_only_routes_and_403():
+    # T-127: these routes refuse API keys; third parties must be told.
+    assert "needs a signed-in session" in API_DESCRIPTION
+    for route in ("POST /api/api-keys", "DELETE /api/auth/account", "PATCH /api/me"):
+        assert route in API_DESCRIPTION
+    assert "Signed-in session required" in API_DESCRIPTION
