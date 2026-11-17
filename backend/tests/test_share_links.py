@@ -354,3 +354,38 @@ def test_shared_ticker_report_hides_cost_data(env):
     assert r.status_code == 200
     body = r.json()["reports"]["final_trade_decision"]
     assert body == {"content": "BUY", "resources": [{"type": "news", "ticker": "AAPL"}]}
+
+
+def test_shared_brief_cleans_ticker_snapshot_reports(env):
+    # The brief's ticker snapshot embeds the ticker's full stock-analysis
+    # reports (platform_reports), so it must get the same cleaning as the
+    # ticker share route, and its stored preview (a dump of everything) must
+    # not get through either.
+    platform_reports = {"final_trade_decision": {
+        "content": "BUY AAPL on services", "cost_usd": 0.42, "input_tokens": 1000,
+        "output_tokens": 50, "total_tokens": 1050, "agent_steps": _leaky_steps(),
+    }}
+    snapshot = {"ticker": "AAPL", "quote": {"price": 200}, "platform_reports": platform_reports,
+                "owner_note": SECRET_EMAIL}
+    resources = [{"type": "digest_ticker_context", "title": "AAPL analysis snapshot", "ticker": "AAPL",
+                  "tool_output": snapshot, "tool_output_preview": json.dumps(snapshot)}]
+    db = share.SessionLocal()
+    db.add(Execution(id=8, execution_type="daily_digest", subject_type="user_date", subject_id="1:2026-11-06",
+                     creator_id=1, status="completed", created_at=CREATED))
+    db.add(Report(execution_id=8, report_type="daily_digest", content="AAPL brief.",
+                  metadata_json=json.dumps({"priority_tickers": ["AAPL"], "resources": resources})))
+    db.commit()
+    db.close()
+
+    r = _get(env.client(), 8)
+    assert r.status_code == 200
+    _assert_no_leak(r.text)
+    for field in ("message_preview", "extra", "usage", "input_tokens", "output_tokens", "total_tokens",
+                  "owner_note"):
+        assert field not in r.text
+    res = r.json()["resources"][0]
+    report = res["tool_output"]["platform_reports"]["final_trade_decision"]
+    assert report["content"] == "BUY AAPL on services"
+    assert [s["agent"] for s in report["agent_steps"]] == ["Focus Selector", "Market Interpreter"]
+    assert res["tool_output"]["quote"] == {"price": 200}
+    assert "BUY AAPL on services" in res["tool_output_preview"]

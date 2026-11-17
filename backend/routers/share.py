@@ -75,6 +75,18 @@ def _public_ticker_reports(reports: Dict[str, Any]) -> Dict[str, Any]:
 #     for tickers the brief names.
 _PUBLIC_RESOURCE_FIELDS = ("type", "title", "ticker", "description", "url", "tool_name", "captured_at")
 _PUBLIC_RESOURCE_TOOL_INPUT = ("ticker", "curr_date", "start_date", "end_date")
+# Keys of a digest_ticker_context snapshot (_build_ticker_resource_snapshot in
+# ai_engine/briefing_agent/runner.py) that are market data anyone may see. A
+# key added there later stays private until it is listed here.
+# platform_reports is listed but is cleaned separately: it is the full stock
+# analysis (get_reports_with_scores), with the same prompts, raw errors and
+# cost fields the ticker share route strips.
+_PUBLIC_TICKER_SNAPSHOT_FIELDS = (
+    "ticker", "attention_score", "quote", "returns_1d", "returns_5d", "returns_span",
+    "abnormal_signal", "event_summary", "event_score", "news", "fundamentals",
+    "analyst_recommendation", "insider_transactions", "future_events", "indicators",
+    "share_url", "sector_industry", "peer_context", "polymarket_markets",
+)
 _PUBLIC_MARKET_CONTEXT_FIELDS = ("market_movers", "global_news", "web_search_snippet")
 _PUBLIC_REFERENCE_FIELDS = ("label", "url", "source")
 # Report fields that are cost data; the share page never shows them
@@ -110,8 +122,14 @@ def _public_digest_resources(resources: Any, shown: List[str]) -> List[Dict[str,
             clean = _public_resource_base(res)
             output = res.get("tool_output")
             if isinstance(output, dict):
-                clean["tool_output"] = output
-                clean["tool_output_preview"] = preview_text(output)
+                public_output = {k: output[k] for k in _PUBLIC_TICKER_SNAPSHOT_FIELDS if k in output}
+                reports = output.get("platform_reports")
+                if isinstance(reports, dict):
+                    public_output["platform_reports"] = _public_ticker_reports(reports)
+                clean["tool_output"] = public_output
+                # Rebuilt from the cleaned output: the stored preview is a text
+                # dump of the full snapshot, prompts and cost data included.
+                clean["tool_output_preview"] = preview_text(public_output)
             out.append(clean)
         elif kind == "digest_market_context":
             clean = _public_resource_base(res)
