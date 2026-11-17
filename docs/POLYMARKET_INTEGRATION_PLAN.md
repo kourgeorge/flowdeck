@@ -95,7 +95,7 @@ Polymarket provides a public REST API and GraphQL endpoint with the following ca
 
 ### 2.2 Configuration Integration
 
-Add to [`ai_engine/tradingagents/default_config.py`](ai_engine/tradingagents/default_config.py):
+Add to [`ai_engine/tradingagents/default_config.py`](../ai_engine/tradingagents/default_config.py):
 
 ```python
 "data_vendors": {
@@ -107,7 +107,7 @@ Add to [`ai_engine/tradingagents/default_config.py`](ai_engine/tradingagents/def
 },
 ```
 
-Add to [`backend/.env.example`](backend/.env.example):
+Add to [`backend/.env.example`](../backend/.env.example):
 
 ```bash
 # Polymarket API (optional; public API, no key required)
