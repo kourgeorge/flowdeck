@@ -6,7 +6,7 @@ from sqlalchemy import func as sqla_func
 from sqlalchemy.orm import Session
 
 from auth import PASSWORD_TOO_LONG_MESSAGE, hash_password, password_too_long, verify_password
-from models.db_models import User, Execution, ReportView, Subscription
+from models.db_models import User, Execution, ReportView, Subscription, Usage
 from services import user_profile_service
 
 
@@ -64,11 +64,44 @@ def update_profile(
 
 def get_user_stats(db: Session, user_id: int) -> dict:
     """Return usage stats for the user (analyses_created, tokens_spent, etc.)."""
+    # Digests are Executions too, but they are not analyses the user asked for.
     analyses_created = (
         db.query(sqla_func.count(Execution.id))
-        .filter(Execution.creator_id == user_id)
+        .filter(
+            Execution.creator_id == user_id,
+            Execution.execution_type == "ticker",
+        )
         .scalar() or 0
     )
+    # Read real spend from the ledger: a fixed price per run over-counts free
+    # admin runs and failed runs that were refunded. Refunds are matched by the
+    # charged execution id (not Execution rows), because refund_for_execution
+    # deletes the Execution after refunding it.
+    charged_execution_ids = (
+        db.query(Usage.related_entity_id)
+        .filter(
+            Usage.user_id == user_id,
+            Usage.transaction_type == "analysis_cost",
+            Usage.related_entity_type == "execution",
+        )
+    )
+    analysis_charges = (
+        db.query(sqla_func.coalesce(sqla_func.sum(Usage.amount), 0))
+        .filter(Usage.user_id == user_id, Usage.transaction_type == "analysis_cost")
+        .scalar() or 0
+    )
+    analysis_refunds = (
+        db.query(sqla_func.coalesce(sqla_func.sum(Usage.amount), 0))
+        .filter(
+            Usage.user_id == user_id,
+            Usage.transaction_type == "refund",
+            Usage.related_entity_type == "execution",
+            Usage.related_entity_id.in_(charged_execution_ids),
+        )
+        .scalar() or 0
+    )
+    # Charges are stored negative and refunds positive.
+    tokens_spent_on_analyses = max(0, -(int(analysis_charges) + int(analysis_refunds)))
     tokens_earned = (
         db.query(sqla_func.coalesce(sqla_func.sum(Execution.earned_tokens), 0))
         .filter(Execution.creator_id == user_id)
@@ -98,7 +131,7 @@ def get_user_stats(db: Session, user_id: int) -> dict:
 
     return {
         "analyses_created": int(analyses_created),
-        "tokens_spent_on_analyses": int(analyses_created) * 200,
+        "tokens_spent_on_analyses": tokens_spent_on_analyses,
         "tokens_earned_from_views": int(tokens_earned),
         "reports_viewed": int(reports_viewed),
         "unique_tickers_analyzed": int(unique_tickers),

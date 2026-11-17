@@ -126,7 +126,7 @@ export default function UserStatsSection() {
           }
           label="Tokens Spent"
           value={stats.tokens_spent_on_analyses}
-          sub="on analyses (200 each)"
+          sub="on analyses"
         />
         <StatCard
           icon={
