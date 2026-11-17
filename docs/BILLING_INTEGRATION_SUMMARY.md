@@ -93,7 +93,7 @@ PayPal billing has been fully integrated into Flowdeck to allow users to purchas
    PAYPAL_MODE=sandbox
    PAYPAL_CLIENT_ID=your_client_id
    PAYPAL_CLIENT_SECRET=your_secret
-   FRONTEND_URL=http://localhost:5173
+   FRONTEND_URL=http://localhost:3003
    ```
 
 3. **Start Services**
@@ -108,7 +108,7 @@ PayPal billing has been fully integrated into Flowdeck to allow users to purchas
    ```
 
 4. **Test Payment**
-   - Go to http://localhost:5173/profile
+   - Go to http://localhost:3003/profile
    - Click "Pay with PayPal"
    - Use PayPal sandbox test account
    - Complete payment

@@ -68,6 +68,18 @@ CORS_ORIGINS = (
     ]
 )
 
+# Fallback for FRONTEND_URL: the Vite dev server port (frontend/vite.config.ts).
+# Kept in one place because users.py, paypal_service, share_service and
+# email_service each used to hardcode 5173, which drifted from the real port
+# and sent OAuth redirects, PayPal returns and share links to a dead page.
+DEFAULT_FRONTEND_URL = "http://localhost:3003"
+
+
+def get_frontend_url() -> str:
+    """FRONTEND_URL from the environment (read at call time), else the dev default; no trailing slash."""
+    return (os.environ.get("FRONTEND_URL") or "").strip().rstrip("/") or DEFAULT_FRONTEND_URL
+
+
 # Backend base URL (used by analysis service when INFO_SERVICE_URL/BACKEND_URL not set)
 BACKEND_URL = os.environ.get("BACKEND_URL", "").strip() or "http://127.0.0.1:8002"
 
