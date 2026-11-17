@@ -226,3 +226,131 @@ def test_legacy_key_cannot_be_reactivated(tmp_path):
 def test_unknown_api_key_is_refused(tmp_path):
     client, _, _ = _setup(tmp_path)
     assert client.get("/api/api-keys", headers=_bearer("fd_live_nope")).status_code == 401
+
+
+# --- API keys cannot manage keys or the account (only a login session can) ---
+#
+# A leaked key used to be able to mint a fresh key, so revoking the leaked one
+# did not cut the holder off, and could wipe a Google-only account, which has
+# no password to re-check.
+
+
+def _account_app(Session):
+    from routers import admin, me, users
+
+    def _get_db():
+        db = Session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app = FastAPI()
+    for r in (api_keys.router, users.router, me.router, admin.router):
+        app.include_router(r)
+    app.dependency_overrides[get_db] = _get_db
+    return TestClient(app)
+
+
+def _key_count(Session):
+    with Session() as db:
+        return db.query(ApiKey).count()
+
+
+def test_api_key_cannot_create_another_key(tmp_path):
+    client, headers, Session = _setup(tmp_path)
+    _, key_a = _new_key(client, headers)
+    resp = client.post("/api/api-keys", json={"name": "b"}, headers=_bearer(key_a))
+    assert resp.status_code == 403
+    assert "signed-in session" in resp.json()["detail"]
+    assert "key" not in resp.json()
+    assert _key_count(Session) == 1
+
+
+def test_api_key_cannot_activate_a_key(tmp_path):
+    client, headers, Session = _setup(tmp_path)
+    _, key_a = _new_key(client, headers)
+    b_id, _ = _new_key(client, headers)
+    assert client.patch(f"/api/api-keys/{b_id}/deactivate", headers=headers).status_code == 200
+    resp = client.patch(f"/api/api-keys/{b_id}/activate", headers=_bearer(key_a))
+    assert resp.status_code == 403
+    with Session() as db:
+        assert db.get(ApiKey, b_id).is_active is False
+
+
+def test_api_key_cannot_delete_a_key(tmp_path):
+    client, headers, Session = _setup(tmp_path)
+    _, key_a = _new_key(client, headers)
+    b_id, _ = _new_key(client, headers)
+    assert client.delete(f"/api/api-keys/{b_id}", headers=_bearer(key_a)).status_code == 403
+    with Session() as db:
+        assert db.get(ApiKey, b_id) is not None
+
+
+def test_api_key_can_still_deactivate_itself(tmp_path):
+    client, headers, _ = _setup(tmp_path)
+    a_id, key_a = _new_key(client, headers)
+    resp = client.patch(f"/api/api-keys/{a_id}/deactivate", headers=_bearer(key_a))
+    assert resp.status_code == 200
+    assert client.get("/api/api-keys", headers=_bearer(key_a)).status_code == 401
+
+
+def test_api_key_cannot_delete_passwordless_account(tmp_path):
+    client, headers, Session = _setup(tmp_path)
+    _, key_a = _new_key(client, headers)
+    with Session() as db:
+        user = db.query(User).one()
+        assert user.hashed_password is None
+        user_id = user.id
+    account = _account_app(Session)
+    resp = account.request("DELETE", "/api/auth/account", json={}, headers=_bearer(key_a))
+    assert resp.status_code == 403
+    with Session() as db:
+        assert db.get(User, user_id) is not None
+
+
+def test_api_key_cannot_change_profile_or_password(tmp_path):
+    client, headers, Session = _setup(tmp_path)
+    _, key_a = _new_key(client, headers)
+    account = _account_app(Session)
+    resp = account.patch("/api/me", json={"name": "Mallory"}, headers=_bearer(key_a))
+    assert resp.status_code == 403
+    with Session() as db:
+        assert db.query(User).one().name == "A"
+
+
+def test_admin_api_key_cannot_grant_tokens_or_delete_users(tmp_path):
+    client, headers, Session = _setup(tmp_path)
+    _, key_a = _new_key(client, headers)
+    with Session() as db:
+        db.query(User).one().is_admin = True
+        other = User(email="b@example.com", name="B")
+        db.add(other)
+        db.commit()
+        other_id = other.id
+    account = _account_app(Session)
+    grant = account.post(
+        f"/api/admin/users/{other_id}/tokens",
+        json={"amount": 500, "request_id": "00000000-0000-4000-8000-000000000001", "reason": "test grant"},
+        headers=_bearer(key_a),
+    )
+    assert grant.status_code == 403
+    assert account.delete(f"/api/admin/users/{other_id}", headers=_bearer(key_a)).status_code == 403
+    assert account.post("/api/tokens/top-up", json={"amount": 5}, headers=_bearer(key_a)).status_code == 403
+    with Session() as db:
+        assert db.get(User, other_id) is not None
+
+
+def test_login_session_can_still_manage_keys_and_delete_account(tmp_path):
+    client, headers, Session = _setup(tmp_path)
+    assert client.post("/api/api-keys", json={"name": "a"}, headers=headers).status_code == 201
+    b_id, _ = _new_key(client, headers)
+    client.patch(f"/api/api-keys/{b_id}/deactivate", headers=headers)
+    assert client.patch(f"/api/api-keys/{b_id}/activate", headers=headers).status_code == 200
+    assert client.delete(f"/api/api-keys/{b_id}", headers=headers).status_code == 204
+    account = _account_app(Session)
+    assert account.patch("/api/me", json={"name": "New"}, headers=headers).status_code == 200
+    resp = account.request("DELETE", "/api/auth/account", json={}, headers=headers)
+    assert resp.status_code == 204
+    with Session() as db:
+        assert db.query(User).count() == 0

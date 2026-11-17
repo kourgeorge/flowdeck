@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from auth import get_current_user
+from auth import get_current_user, get_current_user_session_only
 from database import get_db
 from models.db_models import User
 from services import api_key_service
@@ -56,7 +56,7 @@ def _api_key_to_response(key) -> ApiKeyResponse:
 @router.post("", response_model=CreateApiKeyResponse, status_code=status.HTTP_201_CREATED)
 def create_api_key(
     req: CreateApiKeyRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_session_only),
     db: Session = Depends(get_db),
 ):
     """
@@ -128,7 +128,7 @@ def list_api_keys(
 @router.delete("/{key_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_api_key(
     key_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_session_only),
     db: Session = Depends(get_db),
 ):
     """Delete an API key. This action is irreversible."""
@@ -162,7 +162,7 @@ def deactivate_api_key(
 @router.patch("/{key_id}/activate", response_model=ApiKeyResponse)
 def activate_api_key(
     key_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_session_only),
     db: Session = Depends(get_db),
 ):
     """Reactivate a deactivated API key."""

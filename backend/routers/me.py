@@ -7,7 +7,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from auth import get_current_user, get_current_admin_user
+from auth import (
+    get_current_admin_user,
+    get_current_user,
+    get_current_user_session_only,
+    reject_api_key,
+)
 from database import get_db
 from services import token_service
 from services import me_service
@@ -87,7 +92,7 @@ async def get_me(current_user=Depends(get_current_user), db: Session = Depends(g
 @router.patch("/me", response_model=MeResponse)
 async def update_me(
     body: UpdateProfileRequest,
-    current_user=Depends(get_current_user),
+    current_user=Depends(get_current_user_session_only),
     db: Session = Depends(get_db),
 ):
     """Update name and/or password. If new_password is provided, current_password is required."""
@@ -145,7 +150,7 @@ async def get_me_stats(current_user=Depends(get_current_user), db: Session = Dep
     return UserStatsResponse(**stats)
 
 
-@router.post("/tokens/top-up")
+@router.post("/tokens/top-up", dependencies=[Depends(reject_api_key)])
 async def top_up_tokens(
     body: TopUpRequest,
     current_user=Depends(get_current_admin_user),

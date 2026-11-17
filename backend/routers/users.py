@@ -11,7 +11,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr
 from sqlalchemy.orm import Session
 
-from auth import get_current_user
+from auth import get_current_user_session_only
 from database import get_db
 from models.db_models import User, OAuthState
 from services.auth_service import (
@@ -79,7 +79,7 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
 @router.delete("/account", status_code=status.HTTP_204_NO_CONTENT)
 def delete_account(
     req: DeleteAccountRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_session_only),
     db: Session = Depends(get_db),
 ):
     """Delete the current user's account. Requires password for password users. Irreversible."""

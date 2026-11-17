@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, field_serializer, field_validator
 from sqlalchemy.orm import Session
 
 from ai_engine.llm_provider import configured_provider
-from auth import get_current_admin_user
+from auth import get_current_admin_user, reject_api_key
 from database import get_db
 import app_services
 from config import ALL_ANALYSTS
@@ -385,7 +385,8 @@ def get_admin_users(
     )
 
 
-@router.post("/users/{user_id}/tokens", response_model=AdminAddTokensResponse)
+@router.post("/users/{user_id}/tokens", response_model=AdminAddTokensResponse,
+             dependencies=[Depends(reject_api_key)])
 def admin_add_tokens_to_user(
     user_id: int,
     body: AdminAddTokensBody,
@@ -398,7 +399,7 @@ def admin_add_tokens_to_user(
     return AdminAddTokensResponse(token_balance=balance)
 
 
-@router.delete("/users/{user_id}")
+@router.delete("/users/{user_id}", dependencies=[Depends(reject_api_key)])
 def admin_delete_user(
     user_id: int,
     _user: User = Depends(get_current_admin_user),

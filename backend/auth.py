@@ -91,7 +91,7 @@ def get_current_user_optional(
     token = credentials.credentials
     
     # Check if it's an API key (starts with "fd_live_")
-    if token.startswith("fd_live_"):
+    if token.startswith(API_KEY_PREFIX):
         from models.db_models import ApiKey
         
         key_hash = ApiKey.hash_key(token)
@@ -149,4 +149,43 @@ def get_current_admin_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin access required",
         )
+    return current_user
+
+
+API_KEY_PREFIX = "fd_live_"
+SESSION_REQUIRED_MESSAGE = (
+    "This action needs a signed-in session. API keys cannot be used to manage "
+    "API keys, the account, or admin account changes."
+)
+
+
+
+def reject_api_key(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(http_bearer),
+) -> None:
+    """Refuse the request with 403 when it was made with an API key.
+
+    A leaked key must not be able to outlive its own revocation: with plain
+    get_current_user, key A could mint key B (or switch an old key back on),
+    so revoking A left the holder in. It could also wipe a Google-only
+    account, which has no password to re-check. Routes that change who can
+    get in (keys, the account, admin grants and deletions) need a login JWT.
+    Admin routes add this as a route-level dependency so they keep
+    get_current_admin_user as a direct dependency, which api_docs and the
+    admin route tests look for.
+    """
+    if credentials and credentials.credentials and credentials.credentials.startswith(API_KEY_PREFIX):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=SESSION_REQUIRED_MESSAGE,
+        )
+
+
+def get_current_user_session_only(
+    _no_api_key: None = Depends(reject_api_key),
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Like get_current_user, but API keys get 403. The key check runs first,
+    so a refused key does not even get its last_used_at bumped. Built on
+    get_current_user so test overrides of it still apply."""
     return current_user
