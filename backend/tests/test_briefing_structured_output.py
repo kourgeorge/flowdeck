@@ -172,3 +172,112 @@ def test_digest_service_fails_and_refunds_when_narrative_writer_errors(monkeypat
     finally:
         db.close()
         engine.dispose()
+
+
+# A failed or empty ticker interpretation used to be filled in with a HOLD, and
+# the writer was told to "state the recommendation clearly", so a paid brief
+# could tell the user to HOLD a stock nobody analysed. The exception text (which
+# can hold the internal LiteLLM URL) also went straight into the writer prompt.
+
+
+def _raise_litellm_error():
+    raise RuntimeError("upstream failed: http://litellm.internal:4000/v1/chat/completions")
+
+
+def _writer_prompt_after(state):
+    """Run the narrative writer with a fake that records its prompt."""
+
+    seen = []
+
+    class _Out:
+        narrative = "brief"
+        what_to_watch = "watch"
+        references = None
+
+    class _RecordingLLM:
+        def with_structured_output(self, schema, **kwargs):
+            def _invoke(messages, **_kw):
+                seen.append("\n".join(str(m.content) for m in messages))
+                return _Out()
+
+            return RunnableLambda(_invoke)
+
+    run_narrative_writer(state, _RecordingLLM())
+    return seen[0]
+
+
+def _assert_unavailable(state, result):
+    import re
+
+    interp = result["QCOM"]
+    assert interp.recommendation == ""
+    assert "litellm.internal" not in interp.explanation
+    step = [s for s in state.agent_steps if s["agent"] == "Ticker Interpreter"][-1]
+    assert step["status"] == "failed"
+    assert "litellm.internal" not in str(step)
+
+    state.ticker_interpretations = result
+    prompt = _writer_prompt_after(state)
+    qcom_block = prompt.split("### QCOM", 1)[1].split("###", 1)[0]
+    assert "UNAVAILABLE" in qcom_block
+    assert not re.search(r"Recommendation:\s*(BUY|HOLD|SELL)", qcom_block)
+    assert "HOLD:" not in prompt
+    assert "litellm.internal" not in prompt
+
+
+def test_ticker_interpreter_timeout_gives_no_recommendation(monkeypatch):
+    from concurrent.futures import TimeoutError as FuturesTimeoutError
+
+    from ai_engine.briefing_agent import agents
+
+    def _timeout(*_a, **_kw):
+        raise FuturesTimeoutError()
+
+    monkeypatch.setattr(agents, "_invoke_with_timeout", _timeout)
+    state = _state()
+    result = run_ticker_interpreter(state, _FakeLLM(lambda: None))
+    _assert_unavailable(state, result)
+
+
+def test_ticker_interpreter_none_reply_is_failure():
+    state = _state()
+    result = run_ticker_interpreter(state, _FakeLLM(lambda: None))
+    assert result["QCOM"].explanation != "None"
+    _assert_unavailable(state, result)
+
+
+def test_ticker_interpreter_exception_hides_raw_error():
+    state = _state()
+    result = run_ticker_interpreter(state, _FakeLLM(_raise_litellm_error))
+    _assert_unavailable(state, result)
+
+
+def test_ticker_interpreter_success_recommendation_reaches_writer():
+    from ai_engine.briefing_agent.state import TickerInterpretation
+
+    good = TickerInterpretation(
+        explanation="Earnings beat.",
+        driver="company",
+        thesis_comparison="In line.",
+        recommendation="BUY: strong quarter.",
+    )
+    state = _state()
+    result = run_ticker_interpreter(state, _FakeLLM(lambda: good))
+    assert result["QCOM"] == good
+    assert state.agent_steps[-1]["status"] == "completed"
+    state.ticker_interpretations = result
+    assert "- Recommendation: BUY: strong quarter." in _writer_prompt_after(state)
+
+
+def test_market_interpreter_failure_hides_raw_error():
+    from ai_engine.briefing_agent.agents import run_market_interpreter
+
+    for invoke in (_raise_litellm_error, lambda: None):
+        state = _state()
+        interp = run_market_interpreter(state, _FakeLLM(invoke))
+        assert "litellm.internal" not in interp.summary
+        assert interp.summary != "None"
+        assert state.agent_steps[-1]["status"] == "failed"
+        state.market_interpretation = interp
+        state.ticker_interpretations = {}
+        assert "litellm.internal" not in _writer_prompt_after(state)
