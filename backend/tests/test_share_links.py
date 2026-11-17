@@ -389,3 +389,102 @@ def test_shared_brief_cleans_ticker_snapshot_reports(env):
     assert [s["agent"] for s in report["agent_steps"]] == ["Focus Selector", "Market Interpreter"]
     assert res["tool_output"]["quote"] == {"price": 200}
     assert "BUY AAPL on services" in res["tool_output_preview"]
+
+
+INTERNAL_ERROR = "Error: 500 Server Error for url: http://info-internal:9000/api/v1/news?ticker=AAPL"
+
+
+def _error_report_resources():
+    # A failed tool call: build_tool_resource_snapshots stores the error text
+    # as the output, and global-news extraction pulls the error's URL out as
+    # the resource link.
+    return [
+        {"type": "news", "ticker": "AAPL", "title": "Apple beats", "url": "https://reuters.com/apple",
+         "description": "Reuters", "tool_name": "get_news",
+         "tool_input": {"ticker": "AAPL", "curr_date": "2026-11-07", "query": INTERNAL_ERROR},
+         "tool_output": INTERNAL_ERROR, "tool_output_preview": INTERNAL_ERROR,
+         "captured_at": "2026-11-07T09:00:00+00:00"},
+        {"type": "global_news", "title": "Global news", "url": "http://info-internal:9000/api/v1/news",
+         "tool_output": {"error": INTERNAL_ERROR}},
+        {"type": "global_news", "title": "Bad link", "url": "javascript:alert(1)"},
+        {"type": "global_news", "title": "IP link", "url": "http://10.0.0.5/x"},
+        "not a resource",
+    ]
+
+
+def _assert_report_resources_clean(resources):
+    assert resources[0] == {
+        "type": "news", "ticker": "AAPL", "title": "Apple beats", "url": "https://reuters.com/apple",
+        "description": "Reuters", "tool_name": "get_news",
+        "tool_input": {"ticker": "AAPL", "curr_date": "2026-11-07"},
+        "captured_at": "2026-11-07T09:00:00+00:00",
+    }
+    assert resources[1:] == [{"type": "global_news", "title": "Global news"},
+                             {"type": "global_news", "title": "Bad link"},
+                             {"type": "global_news", "title": "IP link"}]
+
+
+def test_shared_ticker_report_resources_drop_tool_output_and_internal_urls(env):
+    reports = {"news_report": {"content": "News is good", "resources": _error_report_resources()}}
+    r = _get(env.client(FakeGateway(reports=reports)), 1)
+    assert r.status_code == 200
+    for secret in ("info-internal", "500 Server Error", "javascript:", "10.0.0.5"):
+        assert secret not in r.text
+    body = r.json()["reports"]["news_report"]
+    assert body["content"] == "News is good"
+    _assert_report_resources_clean(body["resources"])
+
+
+def test_shared_brief_snapshot_drops_errors_share_url_and_attention_score(env):
+    snapshot = {
+        "ticker": "AAPL", "quote": {"price": 200}, "attention_score": 7.5,
+        "share_url": "https://flowdeck.app/share/private-token",
+        "news": {"articles": [{"title": "Apple beats"}], "error": INTERNAL_ERROR},
+        "fundamentals": {"pe": 30, "error": INTERNAL_ERROR},
+        "event_summary": {"status": "error", "error": INTERNAL_ERROR},
+        "platform_reports": {"news_report": {"content": "News is good",
+                                             "resources": _error_report_resources()}},
+    }
+    resources = [{"type": "digest_ticker_context", "title": "AAPL analysis snapshot", "ticker": "AAPL",
+                  "tool_output": snapshot, "tool_output_preview": json.dumps(snapshot)}]
+    db = share.SessionLocal()
+    db.add(Execution(id=9, execution_type="daily_digest", subject_type="user_date", subject_id="1:2026-11-05",
+                     creator_id=1, status="completed", created_at=CREATED))
+    db.add(Report(execution_id=9, report_type="daily_digest", content="AAPL brief.",
+                  metadata_json=json.dumps({
+                      "priority_tickers": ["AAPL"], "resources": resources,
+                      "references": [{"label": "Internal", "url": "http://info-internal:9000/x"},
+                                     {"label": "Reuters", "url": "https://reuters.com/a"}],
+                  })))
+    db.commit()
+    db.close()
+
+    r = _get(env.client(), 9)
+    assert r.status_code == 200
+    for secret in ("info-internal", "500 Server Error", "javascript:", "10.0.0.5",
+                   "share_url", "private-token", "attention_score"):
+        assert secret not in r.text
+    body = r.json()
+    assert body["references"] == [{"label": "Internal"}, {"label": "Reuters", "url": "https://reuters.com/a"}]
+    res = body["resources"][0]
+    out = res["tool_output"]
+    assert out["quote"] == {"price": 200}
+    assert out["news"] == {"articles": [{"title": "Apple beats"}]}
+    assert out["fundamentals"] == {"pe": 30}
+    assert out["event_summary"] == {"status": "error"}
+    _assert_report_resources_clean(out["platform_reports"]["news_report"]["resources"])
+    assert "Apple beats" in res["tool_output_preview"]
+
+
+def test_report_resource_url_refused_when_it_is_our_service_host(env, monkeypatch):
+    # An internal host with a dotted name would pass the shape checks, so the
+    # configured service hosts are refused by name.
+    monkeypatch.setenv("INFO_SERVICE_URL", "https://info.corp-flowdeck.com")
+    reports = {"news_report": {"content": "x", "resources": [
+        {"type": "global_news", "title": "t", "url": "https://info.corp-flowdeck.com/api/news"},
+        {"type": "global_news", "title": "p", "url": "https://example.com:8443/a"},
+    ]}}
+    r = _get(env.client(FakeGateway(reports=reports)), 1)
+    assert r.status_code == 200
+    assert r.json()["reports"]["news_report"]["resources"] == [
+        {"type": "global_news", "title": "t"}, {"type": "global_news", "title": "p"}]
