@@ -131,6 +131,29 @@ Respond ONLY with valid JSON:
 """
 
 
+def _parse_json_object(response: Any, what: str) -> Dict[str, Any]:
+    """
+    Read an LLM reply that should be a single JSON object.
+
+    Models often wrap JSON in a ``` or ```json fence, so that is stripped
+    first. Raises (json.JSONDecodeError or ValueError) on bad JSON or on valid
+    JSON that isn't an object; callers catch this and fall back. `what` names
+    the reply in the error message, e.g. "plan reply".
+    """
+    content = response.content if isinstance(response.content, str) else str(response.content)
+    content = content.strip()
+    if content.startswith("```"):
+        content = content.split("```")[1]
+        if content.startswith("json"):
+            content = content[4:]
+        content = content.strip()
+
+    result = json.loads(content)
+    if not isinstance(result, dict):
+        raise ValueError(f"{what} is not a JSON object: {type(result).__name__}")
+    return result
+
+
 def _analyze_task_complexity(
     llm: Any, user_message: str, usage_list: Optional[List[Any]] = None
 ) -> Dict[str, Any]:
@@ -145,22 +168,9 @@ def _analyze_task_complexity(
         prompt = _TASK_COMPLEXITY_PROMPT.format(user_message=user_message)
         response = llm.invoke([SystemMessage(content=prompt)])
         record_usage_from_message(response, llm, usage_list)
-        content = response.content if isinstance(response.content, str) else str(response.content)
-        
-        # Strip markdown code fences if present
-        content = content.strip()
-        if content.startswith("```"):
-            content = content.split("```")[1]
-            if content.startswith("json"):
-                content = content[4:]
-            content = content.strip()
-        
-        result = json.loads(content)
-        # Valid JSON is not enough: a model that answers ["long-horizon"] or
-        # "simple" would crash planning_node's .get() and fail the whole chat
-        # turn, so treat any non-object reply like unparseable JSON.
-        if not isinstance(result, dict):
-            raise ValueError(f"complexity reply is not a JSON object: {type(result).__name__}")
+        # A non-object reply (["long-horizon"], "simple") would crash
+        # planning_node's .get(), so the helper rejects it like bad JSON.
+        result = _parse_json_object(response, "complexity reply")
         logger.info("Task complexity analysis: %s", result)
         return result
     except Exception as exc:
@@ -202,21 +212,9 @@ def _create_task_plan(
         )
         response = llm.invoke([SystemMessage(content=prompt)])
         record_usage_from_message(response, llm, usage_list)
-        content = response.content if isinstance(response.content, str) else str(response.content)
-        
-        # Strip markdown code fences
-        content = content.strip()
-        if content.startswith("```"):
-            content = content.split("```")[1]
-            if content.startswith("json"):
-                content = content[4:]
-            content = content.strip()
-        
-        plan = json.loads(content)
-        # A plan that parses but isn't an object, or whose todos aren't a list
-        # of objects, can't be shown or executed; fall back like bad JSON.
-        if not isinstance(plan, dict):
-            raise ValueError(f"plan reply is not a JSON object: {type(plan).__name__}")
+        plan = _parse_json_object(response, "plan reply")
+        # Todos that aren't a list of objects can't be shown or executed;
+        # fall back like bad JSON.
         todos = plan.get("todos")
         if not isinstance(todos, list) or not all(isinstance(t, dict) for t in todos):
             raise ValueError("plan reply has no usable todos list")
@@ -514,23 +512,11 @@ def _llm_select_skill(
             HumanMessage(content=user_message),
         ])
         record_usage_from_message(response, llm, usage_list)
-        content = response.content if isinstance(response.content, str) else str(response.content)
-
-        # Strip markdown code fences if present
-        content = content.strip()
-        if content.startswith("```"):
-            content = content.split("```")[1]
-            if content.startswith("json"):
-                content = content[4:]
-            content = content.strip()
-
-        parsed = json.loads(content)
+        parsed = _parse_json_object(response, "skill reply")
         # Valid JSON of the wrong shape (e.g. {"args": ["AAPL", "MSFT"]} or
         # {"skill": ["stock_deep_dive"]}) used to crash skill_node later on the
         # ** unpacking or the registry lookup, failing the whole chat turn.
         # Treat it like unparseable output and use the normal tool-calling path.
-        if not isinstance(parsed, dict):
-            raise ValueError(f"skill reply is not an object: {type(parsed).__name__}")
         skill_name = parsed.get("skill")
         args = parsed.get("args", {}) or {}
         if skill_name is not None and not isinstance(skill_name, str):
