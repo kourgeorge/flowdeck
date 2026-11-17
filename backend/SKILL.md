@@ -491,6 +491,7 @@ Response:
   "reply": "Based on current data...",
   "tokens_used": 48213,
   "platform_tokens_used": 5,
+  "usage_estimated": false,
   "balance": 995,
   "follow_up_questions": ["How does that compare to AMD?"],
   "session_id": 17,
@@ -502,6 +503,8 @@ Response:
 **Read the two token fields carefully:** `tokens_used` is the raw **LLM** token count for the turn.
 `platform_tokens_used` is what was actually **deducted from your balance** — that is the number to budget
 against. See [Token economy](#token-economy) for the conversion.
+
+`tokens_used` can be `null`. If the provider reports no usage, `tokens_used` is `null`, `usage_estimated` is `true`, and the turn is charged the reserved hold instead (up to `CHAT_MAX_PLATFORM_TOKENS`, default 20). Treat `platform_tokens_used` as the real charge either way.
 
 ### Chat (streaming)
 
@@ -534,7 +537,7 @@ Then, until the stream ends:
 | `skill_step` | `{"type":"skill_step","skill":"...","tool":"...","input":"...","output":"...","ok":true}` |
 | `skill_done` | `{"type":"skill_done","name":"...","steps":N}` |
 | `token` | `{"type":"token","content":"..."}` — response text delta |
-| `done` | `{"type":"done","turn_id":N,"session_id":N,"tokens_used":N,"platform_tokens_used":N,"balance":N,"tools_called":M,"follow_up_questions":[...],"llm_usage":{...},"content":"..."}` |
+| `done` | `{"type":"done","turn_id":N,"session_id":N,"tokens_used":N|null,"platform_tokens_used":N,"usage_estimated":bool,"balance":N,"tools_called":M,"follow_up_questions":[...],"llm_usage":{...},"content":"..."}` |
 | `error` | `{"type":"error","turn_id":N,"content":"..."}` |
 
 Charts arrive as `chart` events. For `execute_python`, the `CHART_JSON` marker is removed from the
@@ -906,6 +909,8 @@ keeps the top 30 by relevance.
 **Chat conversion:** platform tokens are LLM tokens divided by a fixed ratio (currently **10,000 LLM tokens
 per platform token**), rounded up, with a floor of 1. So a turn reporting `tokens_used: 48213` deducts
 `platform_tokens_used: 5`. Budget against `platform_tokens_used`, not `tokens_used`.
+
+**Missing usage:** If the provider reports no usage, `tokens_used` is `null`, `usage_estimated` is `true`, and the turn is charged the reserved hold instead (up to `CHAT_MAX_PLATFORM_TOKENS`, default 20).
 
 **Insufficient balance:** any charged operation returns **402** with a message naming the required amount.
 

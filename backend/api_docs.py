@@ -153,6 +153,9 @@ LLM tokens per platform token), rounded up, floor 1. A turn reporting `tokens_us
 deducts `platform_tokens_used: 5`. **Budget against `platform_tokens_used`, not `tokens_used`**
 -- confusing the two misbudgets by about four orders of magnitude.
 
+If the provider reports no usage, `tokens_used` is `null`, `usage_estimated` is `true`, and the
+turn is charged the reserved hold instead (up to `CHAT_MAX_PLATFORM_TOKENS`, default 20).
+
 Any charged operation returns `402` with a message naming the required amount when the balance
 is insufficient.
 
@@ -214,8 +217,8 @@ header, and there's no separate API-key check on this path). The connection clos
 - `skill_step` -- `skill`, `tool`, `input`, `output`, `ok`: one step of the skill finished.
 - `skill_done` -- `name`, `steps`: the skill finished.
 - `token` -- `content`: incremental text.
-- `done` -- stream finished, tokens deducted: `turn_id`, `session_id`, `tokens_used`,
-  `platform_tokens_used`, `balance`, `tools_called`, `follow_up_questions`, `llm_usage`, `content`.
+- `done` -- stream finished, tokens deducted: `turn_id`, `session_id`, `tokens_used`
+  (`null` if the provider sent no usage), `platform_tokens_used`, `usage_estimated`, `balance`, `tools_called`, `follow_up_questions`, `llm_usage`, `content`.
 - `error` -- `turn_id`, `content`.
 
 Charts arrive as `chart` events. For `execute_python`, the `CHART_JSON` marker is removed from the

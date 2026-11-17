@@ -206,3 +206,13 @@ def test_description_names_session_only_routes_and_403():
     for route in ("POST /api/api-keys", "DELETE /api/auth/account", "PATCH /api/me"):
         assert route in API_DESCRIPTION
     assert "Signed-in session required" in API_DESCRIPTION
+
+
+def test_api_docs_mention_missing_usage_billing():
+    """Chat bills the reserved hold when the provider sends no usage (T-150/T-151);
+    the public docs must say tokens_used can be null and name usage_estimated."""
+    import json
+
+    text = json.dumps(main.app.openapi())
+    assert "usage_estimated" in text
+    assert "CHAT_MAX_PLATFORM_TOKENS" in text

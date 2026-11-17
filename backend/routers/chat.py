@@ -427,8 +427,11 @@ async def chat_stream(
       - ``{"type":"skill_step","skill":"...","tool":"...","input":"...","output":"...","ok":true}`` — one step of that skill finished
       - ``{"type":"skill_done","name":"...","steps":N}``                     — the skill finished after N steps
       - ``{"type":"token","content":"..."}``                                 — incremental text chunk
-      - ``{"type":"done","turn_id":N,"session_id":N,"tokens_used":N,"platform_tokens_used":N,"balance":N,"tools_called":N,"follow_up_questions":[...],"llm_usage":{...}|null,"content":"..."}`` — stream finished; tokens deducted
+      - ``{"type":"done","turn_id":N,"session_id":N,"tokens_used":N|null,"platform_tokens_used":N,"usage_estimated":bool,"balance":N,"tools_called":N,"follow_up_questions":[...],"llm_usage":{...}|null,"content":"..."}`` — stream finished; tokens deducted
       - ``{"type":"error","turn_id":N,"content":"..."}``                     — error occurred
+
+    Missing usage: if the provider reports no usage, ``tokens_used`` is null, ``usage_estimated`` is true,
+    and the turn is charged the reserved hold instead (up to CHAT_MAX_PLATFORM_TOKENS, default 20).
 
     Charts: the server turns chart data into ``chart`` events. For the ``execute_python`` tool the
     ``CHART_JSON`` marker is removed from the ``tool_call`` output, so those charts arrive only as
