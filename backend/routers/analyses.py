@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import re
 from datetime import datetime
 from typing import Any, Dict, Optional, Union
@@ -21,6 +22,8 @@ from data_layer import get_data_gateway
 from ai_engine.llm_provider import configured_provider
 from config import ALL_ANALYSTS
 from sync_major_stocks import get_missing_and_skipped, run_analyses_for_tickers
+
+logger = logging.getLogger(__name__)
 
 # The endpoint validates JSON explicitly, preserving 400 for a missing ticker
 # and using 422 for invalid values or attempts to override server AI policy.
@@ -117,7 +120,7 @@ START_ANALYSIS_RESPONSES: Dict[Union[int, str], Dict[str, Any]] = {
     500: {
         "content": {
             "application/json": {
-                "example": {"detail": "Failed to start analysis: <error message>"}
+                "example": {"detail": "Failed to start analysis"}
             }
         }
     },
@@ -368,13 +371,13 @@ async def start_analysis(
         raise HTTPException(status_code=503, detail=str(e), headers={"Retry-After": "60"})
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
         if analysis_run_id is not None:
             analysis_service._fail_analysis(analysis_run_id, "Unable to start analysis")
-        print(f"Error starting analysis: {e}")
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Failed to start analysis: {str(e)}")
+        # Raw errors here carry internal hosts (info-service URLs from requests'
+        # HTTPConnectionPool messages) and DB/provider text; keep them in the log only.
+        logger.exception("Error starting analysis (run_id=%s)", analysis_run_id)
+        raise HTTPException(status_code=500, detail="Failed to start analysis")
 
 
 @router.get("/analyses/{analysis_run_id}/status")

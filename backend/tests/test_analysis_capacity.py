@@ -565,3 +565,39 @@ def test_start_that_loses_the_race_deletes_new_run_and_refunds_once(runtime, mon
     assert _executions(rt, "RACE") == 0
     assert rt.refunds(new_id) == [token_service.COST_PER_ANALYSIS]
     assert _balance(rt) == before
+
+
+# --- POST /api/analyses/start: unexpected failures (T-147) ---
+
+def test_unexpected_start_failure_is_fixed_500_and_refunds_charge(runtime, monkeypatch):
+    # requests' timeout text names the internal info-service host; it must stay in logs.
+    rt = runtime
+    leak = "HTTPConnectionPool(host='info-service.internal', port=8000): Read timed out"
+    def boom(**kw):
+        raise RuntimeError(leak)
+    monkeypatch.setattr(rt.service, "start_analysis", boom)
+    before = _balance(rt)
+    r = make_api(rt, monkeypatch).post("/api/analyses/start", json={"ticker": "BOOM"})
+    assert r.status_code == 500, r.text
+    assert r.json()["detail"] == "Failed to start analysis"
+    assert "internal" not in r.text and "HTTPConnectionPool" not in r.text and "timed out" not in r.text
+    with rt.sessions() as db:
+        run = db.query(Execution).filter_by(subject_id="BOOM").one()
+        run_id, status = run.id, run.status
+    assert status == "failed"
+    assert _balance(rt) == before
+    assert rt.refunds(run_id) == [token_service.COST_PER_ANALYSIS]
+
+
+def test_quote_lookup_failure_is_fixed_error_and_charges_nothing(runtime, monkeypatch):
+    rt = runtime
+    def timeout(_ticker):
+        raise TimeoutError("info-service.internal")
+    rt.gateway.get_quote = timeout
+    usage_before = _usage_rows(rt)
+    r = make_api(rt, monkeypatch).post("/api/analyses/start", json={"ticker": "SLOW"})
+    assert r.status_code in (500, 503), r.text
+    assert r.json()["detail"] == "Failed to start analysis"
+    assert "internal" not in r.text
+    assert _executions(rt, "SLOW") == 0
+    assert _usage_rows(rt) == usage_before
