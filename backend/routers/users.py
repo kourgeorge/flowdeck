@@ -12,6 +12,7 @@ from pydantic import BaseModel, EmailStr
 from sqlalchemy.orm import Session
 
 from auth import get_current_user_session_only
+from config import get_frontend_url
 from database import get_db
 from models.db_models import User, OAuthState
 from services.auth_service import (
@@ -28,7 +29,7 @@ router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
 GOOGLE_REDIRECT_URI = os.environ.get("GOOGLE_REDIRECT_URI", "")
-FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
+FRONTEND_URL = get_frontend_url()
 
 
 class RegisterRequest(BaseModel):

@@ -265,6 +265,11 @@ docker scan flowdeck-backend:latest
 OPENAI_API_KEY=sk-...
 ALPHA_VANTAGE_API_KEY=...
 JWT_SECRET=...  # Generate with: openssl rand -hex 32
+
+# Required in production: the public address of your website.
+# Used for Google login and PayPal redirects and for share and email links.
+# If unset it defaults to http://localhost:3003, so users land on localhost.
+FRONTEND_URL=https://your-domain
 ```
 
 ### Optional Features

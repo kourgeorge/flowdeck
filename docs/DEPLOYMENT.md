@@ -54,6 +54,7 @@ Optional `backend/.env` for app settings:
 
 ```env
 CORS_ORIGINS=https://your-domain.com
+FRONTEND_URL=https://your-domain.com
 BACKEND_URL=https://api.your-domain.com
 ENABLE_DAILY_SYNC=true
 SYNC_SCHEDULE_TIME=06:00
@@ -244,6 +245,7 @@ Certbot will adjust the Nginx config for HTTPS and renewal.
 | `OPENAI_API_KEY` | Root `.env` | Required for agents |
 | `ALPHA_VANTAGE_API_KEY` | Root `.env` | Fundamentals/news data |
 | `CORS_ORIGINS` | Backend `.env` | Allowed frontend origins (comma-separated) |
+| `FRONTEND_URL` | Backend `.env` | **Required in production.** Public website address, e.g. `https://your-domain.com`. Used for Google login and PayPal redirects and for share and email links. Defaults to `http://localhost:3003`, which sends users to localhost. |
 | `BACKEND_URL` | Backend `.env` | Public API URL (for analysis callbacks) |
 | `VITE_API_URL` | Build-time | API base URL for frontend (set before `npm run build`) |
 | (port) | uvicorn command | The backend port comes from `--port` in the uvicorn or systemd command (we use 8002). There is no `PORT` variable. |

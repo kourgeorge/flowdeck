@@ -11,6 +11,7 @@ Before deploying, set these values. Replace `your-domain.com` with your actual d
 | Variable | Where | Production Value | Notes |
 |----------|-------|------------------|-------|
 | `CORS_ORIGINS` | `backend/.env` | `https://your-domain.com,https://www.your-domain.com` | **Required.** Comma-separated frontend URLs. Do not rely on localhost defaults. |
+| `FRONTEND_URL` | `backend/.env` | `https://your-domain.com` | **Required in production.** The public address of your website. The backend uses it to send users back to the site after Google login and PayPal, and in share and email links. If unset it falls back to `http://localhost:3003`, so users land on localhost. |
 | `VITE_API_URL` | Before `npm run build` | `https://your-domain.com` or `''` | If API is at `/api` on same domain, use `''` for same-origin. If API is on `api.your-domain.com`, use full URL. |
 | `BACKEND_URL` | `backend/.env` | `http://127.0.0.1:8002` | Used internally by analysis service and cron on same server. Keep as loopback. |
 | `INFO_SERVICE_URL` | `backend/.env` (optional) | Same as `BACKEND_URL` | Override only if backend is on another host. |
@@ -20,7 +21,7 @@ Before deploying, set these values. Replace `your-domain.com` with your actual d
 
 **Important:** Caddy runs on the gateway machine; the Flowdeck server runs the backend (8002) and frontend (4173). Cron and in-process agents call the backend via loopback.
 
-**Config files:** No code changes are required. `backend/config.py` reads `CORS_ORIGINS` and `BACKEND_URL` from the environment; set them in `backend/.env`.
+**Config files:** No code changes are required. `backend/config.py` reads `CORS_ORIGINS` and `BACKEND_URL` from the environment, and the backend also reads `FRONTEND_URL`; set all three in `backend/.env`.
 
 ---
 
@@ -159,6 +160,9 @@ Add real values to both. Root `.env` provides API keys for systemd. `backend/.en
 ```env
 # Production: required for CORS (do not rely on localhost defaults)
 CORS_ORIGINS=https://your-domain.com,https://www.your-domain.com
+
+# Production: required. Public site address used for login, PayPal, share and email links
+FRONTEND_URL=https://your-domain.com
 
 # Internal: analysis service and cron call backend via loopback on same server
 BACKEND_URL=http://127.0.0.1:8002
@@ -448,6 +452,7 @@ sudo chmod 640 /opt/flowdeck/.env
 | `OPENAI_API_KEY` | Root `.env` | Required | Required for agents |
 | `ALPHA_VANTAGE_API_KEY` | Root `.env` | Required | Market/fundamental data |
 | `CORS_ORIGINS` | Backend `.env` | `https://your-domain.com,...` | **Required.** Comma-separated frontend origins. Do not use localhost. |
+| `FRONTEND_URL` | Backend `.env` | `https://your-domain.com` | **Required in production.** Public website address, used for Google login and PayPal redirects and for share and email links. Defaults to `http://localhost:3003`. |
 | `BACKEND_URL` | Backend `.env` | `http://127.0.0.1:8002` | Internal URL for analysis service and cron (loopback on same server) |
 | `INFO_SERVICE_URL` | Backend `.env` | Same as `BACKEND_URL` | Override only if backend is on another host |
 | `VITE_API_URL` | Build-time | `''` or `https://api.your-domain.com` | API base URL for frontend (see section 5) |
@@ -520,7 +525,7 @@ sudo systemctl restart stock-dashboard-backend stock-dashboard-frontend
 
 - [ ] Ubuntu 22.04+, Python 3.11, Node.js 20
 - [ ] Repository cloned and dependencies installed
-- [ ] Root `.env` with API keys; `backend/.env` with production `CORS_ORIGINS`, `BACKEND_URL`
+- [ ] Root `.env` with API keys; `backend/.env` with production `CORS_ORIGINS`, `FRONTEND_URL`, `BACKEND_URL`
 - [ ] Frontend built with production `VITE_API_URL` (or `''` for same-origin) via `npm run build`
 - [ ] systemd service for backend (bind to 0.0.0.0 when gateway is on another host, with `--forwarded-allow-ips` set to the gateway IP)
 - [ ] Caddy on gateway configured (see section 5.5)

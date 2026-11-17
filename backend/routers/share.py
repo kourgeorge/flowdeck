@@ -5,53 +5,37 @@ Token encodes execution_id only. Report type is determined from Execution.execut
 Resolvers are registered per execution_type; add a new resolver to support a new report kind.
 """
 
-import ipaddress
 import json
-import os
 from typing import Any, Callable, Dict, List
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy.orm import Session
 
-from ai_engine.tradingagents.agents.utils.trace_utils import preview_text, sort_agent_steps
+from ai_engine.tradingagents.agents.utils.trace_utils import preview_text
 from database import SessionLocal
 from data_layer import get_data_gateway
 from models.db_models import Execution, Report
+from routers._public_report import (
+    PUBLIC_STEP_FIELDS,
+    internal_hosts,
+    is_public_url,
+    public_agent_steps,
+    public_resource_base,
+    public_resources,
+)
 from services.share_service import decode_share_token
 
 router = APIRouter(prefix="/api/share", tags=["Share Links"])
 
-# This route needs no login, so an agent step may only carry fields that are
-# safe for anyone holding the link. Allowlist, not blocklist: a new step field
-# stays private until someone decides it is public.
-#   - message_preview is the full prompt. Daily-brief prompts embed
-#     user_context_snapshot (owner's email, name, date of birth, goals, token
-#     balance, admin flag, saved AI memory).
-#   - extra holds raw provider errors (str(e)) that can include internal
-#     LiteLLM URLs.
-#   - observation_preview / tool_args / tool_calls echo tool inputs and
-#     outputs, which can carry the same prompt-derived data or raw errors.
-#   - usage is cost data; the share page never shows it (canViewCost=false).
-# We keep the step list itself so the shared page still shows the timeline
-# of which agents ran and what they concluded.
-_PUBLIC_STEP_FIELDS = (
-    "agent", "phase", "kind", "report_key", "iteration", "round_number",
-    "status", "summary", "tool_name", "captured_at",
-)
-
-
-def _public_agent_steps(steps: Any) -> List[Dict[str, Any]]:
-    out: List[Dict[str, Any]] = []
-    for step in sort_agent_steps(steps or []):
-        clean = {k: step[k] for k in _PUBLIC_STEP_FIELDS if k in step}
-        # A failed step's output is the fallback text built from the
-        # exception (e.g. "(Market summary unavailable: <raw error>)"), so it
-        # leaks the same thing extra.error does. Only keep real output.
-        if step.get("status") != "failed" and "output_preview" in step:
-            clean["output_preview"] = step["output_preview"]
-        out.append(clean)
-    return out
+# This route needs no login. Steps and resources are cut down with the
+# allowlists in _public_report (shared with the public ticker routes); we keep
+# the step list itself so the shared page still shows the timeline of which
+# agents ran and what they concluded.
+_PUBLIC_STEP_FIELDS = PUBLIC_STEP_FIELDS
+_public_agent_steps = public_agent_steps
+_public_resource_base = public_resource_base
+_is_public_url = is_public_url
+_internal_hosts = internal_hosts
 
 
 def _public_ticker_reports(reports: Dict[str, Any]) -> Dict[str, Any]:
@@ -68,11 +52,7 @@ def _public_ticker_reports(reports: Dict[str, Any]) -> Dict[str, Any]:
             # We drop the outputs rather than try to spot errors in them; the page
             # still shows each resource's title, link and description.
             if "resources" in report:
-                resources = report.get("resources")
-                report["resources"] = [
-                    _public_resource_base(r) for r in (resources if isinstance(resources, list) else [])
-                    if isinstance(r, dict)
-                ]
+                report["resources"] = public_resources(report.get("resources"))
         out[key] = report
     return out
 
@@ -87,8 +67,6 @@ def _public_ticker_reports(reports: Dict[str, Any]) -> Dict[str, Any]:
 #     we cut it down to the tickers the shared brief already names.
 #   - digest_ticker_context is a market-data snapshot per ticker; only kept
 #     for tickers the brief names.
-_PUBLIC_RESOURCE_FIELDS = ("type", "title", "ticker", "description", "url", "tool_name", "captured_at")
-_PUBLIC_RESOURCE_TOOL_INPUT = ("ticker", "curr_date", "start_date", "end_date")
 # Keys of a digest_ticker_context snapshot (_build_ticker_resource_snapshot in
 # ai_engine/briefing_agent/runner.py) that are market data anyone may see. A
 # key added there later stays private until it is listed here.
@@ -117,55 +95,6 @@ def _shown_tickers(priority: Any) -> List[str]:
     if not isinstance(priority, list):
         return []
     return [t.strip().upper() for t in priority if isinstance(t, str) and t.strip()]
-
-
-def _internal_hosts() -> set:
-    hosts = set()
-    for name in ("INFO_SERVICE_URL", "LITELLM_BASE_URL", "OPENAI_BASE_URL", "AZURE_OPENAI_ENDPOINT"):
-        host = urlsplit(os.getenv(name) or "").hostname
-        if host:
-            hosts.add(host.lower())
-    return hosts
-
-
-def _is_public_url(url: Any) -> bool:
-    """Only plain public http(s) links may go on a public page.
-
-    resource_extraction._resources_from_global_news takes the first URL it
-    finds in the tool's text, so a failed call turns the error's
-    "for url: http://info-internal:9000/..." into the resource link. A
-    javascript: link would also run on the shared page. We cannot tell every
-    internal host apart, so refuse anything that does not look like a normal
-    public site: no IPs, no ports, a dotted name, not one of our service hosts.
-    """
-    if not isinstance(url, str) or len(url) > 2000:
-        return False
-    try:
-        parts = urlsplit(url.strip())
-        port = parts.port
-    except ValueError:
-        return False
-    host = (parts.hostname or "").lower()
-    if parts.scheme not in ("http", "https") or not host or port is not None or parts.username or parts.password:
-        return False
-    if "." not in host or host.endswith((".local", ".internal", ".localhost", ".svc", ".lan")):
-        return False
-    try:
-        ipaddress.ip_address(host)
-        return False
-    except ValueError:
-        pass
-    return host not in _internal_hosts()
-
-
-def _public_resource_base(res: Dict[str, Any]) -> Dict[str, Any]:
-    clean = {k: res[k] for k in _PUBLIC_RESOURCE_FIELDS if k in res}
-    if "url" in clean and not _is_public_url(clean["url"]):
-        del clean["url"]
-    tool_input = res.get("tool_input")
-    if isinstance(tool_input, dict):
-        clean["tool_input"] = {k: tool_input[k] for k in _PUBLIC_RESOURCE_TOOL_INPUT if k in tool_input}
-    return clean
 
 
 def _public_digest_resources(resources: Any, shown: List[str]) -> List[Dict[str, Any]]:

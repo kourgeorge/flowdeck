@@ -488,3 +488,17 @@ def test_report_resource_url_refused_when_it_is_our_service_host(env, monkeypatc
     assert r.status_code == 200
     assert r.json()["reports"]["news_report"]["resources"] == [
         {"type": "global_news", "title": "t"}, {"type": "global_news", "title": "p"}]
+
+
+def test_shared_step_with_error_status_hides_output():
+    # self_contained_analyst marks a failed tool call status="error" (not
+    # "failed") and builds its output from str(e); any case counts as failed.
+    steps = share._public_agent_steps([
+        {"agent": "news_analyst", "status": "Error",
+         "output_preview": "HTTPConnectionPool(host='info-service.internal', port=8000)"},
+        {"agent": "writer", "status": "completed", "output_preview": "AAPL looks strong"},
+    ])
+    by_agent = {s["agent"]: s for s in steps}
+    assert "output_preview" not in by_agent["news_analyst"]
+    assert by_agent["news_analyst"]["status"] == "Error"
+    assert by_agent["writer"]["output_preview"] == "AAPL looks strong"

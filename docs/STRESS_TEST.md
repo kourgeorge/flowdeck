@@ -83,7 +83,7 @@ python scripts/ui_load_test.py --users 1 --duration 60 --headless false
 python scripts/ui_load_test.py --users 10 --duration 300
 ```
 
-**Note**: The default URL is `http://localhost:4173` (production build). If using Vite dev server on port 5173, add `--url http://localhost:5173`
+**Note**: The default URL is `http://localhost:4173` (production build). If using Vite dev server on port 3003, add `--url http://localhost:3003`
 
 ### Run (with authentication)
 
@@ -183,7 +183,7 @@ python scripts/ui_load_test.py --users 10 --duration 180 \
 
 ### UI tests fail to start
 - Ensure frontend is running: `cd frontend && npm run dev`
-- Check the URL matches your frontend port (default: 5173)
+- Check the URL matches your frontend port (default: 3003)
 - Verify Playwright browsers are installed: `playwright install`
 
 ### High failure rates

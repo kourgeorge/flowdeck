@@ -11,6 +11,7 @@ from typing import Optional
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from config import get_frontend_url
 
 def _get_fernet() -> Optional[Fernet]:
     """Return Fernet instance if SHARE_SECRET_KEY is set; otherwise None."""
@@ -58,5 +59,5 @@ def get_share_url(execution_id: int) -> Optional[str]:
     t = encode_share_token(execution_id)
     if not t:
         return None
-    base = (os.environ.get("FRONTEND_URL") or "http://localhost:5173").rstrip("/")
+    base = get_frontend_url()
     return f"{base}/r/{t}"

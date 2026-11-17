@@ -276,6 +276,9 @@ metadata:
   namespace: flowdeck
 data:
   CORS_ORIGINS: "https://your-domain.com"
+  # Required in production: public website address for login, PayPal, share and email links.
+  # If unset it defaults to http://localhost:3003.
+  FRONTEND_URL: "https://your-domain.com"
   ENABLE_DAILY_SYNC: "true"
   ENABLE_MARKET_OVERVIEW_CACHE_REFRESH: "true"
   ENABLE_DIGEST_SCHEDULER: "true"

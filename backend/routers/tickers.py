@@ -29,6 +29,7 @@ from ai_engine.report_meta import pick_recommendation_meta
 from data_layer import get_data_gateway
 from services import token_service
 from services.share_service import get_share_url
+from routers._public_report import FAILED_STEP_PREVIEW, public_resources, public_step
 from processing import (
     get_cached_ticker_event_summary,
     get_ticker_event_summary,
@@ -364,30 +365,35 @@ def _get_ticker_event_details_sync(tickers: str) -> TickerEventDetailsResponse:
     return TickerEventDetailsResponse(summaries=ordered)
 
 
-# Each agent step's `usage` holds what the LLM call cost (cost_usd and token
-# counts). Both routes below are open to anyone, even logged out, and the UI
-# only shows cost to admins (ReportViewer canViewCost), so non-admins get the
-# steps without it. Everything else in a step is left as it was: those
-# readers already see agent, output_preview etc. and the page relies on them.
-# Report-level cost fields (cost_usd, input_tokens, ...) from
-# get_reports_with_scores never reach the reply because ReportData has no
-# such fields.
-_STEP_COST_FIELDS = ("usage", "cost_usd", "input_tokens", "output_tokens", "total_tokens")
-
-
+# Both routes below are open to anyone, even logged out. Only a real admin
+# (is_admin is True, not just truthy) sees steps and resources as stored,
+# cost (`usage`) included; the UI only shows cost to admins (ReportViewer
+# canViewCost). Report-level cost fields from get_reports_with_scores never
+# reach the reply because ReportData has no such fields.
 def _is_admin(user: object) -> bool:
     return getattr(user, "is_admin", False) is True
 
 
+# Non-admins (logged out or normal users) get the same allowlist as share
+# links (owner decision 2026-11-17): no prompts (message_preview), tool args or
+# tool calls, and no observation_preview / extra, which hold raw tool and
+# provider errors naming internal hosts (info-service, LiteLLM). A failed step
+# keeps its place in the timeline, with a fixed line instead of the
+# exception-built output. Stored order is kept, as admins see it.
 def _steps_for_viewer(steps: object, include_cost: bool) -> list:
     steps = steps if isinstance(steps, list) else []
     if include_cost:
         return steps
-    return [
-        {k: v for k, v in step.items() if k not in _STEP_COST_FIELDS}
-        for step in steps
-        if isinstance(step, dict)
-    ]
+    return [public_step(step, FAILED_STEP_PREVIEW) for step in steps if isinstance(step, dict)]
+
+
+# Resources carry the raw tool_output / tool_output_preview (a failed tool's
+# "500 Server Error for url: http://info-internal:9000/...") and the full
+# tool_input; non-admins get title, public url, type and dates only.
+def _resources_for_viewer(resources: object, is_admin: bool) -> list:
+    if is_admin:
+        return resources if isinstance(resources, list) else []
+    return public_resources(resources)
 
 
 def _get_ticker_page_sync(ticker: str, include_cost: bool = False) -> TickerPageData:
@@ -448,7 +454,7 @@ def _get_ticker_page_sync(ticker: str, include_cost: bool = False) -> TickerPage
                 safe_viewpoint=v.get('safe_viewpoint'),
                 neutral_viewpoint=v.get('neutral_viewpoint'),
                 tps_plan=v.get('tps_plan'),
-                resources=v.get('resources') or [],
+                resources=_resources_for_viewer(v.get('resources'), include_cost),
                 agent_steps=_steps_for_viewer(v.get('agent_steps'), include_cost),
                 expected_return_pct=v.get('expected_return_pct'),
                 bear_case_return_pct=v.get('bear_case_return_pct'),
@@ -534,11 +540,10 @@ async def get_ticker_widgets(
             latest_analyzed,
             include_events,
         )
-    except Exception as e:
-        print(f"Error in get_ticker_widgets: {e}")
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Failed to load widget data: {str(e)}")
+    except Exception:
+        # Exception text can name internal hosts or DB details; keep it in the server log.
+        logger.exception("get_ticker_widgets failed")
+        raise HTTPException(status_code=500, detail="Failed to load widget data")
 
 
 @router.get("/event-summaries", response_model=TickerEventSummariesResponse)
@@ -548,9 +553,10 @@ async def get_ticker_event_summaries(
     """Batch deterministic event summaries for list views. Loaded lazily by the recent tab."""
     try:
         return await asyncio.to_thread(_get_ticker_event_summaries_sync, tickers)
-    except Exception as e:
-        print(f"Error in get_ticker_event_summaries: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to load event summaries: {str(e)}")
+    except Exception:
+        # Exception text can name internal hosts or DB details; keep it in the server log.
+        logger.exception("get_ticker_event_summaries failed")
+        raise HTTPException(status_code=500, detail="Failed to load event summaries")
 
 
 @router.get("/events-batch", response_model=TickerEventDetailsResponse)
@@ -560,9 +566,10 @@ async def get_ticker_event_details_batch(
     """Batch full deterministic event details (event list included) for views that render a portfolio's events at once."""
     try:
         return await asyncio.to_thread(_get_ticker_event_details_sync, tickers)
-    except Exception as e:
-        print(f"Error in get_ticker_event_details_batch: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to load event details: {str(e)}")
+    except Exception:
+        # Exception text can name internal hosts or DB details; keep it in the server log.
+        logger.exception("get_ticker_event_details_batch failed")
+        raise HTTPException(status_code=500, detail="Failed to load event details")
 
 
 @router.get("/{ticker}/reports/{analysis_run_id}")
@@ -603,7 +610,7 @@ async def get_ticker_reports_for_run(
                 safe_viewpoint=v.get("safe_viewpoint"),
                 neutral_viewpoint=v.get("neutral_viewpoint"),
                 tps_plan=v.get("tps_plan"),
-                resources=v.get("resources") or [],
+                resources=_resources_for_viewer(v.get("resources"), include_cost),
                 agent_steps=_steps_for_viewer(v.get("agent_steps"), include_cost),
                 expected_return_pct=v.get("expected_return_pct"),
                 bear_case_return_pct=v.get("bear_case_return_pct"),
@@ -662,8 +669,7 @@ async def get_ticker_page(
         return result
     except HTTPException:
         raise
-    except Exception as e:
-        print(f"Error in get_ticker_page: {e}")
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Failed to load ticker page: {str(e)}")
+    except Exception:
+        # The exception text can name internal hosts or DB details; this route is public.
+        logger.exception("Failed to load ticker page for %s", ticker)
+        raise HTTPException(status_code=500, detail="Failed to load ticker page")

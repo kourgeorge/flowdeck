@@ -60,7 +60,7 @@ PAYPAL_CLIENT_SECRET=your_sandbox_secret
 # PAYPAL_CLIENT_ID=your_live_client_id
 # PAYPAL_CLIENT_SECRET=your_live_secret
 
-FRONTEND_URL=http://localhost:5173
+FRONTEND_URL=http://localhost:3003
 ```
 
 #### 2.3 Create Payment Service
@@ -95,7 +95,7 @@ def create_payment(user_id: int, package_id: str) -> dict:
         raise ValueError(f"Invalid package: {package_id}")
     
     package = TOKEN_PACKAGES[package_id]
-    frontend_url = os.environ.get("FRONTEND_URL", "http://localhost:5173")
+    frontend_url = os.environ.get("FRONTEND_URL", "http://localhost:3003")
     
     payment = paypalrestsdk.Payment({
         "intent": "sale",
@@ -548,7 +548,7 @@ cd frontend
 npm run dev
 ```
 
-2. Go to http://localhost:5173/profile
+2. Go to http://localhost:3003/profile
 
 3. Click "Pay with PayPal" on any package
 
