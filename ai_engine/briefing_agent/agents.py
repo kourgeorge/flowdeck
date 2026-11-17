@@ -17,6 +17,7 @@ from langchain_core.messages import HumanMessage
 from ai_engine.llm_provider import structured_output
 from ai_engine.tradingagents.agents.utils.trace_utils import make_agent_step
 from ai_engine.processing import build_important_events
+from ai_engine.processing.event import future_events_failed
 
 from .state import DigestContext, DigestWorkflowState, MarketInterpretation, TickerInterpretation, FocusSelection, ReferenceItem
 from . import prompts
@@ -53,6 +54,36 @@ def _invoke_with_timeout(chain: Any, messages: list, timeout_seconds: int = 180)
             raise
 
 
+EARNINGS_UNAVAILABLE_NOTE = (
+    "Upcoming earnings dates could not be loaded; an upcoming earnings event may be missing. "
+    "Do not say no earnings are scheduled."
+)
+
+
+def _earnings_unavailable_lines(ctx: DigestContext, ticker: str, event_summary: Any) -> List[str]:
+    """Warn the brief writer when the earnings calendar failed to load.
+
+    A Yahoo 429 on future events leaves the summary available with a lower score and no
+    earnings_upcoming event, which the model read as "nothing scheduled" the week a stock
+    reported. The flag lives on the summary; the raw failure marker in ctx.future_events
+    is checked too, so the note still appears when no summary was built.
+    """
+    flagged = bool(getattr(event_summary, "earnings_data_unavailable", False)) or bool(
+        getattr(event_summary, "warnings", None)
+    )
+    marker = (getattr(ctx, "future_events", None) or {}).get(ticker)
+    marker_failed = future_events_failed(marker)
+    if not flagged and not marker_failed:
+        return []
+    lines = [EARNINGS_UNAVAILABLE_NOTE]
+    reason = str(marker.get("error") or "").strip() if marker_failed else ""
+    if reason:
+        lines.append(f"Future events: {reason}")
+    for warning in getattr(event_summary, "warnings", None) or []:
+        lines.append(f"Event warning: {warning}")
+    return lines
+
+
 def _format_ticker_context(ctx: DigestContext, ticker: str) -> str:
     """Format the slice of DigestContext for one ticker as text for the prompt."""
     lines = []
@@ -81,6 +112,7 @@ def _format_ticker_context(ctx: DigestContext, ticker: str) -> str:
             if meta_parts:
                 label += f" [{', '.join(meta_parts)}]"
             lines.append(label)
+    lines.extend(_earnings_unavailable_lines(ctx, ticker, event_summary))
     q = (ctx.quotes or {}).get(ticker)
     if q:
         lines.append(f"Quote: {json.dumps(q, default=str)[:800]}")

@@ -23,6 +23,8 @@ interface EventsPanelProps {
   isLoading?: boolean;
   error?: string;
   unavailableReason?: string;
+  // Earnings calendar failed to load: the score is real but may be missing an earnings event.
+  earningsDataUnavailable?: boolean;
 }
 
 export const EVENT_LABELS: Record<string, string> = {
@@ -310,6 +312,7 @@ export default function EventsPanel({
   isLoading = false,
   error,
   unavailableReason,
+  earningsDataUnavailable = false,
 }: EventsPanelProps) {
   const scoreColor = useMemo(() => {
     if (eventScore == null) return 'text-gray-400';
@@ -392,6 +395,11 @@ export default function EventsPanel({
             <p className="text-sm text-gray-400 mb-1">Event Score</p>
             <p className={`text-2xl font-semibold ${scoreColor}`}>{eventScore.toFixed(1)}</p>
             <p className="text-sm text-gray-400 mt-0.5">{scoreLabel}</p>
+            {earningsDataUnavailable && (
+              <p className="text-xs text-amber-300 mt-1">
+                Upcoming earnings dates couldn't be loaded, so an earnings event may be missing from this score.
+              </p>
+            )}
           </div>
           <div>
             <p className="text-sm text-gray-400 mb-1">Total Events</p>

@@ -71,6 +71,10 @@ export interface TickerEventSummary {
   dominant_events: string[];
   event_count: number;
   error?: string;
+  /** True when upcoming earnings dates failed to load; an earnings event may be missing from the score. */
+  earnings_data_unavailable?: boolean;
+  /** Inputs that failed to load without making the whole summary unavailable. */
+  warnings?: string[];
 }
 
 export interface TickerEventDetailsResponse {

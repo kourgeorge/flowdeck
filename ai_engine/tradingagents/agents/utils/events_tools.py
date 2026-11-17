@@ -57,6 +57,17 @@ def _format_events_payload(ticker: str, payload: dict[str, Any]) -> str:
     if error:
         lines.append(f"Warning: {error}")
         lines.append("")
+    # The score still loads when only the earnings calendar failed (e.g. Yahoo 429), so
+    # without this line an analysis reads the missing earnings_upcoming event as "none due".
+    warnings = [str(w).strip() for w in (payload.get("warnings") or []) if str(w).strip()]
+    if payload.get("earnings_data_unavailable") or warnings:
+        lines.append(
+            "Warning: Upcoming earnings dates could not be loaded; an upcoming earnings event "
+            "may be missing. Do not say no earnings are scheduled."
+        )
+        for warning in warnings:
+            lines.append(f"Warning: {warning}")
+        lines.append("")
 
     lines.append(f"Event score: {_format_scalar(event_score)}")
     lines.append(f"Event count: {_format_scalar(event_count)}")

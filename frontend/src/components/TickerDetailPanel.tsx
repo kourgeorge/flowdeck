@@ -1947,6 +1947,9 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
               isLoading={isLoadingEvents}
               error={eventsError}
               unavailableReason={eventsData?.error}
+              earningsDataUnavailable={
+                Boolean(eventsData?.earnings_data_unavailable) || (eventsData?.warnings?.length ?? 0) > 0
+              }
             />
           )}
 

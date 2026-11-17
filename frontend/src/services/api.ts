@@ -847,6 +847,9 @@ export const tickerApi = {
     dominant_events: string[];
     event_count: number;
     error?: string;
+    // True when upcoming earnings dates failed to load; an earnings event may be missing.
+    earnings_data_unavailable?: boolean;
+    warnings?: string[];
   }> => {
     const lookbackDays = params?.lookbackDays ?? 'default';
     const response = await getCachedRequest(
