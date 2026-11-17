@@ -106,6 +106,18 @@ AAPL_META = json.dumps({
     "cost_usd": 0.12,
     "input_tokens": 900,
 })
+# A stored valuation report. Both routes used to drop every valuation field, so
+# the bridge/sensitivity panels were empty after a reload or on a past run (T-146).
+VALUATION_BRIDGE = {"steps": [{"label": "Enterprise value", "value": 3000.0}, {"label": "Net debt", "value": -100.0}]}
+VALUATION_SENSITIVITY = {"wacc": [0.08, 0.09], "growth": [0.02, 0.03], "values": [[110.0, 120.0], [100.0, 108.0]]}
+VALUATION_META = json.dumps({
+    "fair_value_base": 123.45,
+    "valuation_bridge": VALUATION_BRIDGE,
+    "valuation_sensitivity": VALUATION_SENSITIVITY,
+    "cost_usd": 0.34,
+    "input_tokens": 1200,
+    "total_tokens": 1500,
+})
 QUOTE = {
     "ticker": "AAPL",
     "current_price": 100.0,
@@ -145,6 +157,7 @@ def make_client(tmp_path, monkeypatch):
         ))
         meta = AAPL_META if ex_id == 1 else None
         db.add(Report(execution_id=ex_id, report_type=report_type, content=content, metadata_json=meta))
+    db.add(Report(execution_id=1, report_type="valuation_report", content="AAPL valuation", metadata_json=VALUATION_META))
     db.commit()
     bob_id = bob.id
     db.close()
@@ -219,7 +232,7 @@ def test_own_ticker_run_is_served(make_client, ticker):
     r = make_client(None).get(_url(ticker, 1))
     assert r.status_code == 200
     body = r.json()
-    assert set(body) == {"market_report"}
+    assert set(body) == {"market_report", "valuation_report"}
     assert body["market_report"]["content"] == "AAPL market view"
 
 
@@ -376,3 +389,41 @@ def test_list_routes_500_hide_exception_text(make_client, monkeypatch, path, tar
     assert INTERNAL_URL not in r.text
     assert "secret-db-host" not in r.text
     assert r.json() == {"detail": message}
+
+
+def _page_reports(client):
+    r = client.get(f"{tickers.router.prefix}/AAPL")
+    assert r.status_code == 200, r.text
+    return r, r.json()["reports_with_scores"]
+
+
+def _run_reports(client):
+    r = client.get(_url("AAPL", 1))
+    assert r.status_code == 200, r.text
+    return r, r.json()
+
+
+@pytest.mark.parametrize("fetch", [_page_reports, _run_reports], ids=["page", "run"])
+@pytest.mark.parametrize("who", ["anonymous", "non_admin", "admin"])
+def test_valuation_fields_come_back(make_client, fetch, who):
+    user = {"anonymous": None, "non_admin": make_client.bob, "admin": make_client.admin}[who]
+    _, reports = fetch(make_client(user))
+    valuation = reports["valuation_report"]
+    assert valuation["content"] == "AAPL valuation"
+    assert valuation["fair_value_base"] == 123.45
+    assert valuation["valuation_bridge"] == VALUATION_BRIDGE
+    assert valuation["valuation_sensitivity"] == VALUATION_SENSITIVITY
+    assert valuation["key_takeaways"] == []
+
+
+@pytest.mark.parametrize("fetch", [_page_reports, _run_reports], ids=["page", "run"])
+@pytest.mark.parametrize("who", ["anonymous", "non_admin", "admin"])
+def test_report_level_cost_never_returned(make_client, fetch, who):
+    # report_service returns cost_usd and token counts on every report; ReportData
+    # has no such fields, and the helper copies only listed fields, so not even
+    # admins get them at report level (admins see cost on the steps).
+    user = {"anonymous": None, "non_admin": make_client.bob, "admin": make_client.admin}[who]
+    _, reports = fetch(make_client(user))
+    for report in reports.values():
+        for private in ("cost_usd", "input_tokens", "output_tokens", "total_tokens"):
+            assert private not in report
