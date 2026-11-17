@@ -280,3 +280,77 @@ def test_shared_ticker_report_hides_step_prompts_and_errors(env):
     body = r.json()["reports"]["final_trade_decision"]
     assert body["content"] == "BUY"
     assert len(body["agent_steps"]) == 2
+
+
+PRIVATE_BRIEF_TEXT = "PRIVATE earlier brief text"
+WATCHLIST_ONLY = "SECRETCO"
+
+
+def _brief_resources():
+    return [
+        {"type": "digest_ticker_context", "title": "AAPL analysis snapshot", "ticker": "AAPL",
+         "tool_name": "digest_ticker_context_snapshot",
+         "tool_input": {"ticker": "AAPL", "curr_date": "2026-11-07", "note": SECRET_EMAIL},
+         "tool_output": {"ticker": "AAPL", "quote": {"price": 200}},
+         "tool_output_preview": '{"ticker": "AAPL"}', "captured_at": "2026-11-07T09:00:00+00:00"},
+        # A snapshot for a watchlist ticker the brief does not show.
+        {"type": "digest_ticker_context", "title": f"{WATCHLIST_ONLY} analysis snapshot", "ticker": WATCHLIST_ONLY,
+         "tool_output": {"ticker": WATCHLIST_ONLY}, "tool_output_preview": WATCHLIST_ONLY},
+        {"type": "digest_market_context", "title": "Market context snapshot",
+         "tool_name": "digest_market_context_snapshot", "tool_input": {"curr_date": "2026-11-07"},
+         "tool_output": {"portfolio_tickers": ["AAPL", WATCHLIST_ONLY], "priority_tickers": ["AAPL"],
+                         "market_movers": {"gainers": ["NVDA"]}, "global_news": "Fed holds rates",
+                         "user_note": SECRET_EMAIL},
+         "tool_output_preview": f'{{"portfolio_tickers": ["AAPL", "{WATCHLIST_ONLY}"]}}'},
+        {"type": "recent_digest_briefs", "title": "Recent digest history snapshot",
+         "tool_output": [{"narrative": PRIVATE_BRIEF_TEXT, "priority_tickers": [WATCHLIST_ONLY]}],
+         "tool_output_preview": PRIVATE_BRIEF_TEXT},
+        # A resource type nobody has marked public yet stays private.
+        {"type": "user_profile_snapshot", "tool_output_preview": SECRET_DOB},
+    ]
+
+
+def test_shared_brief_drops_earlier_briefs_and_watchlist(env):
+    db = share.SessionLocal()
+    db.add(Execution(id=7, execution_type="daily_digest", subject_type="user_date", subject_id="1:2026-11-07",
+                     creator_id=1, status="completed", created_at=CREATED))
+    db.add(Report(execution_id=7, report_type="daily_digest", content="AAPL rallied on services.",
+                  metadata_json=json.dumps({
+                      "what_to_watch": "AAPL earnings Thursday.",
+                      "priority_tickers": ["AAPL"],
+                      "references": [{"label": "Reuters AAPL", "url": "https://reuters.com/a",
+                                      "debug": SECRET_URL}],
+                      "important_events": [{"ticker": "AAPL", "title": "AAPL guidance"},
+                                           {"ticker": WATCHLIST_ONLY, "title": "watchlist event"}],
+                      "resources": _brief_resources(),
+                  })))
+    db.commit()
+    db.close()
+
+    r = _get(env.client(), 7)
+    assert r.status_code == 200
+    for secret in (PRIVATE_BRIEF_TEXT, WATCHLIST_ONLY, SECRET_EMAIL, SECRET_DOB, SECRET_URL):
+        assert secret not in r.text
+    body = r.json()
+    # The brief's own content is still there.
+    assert body["narrative"] == "AAPL rallied on services."
+    assert body["what_to_watch"] == "AAPL earnings Thursday."
+    assert body["priority_tickers"] == ["AAPL"]
+    assert body["references"] == [{"label": "Reuters AAPL", "url": "https://reuters.com/a"}]
+    assert body["important_events"] == [{"ticker": "AAPL", "title": "AAPL guidance"}]
+    assert [res["type"] for res in body["resources"]] == ["digest_ticker_context", "digest_market_context"]
+    ticker_res, market_res = body["resources"]
+    assert ticker_res["tool_output"] == {"ticker": "AAPL", "quote": {"price": 200}}
+    assert ticker_res["tool_input"] == {"ticker": "AAPL", "curr_date": "2026-11-07"}
+    assert market_res["tool_output"]["portfolio_tickers"] == ["AAPL"]
+    assert market_res["tool_output"]["global_news"] == "Fed holds rates"
+
+
+def test_shared_ticker_report_hides_cost_data(env):
+    reports = {"final_trade_decision": {"content": "BUY", "cost_usd": 0.42, "input_tokens": 1000,
+                                        "output_tokens": 50, "total_tokens": 1050,
+                                        "resources": [{"type": "news", "ticker": "AAPL"}]}}
+    r = _get(env.client(FakeGateway(reports=reports)), 1)
+    assert r.status_code == 200
+    body = r.json()["reports"]["final_trade_decision"]
+    assert body == {"content": "BUY", "resources": [{"type": "news", "ticker": "AAPL"}]}
