@@ -93,7 +93,14 @@ def test_no_statements_with_real_profit_margin_flags_estimates():
             "ProfitMargin": 0.10,
             "EBITDA": 1_500_000_000,
         },
-        statements_payload={},
+        # Balance sheet only (no cash-flow statement): net debt is known, so
+        # the valuation proceeds, while FCF still has to be estimated.
+        statements_payload={"statements": {
+            "balance_sheet": {"data": {"annualReports": [
+                {"fiscalDateEnding": "2025-12-31", "totalDebt": 1_000_000_000,
+                 "cashAndCashEquivalents": 500_000_000},
+            ], "quarterlyReports": []}},
+        }},
     )
 
     assert result["valuation_available"] is True
