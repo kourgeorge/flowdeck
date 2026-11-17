@@ -100,13 +100,21 @@ told to check for new endpoints or behavior changes.
 
 ## Authentication
 
-Two credential types, used identically: `Authorization: Bearer <token>`.
+Two credential types, both sent as `Authorization: Bearer <token>`. Most routes accept either.
 
 - **JWT** -- returned by `POST /api/auth/register` or `/api/auth/login` as `access_token`.
   HS256, expires after 7 days, the subject (`sub`) is an opaque identifier. Do not parse it. Use `user_id` from the login response instead.
 - **API key** -- created via `POST /api/api-keys`, shown once as `fd_live_` followed by 43
-  URL-safe base64 characters (51 characters total). Use it exactly like a JWT on the same
+  URL-safe base64 characters (51 characters total). Use it like a JWT on the same
   header -- not `X-API-Key`. It does not work on the analysis WebSocket, which takes a JWT only.
+
+### Routes that need a signed-in session
+
+A few routes change who can sign in, so they accept a login JWT only. Called with an API key they
+return `403 {"detail": "This action needs a signed-in session. API keys cannot be used to manage
+API keys, the account, or admin account changes."}`. They are: `POST /api/api-keys`,
+`DELETE /api/api-keys/{key_id}`, `PATCH /api/api-keys/{key_id}/activate`,
+`DELETE /api/auth/account`, and `PATCH /api/me`. Log in and use the JWT for these.
 
 ### Why a 401 is ambiguous
 
@@ -160,6 +168,7 @@ No published rate limits exist today. Back off on 5xx rather than assuming a spe
 | 401 | Not authenticated | `"Not authenticated"` -- see above, cause is ambiguous |
 | 402 | Insufficient token balance | `"Insufficient token balance. Need 200 tokens to create a report."` |
 | 403 | Admin access required | `"Admin access required"` |
+| 403 | Signed-in session required (API key used on a session-only route) | `"This action needs a signed-in session. ..."` |
 | 404 | Ticker or resource not found | `"Ticker 'ZZZZ' not found. Check the symbol and try again."` |
 | 500 | Server-side failure | e.g. analysis pipeline failed to start |
 | 504 | Upstream section timed out | retry with a smaller `limit` or a shorter `range` |

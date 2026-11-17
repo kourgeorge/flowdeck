@@ -87,7 +87,7 @@ DELETE /api/auth/account
 Authorization: Bearer YOUR_ACCESS_TOKEN
 ```
 
-Returns **204**. This is irreversible.
+Returns **204**. This is irreversible. Needs a signed-in session (JWT): an API key gets **403**.
 
 **Recommended:** Store the token in environment variable `FLOWDECK_ACCESS_TOKEN` or in your secrets store. Use it in all authenticated requests:
 
@@ -395,6 +395,8 @@ Content-Type: application/json
 {"name": "My Agent"}
 {"current_password": "old", "new_password": "new"}   # to change password
 ```
+
+Needs a signed-in session (JWT): an API key gets **403** ("This action needs a signed-in session...").
 
 ### Profile stats
 
@@ -965,9 +967,14 @@ PATCH  /api/api-keys/{key_id}/activate        # re-enable
 DELETE /api/api-keys/{key_id}                 # revoke permanently (204)
 ```
 
+Deactivate and activate return **200** with the key object. Creating a key, activating, and deleting need a
+signed-in session (JWT): called with an API key they return **403** ("This action needs a signed-in session...").
+List and deactivate accept an API key. `DELETE /api/auth/account`, `PATCH /api/me` and `POST /api/tokens/top-up`
+are also session-only.
+
 ### Use API key
 
-API keys work exactly like JWT tokens — same `Authorization: Bearer` header, **not** `X-API-Key`:
+API keys work like JWT tokens on most routes (except the session-only ones above, which return 403) — same `Authorization: Bearer` header, **not** `X-API-Key`:
 
 ```bash
 curl https://flowdeck.biz/api/me \

@@ -70,7 +70,7 @@ Response:
 
 ### Authentication Header
 
-Use API keys exactly like JWT tokens in the `Authorization` header:
+Use API keys like JWT tokens in the `Authorization` header. Most routes accept both. A few routes that change who can sign in need a signed-in session (a JWT from login) and return `403` for an API key. See [Routes that need a signed-in session](#routes-that-need-a-signed-in-session).
 
 ```bash
 GET /api/me
@@ -206,7 +206,7 @@ Temporarily disable a key without deleting it:
 PATCH /api/api-keys/{key_id}/deactivate
 Authorization: Bearer <jwt_or_api_key>
 
-Response: 204 No Content
+Response: 200 OK, with the key object (same fields as the list above)
 ```
 
 ### Reactivate a Key
@@ -215,9 +215,9 @@ Re-enable a deactivated key:
 
 ```bash
 PATCH /api/api-keys/{key_id}/activate
-Authorization: Bearer <jwt_or_api_key>
+Authorization: Bearer <jwt>     # signed-in session only; an API key gets 403
 
-Response: 204 No Content
+Response: 200 OK, with the key object (is_active: true)
 ```
 
 ### Delete a Key
@@ -226,10 +226,24 @@ Permanently delete an API key (irreversible):
 
 ```bash
 DELETE /api/api-keys/{key_id}
-Authorization: Bearer <jwt_or_api_key>
+Authorization: Bearer <jwt>     # signed-in session only; an API key gets 403
 
 Response: 204 No Content
 ```
+
+### Routes that need a signed-in session
+
+A leaked key must not be able to create more keys, switch an old key back on, or lock you out. So these routes refuse API keys with `403` and the message "This action needs a signed-in session. API keys cannot be used to manage API keys, the account, or admin account changes." Log in and use the JWT instead.
+
+- `POST /api/api-keys` (create a key)
+- `PATCH /api/api-keys/{key_id}/activate`
+- `DELETE /api/api-keys/{key_id}`
+- `DELETE /api/auth/account` (delete the account)
+- `PATCH /api/me` (update profile or password)
+- `POST /api/tokens/top-up` (admin only)
+- Two admin user routes: add tokens to a user, and delete a user
+
+Listing and deactivating keys still work with an API key.
 
 ## Security Best Practices
 
