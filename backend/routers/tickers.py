@@ -364,7 +364,33 @@ def _get_ticker_event_details_sync(tickers: str) -> TickerEventDetailsResponse:
     return TickerEventDetailsResponse(summaries=ordered)
 
 
-def _get_ticker_page_sync(ticker: str) -> TickerPageData:
+# Each agent step's `usage` holds what the LLM call cost (cost_usd and token
+# counts). Both routes below are open to anyone, even logged out, and the UI
+# only shows cost to admins (ReportViewer canViewCost), so non-admins get the
+# steps without it. Everything else in a step is left as it was: those
+# readers already see agent, output_preview etc. and the page relies on them.
+# Report-level cost fields (cost_usd, input_tokens, ...) from
+# get_reports_with_scores never reach the reply because ReportData has no
+# such fields.
+_STEP_COST_FIELDS = ("usage", "cost_usd", "input_tokens", "output_tokens", "total_tokens")
+
+
+def _is_admin(user: object) -> bool:
+    return getattr(user, "is_admin", False) is True
+
+
+def _steps_for_viewer(steps: object, include_cost: bool) -> list:
+    steps = steps if isinstance(steps, list) else []
+    if include_cost:
+        return steps
+    return [
+        {k: v for k, v in step.items() if k not in _STEP_COST_FIELDS}
+        for step in steps
+        if isinstance(step, dict)
+    ]
+
+
+def _get_ticker_page_sync(ticker: str, include_cost: bool = False) -> TickerPageData:
     """Sync implementation of ticker page data (runs in thread pool to avoid blocking event loop)."""
     gw = get_data_gateway()
 
@@ -423,7 +449,7 @@ def _get_ticker_page_sync(ticker: str) -> TickerPageData:
                 neutral_viewpoint=v.get('neutral_viewpoint'),
                 tps_plan=v.get('tps_plan'),
                 resources=v.get('resources') or [],
-                agent_steps=v.get('agent_steps') or [],
+                agent_steps=_steps_for_viewer(v.get('agent_steps'), include_cost),
                 expected_return_pct=v.get('expected_return_pct'),
                 bear_case_return_pct=v.get('bear_case_return_pct'),
                 bull_case_return_pct=v.get('bull_case_return_pct'),
@@ -543,11 +569,12 @@ async def get_ticker_event_details_batch(
 async def get_ticker_reports_for_run(
     ticker: str,
     analysis_run_id: int,
-    _current_user=Depends(get_current_user_optional),
+    current_user=Depends(get_current_user_optional),
 ):
     """Get reports_with_scores for a specific historical run by analysis_run_id. Experimental."""
     ticker = ticker.upper()
     gw = get_data_gateway()
+    include_cost = _is_admin(current_user)
 
     def _fetch():
         # Execution ids are a shared counter across every execution type, so a bare
@@ -577,7 +604,7 @@ async def get_ticker_reports_for_run(
                 neutral_viewpoint=v.get("neutral_viewpoint"),
                 tps_plan=v.get("tps_plan"),
                 resources=v.get("resources") or [],
-                agent_steps=v.get("agent_steps") or [],
+                agent_steps=_steps_for_viewer(v.get("agent_steps"), include_cost),
                 expected_return_pct=v.get("expected_return_pct"),
                 bear_case_return_pct=v.get("bear_case_return_pct"),
                 bull_case_return_pct=v.get("bull_case_return_pct"),
@@ -616,7 +643,7 @@ async def get_ticker_page(
     # readable because close() detaches without expiring.
     db.close()
     try:
-        result = await asyncio.to_thread(_get_ticker_page_sync, ticker)
+        result = await asyncio.to_thread(_get_ticker_page_sync, ticker, _is_admin(current_user))
         if result.report_run_id is not None and current_user is not None:
             try:
                 token_service.record_view(result.report_run_id, current_user.id, db)
