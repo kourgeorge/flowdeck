@@ -357,8 +357,10 @@ headers = {"Authorization": f"Bearer {api_key}"}
 - **Solution**: Purchase more tokens or wait for token rewards
 
 ### 403 Forbidden
-- **Cause**: Endpoint requires admin access
-- **Solution**: Use an admin account's API key
+- **Cause 1**: Endpoint requires admin access
+  - **Solution**: Use an admin account's API key
+- **Cause 2**: The message says "This action needs a signed-in session". Key and account routes, token top-up and admin user changes refuse every API key, even an admin's
+  - **Solution**: Log in and use the JWT instead. See [Routes that need a signed-in session](#routes-that-need-a-signed-in-session)
 
 ### Key Not Working After Creation
 - **Cause**: Using key_prefix instead of full key
