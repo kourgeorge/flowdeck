@@ -378,8 +378,9 @@ class ChatTurnService:
             "type": "done",
             "turn_id": turn_id,
             "session_id": session_id,
-            # 0, not a made-up count, when usage was never reported; usage_estimated says why.
-            "tokens_used": 0 if usage_estimated else tokens_used,
+            # null, not 0 or a made-up count, when usage was never reported; a 0 reads
+            # as "free turn" while the user was actually billed the hold.
+            "tokens_used": None if usage_estimated else tokens_used,
             "platform_tokens_used": charge,
             "usage_estimated": usage_estimated,
             "balance": balance,

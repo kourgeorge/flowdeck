@@ -1064,7 +1064,8 @@ class FlowDeckAgent:
         Run a full agent turn (blocking).
 
         Returns:
-            {"reply": str, "tokens_used": int, "tools_called": int, "skill_used": str | None}
+            {"reply": str, "tokens_used": int | None, "tools_called": int,
+             "skill_used": str | None, "usage_estimated": bool (only when usage is missing)}
         """
         from ai_engine.agent.lc_tools import get_all_lc_tools
         tools = get_all_lc_tools(user_id=user_id, db=db, user_store=self.user_store)
@@ -1100,13 +1101,25 @@ class FlowDeckAgent:
         usage_summary = sum_usage(usage_records) if usage_records else {}
         total_tokens = usage_summary.get("total_tokens", 0)
 
-        return {
+        result: Dict[str, Any] = {
             "reply": reply,
-            "tokens_used": max(1, total_tokens) if total_tokens else max(1, 1 + tools_called),
             "tools_called": tools_called,
             "skill_used": final_state.get("skill_used"),
             "llm_usage": usage_summary,
         }
+        if total_tokens:
+            result["tokens_used"] = max(1, total_tokens)
+        else:
+            # Same rule as stream(): no reported usage means no count. The old
+            # 1 + tools_called guess under-billed a real turn by orders of
+            # magnitude; the turn service bills the reserved hold instead.
+            logger.warning(
+                "FlowDeckAgent.run | no LLM usage reported | user_id=%s | tools_called=%s",
+                user_id, tools_called,
+            )
+            result["tokens_used"] = None
+            result["usage_estimated"] = True
+        return result
 
     def stream(
         self,

@@ -1344,9 +1344,11 @@ export interface ChatMessage {
 
 export interface ChatResponse {
   reply: string;
-  tokens_used: number;
+  /** null when the provider reported no usage (then usage_estimated is true and the hold was billed) */
+  tokens_used: number | null;
   /** Platform tokens deducted from balance (show this in the UI) */
   platform_tokens_used: number;
+  usage_estimated?: boolean;
   balance: number;
   follow_up_questions?: string[];
   session_id?: number | null;
@@ -1563,7 +1565,7 @@ export const chatApi = {
   streamMessage: (
     messages: ChatMessage[],
     onToken: (chunk: string) => void,
-    onDone: (tokensUsed: number, balance: number, toolsCalled: number, followUpQuestions?: string[], sessionId?: number, platformTokensUsed?: number, costUsd?: number) => void,
+    onDone: (tokensUsed: number | undefined, balance: number, toolsCalled: number, followUpQuestions?: string[], sessionId?: number, platformTokensUsed?: number, costUsd?: number) => void,
     onError: (message: string) => void,
     onTurnStarted?: (turn: ChatTurnStatus) => void,
     onThinking?: (status: string) => void,
@@ -1654,7 +1656,8 @@ export const chatApi = {
                 pendingSkill = null;
               } else if (event.type === 'done') {
                 onDone(
-                  event.tokens_used ?? 1,
+                  // null means usage was not reported; show nothing rather than a made-up 1.
+                  event.tokens_used ?? undefined,
                   event.balance ?? 0,
                   event.tools_called ?? 0,
                   event.follow_up_questions,

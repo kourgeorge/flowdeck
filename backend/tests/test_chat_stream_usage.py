@@ -10,7 +10,11 @@ from __future__ import annotations
 import json
 from typing import Iterator, Optional
 
+from types import SimpleNamespace
+
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
@@ -19,8 +23,11 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from ai_engine.llm_provider import get_llm
+import database
+from auth import get_current_user
 from database import Base
 from models.db_models import ChatReservation, Usage, User
+from routers import chat as chat_router
 from services.chat_turn_service import ChatTurnService
 
 
@@ -57,6 +64,20 @@ class _AgentChatService:
 
         agent = FlowDeckAgent(_FakeStreamLLM(usage=self.usage))
         yield from agent.stream(messages, user_id=user_id, db=None)
+
+
+class _AgentRunChatService:
+    """Drives the non-streaming FlowDeckAgent.run() and hands its result to the turn
+    service as a done event, so billing sees exactly what run() reported."""
+
+    def chat_stream(self, messages, user_id=None, db=None, context=None):
+        from ai_engine.agent.graph import FlowDeckAgent
+
+        result = FlowDeckAgent(_FakeStreamLLM(usage=None)).run(messages, user_id=user_id, db=None)
+        self.run_result = result
+        yield f"data: {json.dumps({'type': 'token', 'content': result['reply']})}\n\n"
+        done = {"type": "done", **{k: v for k, v in result.items() if k != "reply"}}
+        yield f"data: {json.dumps(done)}\n\n"
 
 
 @pytest.fixture(autouse=True)
@@ -134,7 +155,7 @@ def test_stream_without_usage_bills_the_reserved_hold_as_estimated(chat_db, monk
         assert hold > 1  # otherwise this test could not tell the hold from the old guess
         assert result["platform_tokens_used"] == hold
         assert result["usage_estimated"] is True
-        assert result["tokens_used"] == 0
+        assert result["tokens_used"] is None
         cost = db.query(Usage).filter_by(transaction_type="chat_cost").one()
         assert cost.amount == -hold
         assert cost.llm_tokens is None
@@ -148,3 +169,69 @@ def test_stream_without_usage_bills_the_reserved_hold_as_estimated(chat_db, monk
     finally:
         db.close()
     assert any("no LLM usage" in r.getMessage() or "reserved hold" in r.getMessage() for r in caplog.records)
+
+
+def _hold_and_cost(SessionLocal, turn_id):
+    db = SessionLocal()
+    try:
+        hold = db.get(ChatReservation, turn_id).amount
+        cost = db.query(Usage).filter_by(transaction_type="chat_cost").one()
+        return hold, cost.amount, cost.llm_tokens
+    finally:
+        db.close()
+
+
+def test_non_streaming_run_without_usage_reports_no_count_and_bills_the_hold(chat_db, monkeypatch):
+    fake = _AgentRunChatService()
+    service = ChatTurnService()
+    try:
+        turn_id, session_id, messages = service.prepare_turn(
+            user_id=1, body_messages=[{"role": "user", "content": "How is NVDA doing?"}], session_id=None,
+        )
+        monkeypatch.setattr("services.chat_turn_service.get_chat_service", lambda: fake)
+        result = service.run_turn_sync(
+            turn_id=turn_id, session_id=session_id, user_id=1, messages=messages, context=None,
+        )
+    finally:
+        service._workers.shutdown(wait=True)
+
+    # run() itself no longer invents 1 + tools_called.
+    assert fake.run_result["tokens_used"] is None
+    assert fake.run_result["usage_estimated"] is True
+    assert result["type"] == "done", result
+    hold, cost, llm_tokens = _hold_and_cost(chat_db, turn_id)
+    assert hold > 1
+    assert cost == -hold
+    assert llm_tokens is None
+    assert result["platform_tokens_used"] == hold
+    assert result["tokens_used"] is None
+
+
+def test_sync_chat_route_returns_null_tokens_used_when_no_usage_arrives(chat_db, monkeypatch):
+    service = ChatTurnService()
+    monkeypatch.setattr("routers.chat.get_chat_turn_service", lambda: service)
+    monkeypatch.setattr("services.chat_turn_service.get_chat_service", lambda: _AgentChatService(None))
+    app = FastAPI()
+    app.include_router(chat_router.router)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=1, email="chat@example.com")
+
+    def _get_db():
+        db = chat_db()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[database.get_db] = _get_db
+    try:
+        r = TestClient(app).post("/api/chat", json={"messages": [{"role": "user", "content": "How is NVDA doing?"}]})
+    finally:
+        service._workers.shutdown(wait=True)
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["tokens_used"] is None
+    assert body["usage_estimated"] is True
+    hold, cost, _ = _hold_and_cost(chat_db, body["turn_id"])
+    assert body["platform_tokens_used"] == hold
+    assert cost == -hold

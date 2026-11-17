@@ -93,8 +93,11 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     reply: str
-    tokens_used: int  # LLM token count (for debugging/analytics)
+    # LLM token count (for debugging/analytics); null when the provider reported no
+    # usage, in which case usage_estimated is true and the reserved hold was billed.
+    tokens_used: Optional[int] = None
     platform_tokens_used: int  # tokens deducted from balance (what the UI should show)
+    usage_estimated: bool = False
     balance: int
     follow_up_questions: Optional[List[str]] = None
     session_id: Optional[int] = None  # set when backend created a new session for this turn
@@ -370,8 +373,9 @@ async def chat(
 
     return ChatResponse(
         reply=result.get("content", ""),
-        tokens_used=result.get("tokens_used", 1),
-        platform_tokens_used=result.get("platform_tokens_used", 1),
+        tokens_used=result.get("tokens_used"),
+        platform_tokens_used=result["platform_tokens_used"],
+        usage_estimated=bool(result.get("usage_estimated")),
         balance=result.get("balance", 0),
         follow_up_questions=result.get("follow_up_questions"),
         session_id=result.get("session_id"),
