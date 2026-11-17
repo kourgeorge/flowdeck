@@ -13,6 +13,34 @@ from typing import Any, Dict, List
 # SEC EDGAR index URL for filings (company search; we don't have doc URL from filing_content response)
 _SEC_EDGAR_INDEX = "https://www.sec.gov/cgi-bin/browse-edgar"
 
+# Markers that show up when a tool call failed. requests' raise_for_status puts
+# the full request URL in its message ("500 Server Error for url: http://info-internal:9000/..."),
+# and our tool wrappers re-raise that as "Error: ... Underlying error: ...". If we
+# scanned that text for links we would store an internal service URL as a report source.
+_ERROR_PREFIXES = ("error", "traceback")
+_ERROR_MARKERS = ("server error for url:", "client error for url:", "underlying error:")
+
+
+def _is_error_output(result: Any) -> bool:
+    """True when the tool output is a failure message rather than real data."""
+    if isinstance(result, dict):
+        return bool(result.get("error"))
+    if not isinstance(result, str):
+        return False
+    text = result.strip()
+    lowered = text.lower()
+    if lowered.startswith(_ERROR_PREFIXES):
+        return True
+    if any(m in lowered for m in _ERROR_MARKERS):
+        return True
+    if text.startswith("{"):
+        try:
+            data = json.loads(text)
+        except (json.JSONDecodeError, TypeError):
+            return False
+        return isinstance(data, dict) and bool(data.get("error"))
+    return False
+
 
 def extract_resources_from_tool(
     tool_name: str, tool_args: Dict[str, Any], result: str
@@ -24,6 +52,11 @@ def extract_resources_from_tool(
     resources: List[Dict[str, Any]] = []
     args = tool_args or {}
     ticker = str(args.get("ticker") or args.get("symbol") or "").strip().upper()
+
+    # Only the parsers that read links out of the result are at risk; the
+    # args-only resources below never touch the result text.
+    if tool_name in ("get_news", "get_global_news", "get_edgar_filing_content") and _is_error_output(result):
+        return []
 
     if tool_name == "get_news":
         resources = _resources_from_news(result, ticker)
