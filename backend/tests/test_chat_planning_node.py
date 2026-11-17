@@ -44,7 +44,7 @@ def test_non_object_complexity_reply_falls_back_to_simple(reply):
     assert out["planning_phase"] == "executing"
 
 
-def test_plan_without_explanation_still_awaits_approval():
+def test_plan_without_explanation_still_creates_plan():
     plan = {"todos": [{"id": 1, "description": "Gather data"}]}
     out = _run([json.dumps({"complexity": "long-horizon"}), json.dumps(plan)])
     assert out["task_type"] == "long-horizon"
