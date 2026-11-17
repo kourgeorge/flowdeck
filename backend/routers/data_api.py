@@ -601,6 +601,8 @@ async def data_analyst_recommendations(ticker: str):
                                     "event_count": 0,
                                     "available": False,
                                     "error": "Price history could not be loaded: TimeoutError: ...",
+                                    "earnings_data_unavailable": False,
+                                    "warnings": [],
                                 },
                             },
                         }
@@ -647,7 +649,34 @@ async def data_deterministic_events(
     "/future-events/{ticker}",
     summary="Upcoming earnings and ex-dividend dates",
     response_description="Upcoming earnings and ex-dividend dates (Yahoo Finance).",
-    responses=data_responses("future_events"),
+    responses=data_responses(
+        "future_events",
+        extra={
+            # Replaces the single captured 200 so the docs show both outcomes side by side.
+            200: {
+                "content": {
+                    "application/json": {
+                        "examples": {
+                            "available": {
+                                "summary": "Upcoming events loaded",
+                                "value": _EVENTS_EXAMPLES["future_events"],
+                            },
+                            "unavailable": {
+                                "summary": "Yahoo failed (events and count are null, not empty)",
+                                "value": {
+                                    "ticker": "AAPL",
+                                    "events": None,
+                                    "count": None,
+                                    "available": False,
+                                    "error": "Upcoming events unavailable: TimeoutError: ...",
+                                },
+                            },
+                        }
+                    }
+                }
+            }
+        },
+    ),
 )
 async def data_future_events(ticker: str):
     """Get upcoming earnings and ex-dividend dates (Yahoo Finance)."""
