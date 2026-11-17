@@ -16,8 +16,6 @@ from database import SessionLocal
 from data_layer import get_data_gateway
 from models.db_models import Execution, Report
 from routers._public_report import (
-    PUBLIC_STEP_FIELDS,
-    internal_hosts,
     is_public_url,
     public_agent_steps,
     public_resource_base,
@@ -31,11 +29,9 @@ router = APIRouter(prefix="/api/share", tags=["Share Links"])
 # allowlists in _public_report (shared with the public ticker routes); we keep
 # the step list itself so the shared page still shows the timeline of which
 # agents ran and what they concluded.
-_PUBLIC_STEP_FIELDS = PUBLIC_STEP_FIELDS
 _public_agent_steps = public_agent_steps
 _public_resource_base = public_resource_base
 _is_public_url = is_public_url
-_internal_hosts = internal_hosts
 
 
 def _public_ticker_reports(reports: Dict[str, Any]) -> Dict[str, Any]:

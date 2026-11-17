@@ -396,6 +396,34 @@ def _resources_for_viewer(resources: object, is_admin: bool) -> list:
     return public_resources(resources)
 
 
+# Fields copied as stored from a report_service report dict into ReportData.
+# Listed explicitly (rather than ReportData(**v)) so the report-level cost and
+# token fields report_service also returns (cost_usd, input_tokens, ...) can
+# never reach the reply, even if ReportData later grows such a field. The
+# valuation fields were missing here before, so the valuation bridge and
+# sensitivity panels were empty after a reload or on a past run.
+_REPORT_FIELDS = (
+    "content", "score", "score_label", "analysis_date", "generated_at", "days_ago",
+    "models_used", "bull_viewpoint", "bear_viewpoint", "risky_viewpoint",
+    "safe_viewpoint", "neutral_viewpoint", "tps_plan",
+    "expected_return_pct", "bear_case_return_pct", "bull_case_return_pct",
+    "current_price", "currency",
+    "fair_value_bear", "fair_value_base", "fair_value_bull", "current_discount_pct",
+    "valuation_conviction", "valuation_key_assumptions", "valuation_summary",
+    "valuation_bridge", "valuation_sensitivity", "dcf", "pe_comps", "ev_ebitda",
+)
+
+
+def _report_data(v: dict, include_cost: bool) -> ReportData:
+    """One stored report as the public ticker routes return it."""
+    return ReportData(
+        **{field: v.get(field) for field in _REPORT_FIELDS},
+        key_takeaways=v.get("key_takeaways") or [],
+        resources=_resources_for_viewer(v.get("resources"), include_cost),
+        agent_steps=_steps_for_viewer(v.get("agent_steps"), include_cost),
+    )
+
+
 def _get_ticker_page_sync(ticker: str, include_cost: bool = False) -> TickerPageData:
     """Sync implementation of ticker page data (runs in thread pool to avoid blocking event loop)."""
     gw = get_data_gateway()
@@ -439,29 +467,7 @@ def _get_ticker_page_sync(ticker: str, include_cost: bool = False) -> TickerPage
         latest_reports = gw.get_reports_for_run(latest_analysis_run_id, execution_type="ticker")
         latest_reports_with_scores_raw = gw.get_reports_with_scores(latest_analysis_run_id, execution_type="ticker")
         latest_reports_with_scores = {
-            k: ReportData(
-                content=v.get('content'),
-                score=v.get('score'),
-                score_label=v.get('score_label'),
-                key_takeaways=v.get('key_takeaways') or [],
-                analysis_date=v.get('analysis_date'),
-                generated_at=v.get('generated_at'),
-                days_ago=v.get('days_ago'),
-                models_used=v.get('models_used'),
-                bull_viewpoint=v.get('bull_viewpoint'),
-                bear_viewpoint=v.get('bear_viewpoint'),
-                risky_viewpoint=v.get('risky_viewpoint'),
-                safe_viewpoint=v.get('safe_viewpoint'),
-                neutral_viewpoint=v.get('neutral_viewpoint'),
-                tps_plan=v.get('tps_plan'),
-                resources=_resources_for_viewer(v.get('resources'), include_cost),
-                agent_steps=_steps_for_viewer(v.get('agent_steps'), include_cost),
-                expected_return_pct=v.get('expected_return_pct'),
-                bear_case_return_pct=v.get('bear_case_return_pct'),
-                bull_case_return_pct=v.get('bull_case_return_pct'),
-                current_price=v.get('current_price'),
-                currency=v.get('currency'),
-            )
+            k: _report_data(v, include_cost)
             for k, v in latest_reports_with_scores_raw.items()
         }
         first_report = next(iter(latest_reports_with_scores_raw.values()), {})
@@ -595,29 +601,7 @@ async def get_ticker_reports_for_run(
         if not scores_raw:
             return None
         return {
-            k: ReportData(
-                content=v.get("content"),
-                score=v.get("score"),
-                score_label=v.get("score_label"),
-                key_takeaways=v.get("key_takeaways") or [],
-                analysis_date=v.get("analysis_date"),
-                generated_at=v.get("generated_at"),
-                days_ago=v.get("days_ago"),
-                models_used=v.get("models_used"),
-                bull_viewpoint=v.get("bull_viewpoint"),
-                bear_viewpoint=v.get("bear_viewpoint"),
-                risky_viewpoint=v.get("risky_viewpoint"),
-                safe_viewpoint=v.get("safe_viewpoint"),
-                neutral_viewpoint=v.get("neutral_viewpoint"),
-                tps_plan=v.get("tps_plan"),
-                resources=_resources_for_viewer(v.get("resources"), include_cost),
-                agent_steps=_steps_for_viewer(v.get("agent_steps"), include_cost),
-                expected_return_pct=v.get("expected_return_pct"),
-                bear_case_return_pct=v.get("bear_case_return_pct"),
-                bull_case_return_pct=v.get("bull_case_return_pct"),
-                current_price=v.get("current_price"),
-                currency=v.get("currency"),
-            )
+            k: _report_data(v, include_cost)
             for k, v in scores_raw.items()
         }
 
