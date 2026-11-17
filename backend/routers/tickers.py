@@ -379,15 +379,28 @@ def _is_admin(user: object) -> bool:
     return getattr(user, "is_admin", False) is True
 
 
+# `extra` holds whatever the agent chose to stash, including raw provider exceptions
+# (e.g. briefing_agent stores {"error": str(e)}), and those carry internal LiteLLM
+# URLs like http://litellm.internal:4000. Failed steps also build `output_preview`
+# from str(e) (stocks_discovery runner). Neither is safe for the public ticker page.
+_STEP_ADMIN_ONLY_FIELDS = _STEP_COST_FIELDS + ("extra",)
+_FAILED_STEP_STATUSES = {"failed", "error"}
+_FAILED_STEP_PREVIEW = "This step failed."
+
+
+def _public_step(step: dict) -> dict:
+    clean = {k: v for k, v in step.items() if k not in _STEP_ADMIN_ONLY_FIELDS}
+    status = clean.get("status")
+    if isinstance(status, str) and status.lower() in _FAILED_STEP_STATUSES and "output_preview" in clean:
+        clean["output_preview"] = _FAILED_STEP_PREVIEW
+    return clean
+
+
 def _steps_for_viewer(steps: object, include_cost: bool) -> list:
     steps = steps if isinstance(steps, list) else []
     if include_cost:
         return steps
-    return [
-        {k: v for k, v in step.items() if k not in _STEP_COST_FIELDS}
-        for step in steps
-        if isinstance(step, dict)
-    ]
+    return [_public_step(step) for step in steps if isinstance(step, dict)]
 
 
 def _get_ticker_page_sync(ticker: str, include_cost: bool = False) -> TickerPageData:
@@ -662,8 +675,7 @@ async def get_ticker_page(
         return result
     except HTTPException:
         raise
-    except Exception as e:
-        print(f"Error in get_ticker_page: {e}")
-        import traceback
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=f"Failed to load ticker page: {str(e)}")
+    except Exception:
+        # The exception text can name internal hosts or DB details; this route is public.
+        logger.exception("Failed to load ticker page for %s", ticker)
+        raise HTTPException(status_code=500, detail="Failed to load ticker page")

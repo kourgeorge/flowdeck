@@ -39,7 +39,29 @@ COSTLY_STEP = {
     "output_preview": "AAPL looks strong",
     "usage": {"cost_usd": 0.12, "input_tokens": 900},
 }
-AAPL_META = json.dumps({"agent_steps": [COSTLY_STEP], "cost_usd": 0.12, "input_tokens": 900})
+# Raw provider errors name internal hosts; the public routes must not leak them (T-140).
+INTERNAL_URL = "litellm.internal"
+EXTRA_STEP = {
+    "agent": "focus_selector",
+    "phase": "selection",
+    "kind": "llm_call",
+    "status": "completed",
+    "output_preview": "Picked AAPL",
+    "extra": {"error": "http://litellm.internal:4000 timeout"},
+}
+FAILED_STEP = {
+    "agent": "writer",
+    "phase": "synthesis",
+    "kind": "llm_call",
+    "status": "failed",
+    "summary": "LLM writer failed; fallback markdown used",
+    "output_preview": {"error": "ConnectError: http://litellm.internal:4000/v1/chat timed out"},
+}
+AAPL_META = json.dumps({
+    "agent_steps": [COSTLY_STEP, EXTRA_STEP, FAILED_STEP],
+    "cost_usd": 0.12,
+    "input_tokens": 900,
+})
 QUOTE = {
     "ticker": "AAPL",
     "current_price": 100.0,
@@ -178,7 +200,7 @@ def test_step_cost_hidden_from_non_admins(make_client, fetch, who):
     assert "cost_usd" not in r.text
     assert "input_tokens" not in r.text
     # The rest of the step is still there; non-admins already see it.
-    assert steps == [{k: v for k, v in COSTLY_STEP.items() if k != "usage"}]
+    assert steps[0] == {k: v for k, v in COSTLY_STEP.items() if k != "usage"}
 
 
 @pytest.mark.parametrize("fetch", [_page_steps, _run_steps], ids=["page", "run"])
@@ -192,3 +214,40 @@ def test_truthy_but_not_true_admin_flag_gets_no_cost(make_client):
     # Only a real True counts; a stray truthy value (e.g. a string) must not unlock cost.
     _, steps = _run_steps(make_client(SimpleNamespace(id=1, is_admin="yes")))
     assert "usage" not in steps[0]
+
+
+@pytest.mark.parametrize("fetch", [_page_steps, _run_steps], ids=["page", "run"])
+@pytest.mark.parametrize("who", ["anonymous", "non_admin"])
+def test_raw_provider_errors_hidden_from_non_admins(make_client, fetch, who):
+    user = None if who == "anonymous" else make_client.bob
+    r, steps = fetch(make_client(user))
+    assert INTERNAL_URL not in r.text
+    assert all("extra" not in step for step in steps)
+    # The failed step stays visible, just without the raw error text.
+    failed = steps[2]
+    assert failed["status"] == "failed"
+    assert failed["summary"] == FAILED_STEP["summary"]
+    assert failed["output_preview"] == "This step failed."
+    # A completed step keeps its real output.
+    assert steps[1]["output_preview"] == "Picked AAPL"
+
+
+@pytest.mark.parametrize("fetch", [_page_steps, _run_steps], ids=["page", "run"])
+def test_raw_provider_errors_kept_for_admins(make_client, fetch):
+    _, steps = fetch(make_client(make_client.admin))
+    assert steps[1]["extra"] == EXTRA_STEP["extra"]
+    assert steps[2]["output_preview"] == FAILED_STEP["output_preview"]
+
+
+@pytest.mark.parametrize("who", ["anonymous", "non_admin"])
+def test_ticker_page_500_hides_exception_text(make_client, monkeypatch, who):
+    def _boom(*a, **k):
+        raise RuntimeError("could not reach http://litellm.internal:4000 (secret-db-host)")
+
+    monkeypatch.setattr(tickers, "_get_ticker_page_sync", _boom)
+    user = None if who == "anonymous" else make_client.bob
+    r = make_client(user).get(f"{tickers.router.prefix}/AAPL")
+    assert r.status_code == 500
+    assert INTERNAL_URL not in r.text
+    assert "secret-db-host" not in r.text
+    assert r.json() == {"detail": "Failed to load ticker page"}
