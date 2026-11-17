@@ -286,7 +286,9 @@ GET /api/tickers/event-summaries?tickers=AAPL,MSFT  # lightweight, batch
   "dominant_events": ["price_gap_up", "volume_spike"],
   "event_count": 4,
   "available": true,
-  "error": null
+  "error": null,
+  "earnings_data_unavailable": false,
+  "warnings": []
 }
 ```
 
@@ -301,13 +303,32 @@ bars at all), the response has **no score** instead of `0`:
   "dominant_events": [],
   "event_count": 0,
   "available": false,
-  "error": "Price history could not be loaded: TimeoutError: ..."
+  "error": "Price history could not be loaded: TimeoutError: ...",
+  "earnings_data_unavailable": false,
+  "warnings": []
 }
 ```
 
 Check `available` (or `event_score == null`) before ranking: treat the ticker as "unknown, retry later",
 never as "nothing happening". Unavailable results are not cached, so a retry fetches again. A real
 `event_score` of `0` with `available: true` means the data loaded and no events were detected.
+
+**Missing earnings dates.** If the price history loads but the upcoming earnings and ex-dividend dates
+do not, the response is still `available: true` with a score. But `earnings_data_unavailable` is `true`
+and `warnings` lists what failed, so an upcoming earnings event may be missing from the score. Both
+fields are always present: `false` and `[]` when everything loaded.
+
+**Upcoming dates (`/api/data/future-events/{ticker}`).** On success:
+`{"ticker": "AAPL", "events": [...], "count": 2, "available": true}`. If Yahoo fails, the call still
+returns 200, but `events` and `count` are `null` (not `[]` / `0`), `available` is `false`, and `error`
+starts with `Upcoming events unavailable:`. Clients must handle `events` being `null`, and treat it as
+"unknown, retry later", never as "nothing coming up". An empty list with `available: true` means
+there really are no upcoming dates.
+
+```json
+{"ticker": "AAPL", "events": null, "count": null, "available": false,
+ "error": "Upcoming events unavailable: TimeoutError: ..."}
+```
 
 `/api/tickers/event-summaries` returns only the cheap fields, plus `available` and `error`:
 `{"summaries": {"AAPL": {"dominant_events": [...], "event_count": 4, "available": true, "error": null}, ...}}`.
