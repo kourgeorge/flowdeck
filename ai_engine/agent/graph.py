@@ -353,68 +353,38 @@ def route_after_planning(state: AgentState) -> Literal["plan_approval", "skill_r
 
 def plan_approval_node(state: AgentState, config: RunnableConfig) -> Dict[str, Any]:
     """
-    Present the plan to the user and wait for approval.
-    This node emits the plan and then waits for the next user message.
+    Show the plan to the user, then run it straight away in the same turn.
     """
+    # There is deliberately no "shall I proceed?" question here. Each chat turn
+    # starts from fresh state (_make_initial_state), so the plan is gone by the
+    # time the user could answer. The old code instead "decided" approval by
+    # scanning the original request for words like "no" or "ok" as substrings,
+    # so "Research the economy..." was cancelled ("no" in "economy") while other
+    # requests ran after asking a question nobody could answer.
     todo_list = state.get("todo_list", [])
-    
+
     if not todo_list:
         return {
             "planning_phase": "executing",
             "plan_approved": True
         }
-    
-    # Format plan for user
+
     plan_text = _format_plan_for_user(todo_list)
-    
-    approval_msg = AIMessage(content=f"""I've analyzed your request and created this execution plan:
+
+    plan_msg = AIMessage(content=f"""I've analyzed your request and created this execution plan:
 
 {plan_text}
 
 **Total Steps**: {len(todo_list)}
 
-Would you like me to proceed with this plan? You can:
-- Say "yes" or "proceed" to start execution
-- Request modifications (e.g., "skip step 2" or "add analysis of X")
-- Say "cancel" to try a different approach
+Starting now.
 """)
-    
+
     return {
-        "messages": [approval_msg],
-        "planning_phase": "awaiting_approval"
+        "messages": [plan_msg],
+        "planning_phase": "executing",
+        "plan_approved": True
     }
-
-
-def route_after_plan_approval(state: AgentState) -> Literal["skill_router", "END"]:
-    """
-    After presenting the plan, check if user approved.
-    This is called after the user responds to the approval request.
-    """
-    # Check if the user's response indicates approval
-    messages = state.get("messages", [])
-    last_user_msg = ""
-    for msg in reversed(messages):
-        if isinstance(msg, HumanMessage):
-            last_user_msg = msg.content if isinstance(msg.content, str) else ""
-            break
-    
-    # Simple approval detection (can be enhanced with LLM)
-    approval_keywords = ["yes", "proceed", "go ahead", "start", "continue", "ok", "sure"]
-    cancel_keywords = ["no", "cancel", "stop", "nevermind", "different"]
-    
-    last_user_lower = last_user_msg.lower()
-    
-    if any(kw in last_user_lower for kw in cancel_keywords):
-        logger.info("plan_approval | user cancelled plan")
-        return "END"
-    
-    if any(kw in last_user_lower for kw in approval_keywords):
-        logger.info("plan_approval | user approved plan")
-        return "skill_router"
-    
-    # If unclear, assume approval for now (can be enhanced)
-    logger.info("plan_approval | unclear response, assuming approval")
-    return "skill_router"
 
 
 # ---------------------------------------------------------------------------
@@ -782,12 +752,8 @@ def build_graph(tools: list) -> Any:
         {"plan_approval": "plan_approval", "skill_router": "skill_router"},
     )
     
-    # plan_approval → (skill_router if approved | END if cancelled)
-    graph.add_conditional_edges(
-        "plan_approval",
-        route_after_plan_approval,
-        {"skill_router": "skill_router", "END": END},
-    )
+    # plan_approval only shows the plan; execution always follows in the same turn.
+    graph.add_edge("plan_approval", "skill_router")
     
     # skill_router → (skill_node if skill matched | call_model for ReAct)
     graph.add_conditional_edges(
@@ -1226,9 +1192,7 @@ class FlowDeckAgent:
 
                 # plan_approval node presented plan
                 elif node_name == "plan_approval":
-                    planning_phase = event_data.get("planning_phase")
-                    if planning_phase == "awaiting_approval":
-                        yield f"data: {json.dumps({'type': 'awaiting_approval', 'content': 'Plan ready for your review'})}\n\n"
+                    yield f"data: {json.dumps({'type': 'thinking', 'content': 'Plan ready, starting execution...'})}\n\n"
 
                 # skill_router fired
                 elif node_name == "skill_router":
