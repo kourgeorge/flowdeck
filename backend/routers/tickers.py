@@ -207,13 +207,12 @@ def _get_ticker_widgets_sync(
                 }
                 if not report_scores:
                     report_scores = None
-                ip = scores_raw.get("investment_plan") or {}
-                tip = scores_raw.get("trader_investment_plan") or {}
-                ftd = scores_raw.get("final_trade_decision") or {}
                 _rec_key, rec_meta = pick_recommendation_meta(scores_raw)
                 if rec_meta:
                     recommendation = rec_meta["recommendation"]
-                confidence = _extract_confidence(ip, ftd, tip)
+                    # Confidence must come from the report that made the call, not
+                    # from another report that happens to carry one (T-129).
+                    confidence = _extract_confidence(rec_meta)
         except Exception as e:
             print(f"Warning: Failed to get batched reports for {ticker}: {e}")
 
@@ -435,17 +434,13 @@ def _get_ticker_page_sync(ticker: str) -> TickerPageData:
         }
         first_report = next(iter(latest_reports_with_scores_raw.values()), {})
         report_days_ago = first_report.get('days_ago')
-        ip_meta = latest_reports_with_scores_raw.get("investment_plan") or {}
-        tip_meta = latest_reports_with_scores_raw.get("trader_investment_plan") or {}
-        final_meta = latest_reports_with_scores_raw.get("final_trade_decision") or {}
-        # Research Manager (investment_plan) is now the authoritative recommendation source;
-        # final_trade_decision remains as a fallback for historical runs.
-        confidence = _extract_confidence(ip_meta, final_meta, tip_meta)
         _source, _meta = pick_recommendation_meta(latest_reports_with_scores_raw)
         if _source:
             latest_recommendation = Recommendation(
                 recommendation=_meta["recommendation"],
-                confidence=confidence,
+                # Same report as the recommendation, so a SELL from one report is never
+                # shown with another report's confidence (T-129).
+                confidence=_extract_confidence(_meta),
                 source=_source,
                 date=latest_date or ""
             )
