@@ -835,7 +835,14 @@ def _net_debt(
     fundamentals: Dict[str, Any],
     balance_sheet_annual: list[Dict[str, Any]],
     balance_sheet_quarterly: list[Dict[str, Any]],
-) -> float:
+) -> Optional[float]:
+    """Net debt (total debt - cash), or None when it cannot be known.
+
+    Debt and cash used to fall back to 0 when the balance sheet was missing.
+    For a company with 30B debt and 1B cash that turned net debt 29B into 0,
+    raised the DCF fair value by half and stated "debt ratio 0.0%" as fact.
+    Callers must treat None as "unknown", never as zero.
+    """
     bs_candidates = balance_sheet_quarterly or balance_sheet_annual
     total_debt = _latest_numeric(
         bs_candidates,
@@ -850,15 +857,15 @@ def _net_debt(
         "cashCashEquivalentsAndShortTermInvestments",
         "cashAndShortTermInvestments",
     )
-    if total_debt is None:
+    if total_debt is None or cash is None:
+        # Either half missing (including only cash) makes the statement-based
+        # figure a guess; EV - market cap is the only other honest source.
         ev = _first_numeric(fundamentals, "EnterpriseValue")
         market_cap = _first_numeric(fundamentals, "MarketCapitalization")
         if ev is not None and market_cap is not None:
-            return ev - market_cap
-        total_debt = 0.0
-    if cash is None:
-        cash = 0.0
-    if current_debt is not None and total_debt is not None and total_debt < current_debt:
+            return float(ev - market_cap)
+        return None
+    if current_debt is not None and total_debt < current_debt:
         total_debt += current_debt
     return float(total_debt - cash)
 
@@ -1838,11 +1845,28 @@ def calculate_multi_method_valuation_data(
         bear_growth = _clamp(base_growth - bear_spread, 0.00, 0.15)
         bull_growth = _clamp(base_growth + bull_spread, 0.04, 0.25)
 
-    beta = _clamp(_first_numeric(fundamentals, "Beta") or 1.1, 0.8, 2.0)
+    reported_beta = _first_numeric(fundamentals, "Beta")
+    beta_estimated = reported_beta is None
+    beta = _clamp(1.1 if beta_estimated else reported_beta, 0.8, 2.0)
     # Fetch current risk-free rate from FRED (10-year treasury)
     risk_free_rate, risk_free_label, market_risk_premium, market_risk_premium_source = _get_market_rates_with_sources()
     cost_of_equity = risk_free_rate + beta * market_risk_premium
-    total_debt = _latest_numeric(balance_sheet_quarterly or balance_sheet_annual, "totalDebt", "longTermDebtAndCapitalLeaseObligation", "longTermDebt") or 0.0
+    # Net debt feeds the DCF equity bridge and EV/EBITDA directly. If it is
+    # unknown (no balance sheet debt/cash and no EnterpriseValue), using 0
+    # would hand out a plausible-looking but wrong fair value, so refuse.
+    net_debt = _net_debt(fundamentals, balance_sheet_annual, balance_sheet_quarterly)
+    if net_debt is None:
+        reason = (
+            "net debt could not be determined: no balance-sheet total debt and cash, "
+            "and no EnterpriseValue/MarketCapitalization reported"
+        )
+        logger.warning("[%s] %s — refusing to compute valuation", ticker, reason)
+        return _valuation_unavailable(ticker, current_price, reason, resolved_shares=shares_outstanding)
+    reported_total_debt = _latest_numeric(balance_sheet_quarterly or balance_sheet_annual, "totalDebt", "longTermDebtAndCapitalLeaseObligation", "longTermDebt")
+    debt_estimated = reported_total_debt is None
+    # Without a reported total debt, net debt from EV - market cap is a floor
+    # on gross debt; it is used only for the WACC weight and flagged ESTIMATED.
+    total_debt = max(net_debt, 0.0) if debt_estimated else reported_total_debt
     interest_expense = abs(_latest_numeric(income_annual, "interestExpense", "netInterestIncome") or 0.0)
     pretax_income = abs(_latest_numeric(income_annual, "pretaxIncome", "incomeBeforeTax") or 0.0)
     income_tax = abs(_latest_numeric(income_annual, "taxProvision", "incomeTaxExpense") or 0.0)
@@ -1865,7 +1889,6 @@ def calculate_multi_method_valuation_data(
         revenue_growth=revenue_growth
     )
 
-    net_debt = _net_debt(fundamentals, balance_sheet_annual, balance_sheet_quarterly)
     debt_ratio = total_debt / max(total_debt + market_cap, 1.0)
     
     # Calculate DCF with appropriate projection period for growth stage
@@ -2023,6 +2046,10 @@ def calculate_multi_method_valuation_data(
         data_quality_score *= 0.90  # EV/EBITDA dropped, only two methods left
     elif ev_multiple_defaulted:
         data_quality_score *= 0.85  # EV/EBITDA uses the assumed 14x multiple
+    if beta_estimated:
+        data_quality_score *= 0.90  # Beta not reported, cost of equity uses 1.1
+    if debt_estimated:
+        data_quality_score *= 0.90  # WACC debt weight from EV - market cap
     
     # Adjust dispersion for data quality
     adjusted_dispersion = dispersion / data_quality_score
@@ -2156,6 +2183,11 @@ def calculate_multi_method_valuation_data(
             "interpretation": f"Scenario interpretation calculation failed: {str(e)}. Using simplified analysis."
         }
     
+    debt_ratio_text = (
+        "debt ratio unknown, no total debt reported"
+        if debt_estimated
+        else f"debt ratio {debt_ratio*100:.1f}%"
+    )
     # Build key assumptions with data source transparency
     key_assumptions = [
         f"DCF projection period: {projection_years} years ({'high-growth' if is_high_growth else 'mature'} company)",
@@ -2179,7 +2211,7 @@ def calculate_multi_method_valuation_data(
         f"(dynamic by company profile: sector={sector or 'Unknown'}, "
         f"{'high-growth' if is_high_growth else 'mature'}, "
         f"FCF {'estimated' if fcf_estimated else 'normalized' if fcf_normalization_note else 'reported'}, "
-        f"debt ratio {debt_ratio*100:.1f}%)",
+        f"{debt_ratio_text})",
     ]
     
     # Add negative FCF context if applicable
@@ -2200,6 +2232,16 @@ def calculate_multi_method_valuation_data(
         key_assumptions.append(
             "⚠️ ESTIMATED EV/EBITDA multiple: no EVToEBITDA or EnterpriseValue reported; "
             "assumed a default 14.0x multiple."
+        )
+
+    if beta_estimated:
+        key_assumptions.append(
+            "⚠️ ESTIMATED Beta: no Beta reported; cost of equity assumes a default beta of 1.1."
+        )
+    if debt_estimated:
+        key_assumptions.append(
+            "⚠️ ESTIMATED debt: no total debt on the balance sheet; WACC debt weight uses "
+            "net debt from EnterpriseValue - MarketCapitalization as a lower bound."
         )
 
     # Add implied growth from reverse DCF
