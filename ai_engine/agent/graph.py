@@ -830,11 +830,16 @@ def _invoke_llm_with_streaming(
         try:
             content_parts: List[str] = []
             merged = AIMessageChunk(content="")
+            # The usage chunk (sent last when stream_usage=True) is kept on its own so a
+            # failed chunk merge below cannot silently drop the turn's token counts.
+            usage_chunk: Optional[Any] = None
             for chunk in llm_to_stream.stream(invoke_messages):
                 delta = _stream_chunk_delta(chunk)
                 if delta:
                     token_queue.put(("token", delta))
                     content_parts.append(delta)
+                if getattr(chunk, "usage_metadata", None):
+                    usage_chunk = chunk
                 try:
                     merged = merged + chunk
                 except Exception:
@@ -856,7 +861,10 @@ def _invoke_llm_with_streaming(
                 tool_calls=tool_calls,
                 additional_kwargs=getattr(merged, "additional_kwargs", {}),
             )
-            record_usage_from_message(merged, llm, usage_list)
+            if getattr(merged, "usage_metadata", None) or usage_chunk is None:
+                record_usage_from_message(merged, llm, usage_list)
+            else:
+                record_usage_from_message(usage_chunk, llm, usage_list)
             return result
         except Exception as exc:
             if isinstance(exc, LLMBudgetExceeded):
@@ -1250,8 +1258,25 @@ class FlowDeckAgent:
                 usage_records = config.get("configurable", {}).get("llm_usage", [])
                 usage_summary = sum_usage(usage_records) if usage_records else {}
                 total_tokens = usage_summary.get("total_tokens", 0)
-                tokens_used = max(1, total_tokens) if total_tokens else max(1, 1 + tools_called)
-                yield f"data: {json.dumps({'type': 'done', 'tokens_used': tokens_used, 'tools_called': tools_called, 'skill_used': skill_used, 'llm_usage': usage_summary})}\n\n"
+                done_event: Dict[str, Any] = {
+                    "type": "done",
+                    "tools_called": tools_called,
+                    "skill_used": skill_used,
+                    "llm_usage": usage_summary,
+                }
+                if total_tokens:
+                    done_event["tokens_used"] = max(1, total_tokens)
+                else:
+                    # No provider reported usage. Do not invent a count (the old
+                    # 1 + tools_called billed a ~45k-token turn as 1 platform token);
+                    # the turn service bills the reserved hold instead.
+                    logger.warning(
+                        "FlowDeckAgent.stream | no LLM usage reported | user_id=%s | tools_called=%s",
+                        user_id, tools_called,
+                    )
+                    done_event["tokens_used"] = None
+                    done_event["usage_estimated"] = True
+                yield f"data: {json.dumps(done_event)}\n\n"
 
         except Exception as exc:
             logger.exception("FlowDeckAgent.stream | error | user_id=%s | %s", user_id, exc)

@@ -234,6 +234,10 @@ def get_llm(
             kwargs["reasoning_effort"] = reasoning_effort
         if http_client is not None:
             kwargs["http_client"] = http_client
+        # langchain-openai leaves stream_usage off, so a streamed chat turn never sends
+        # stream_options.include_usage and the provider (OpenAI, LiteLLM, OpenRouter,
+        # Ollama) never reports token counts; chat billing then had nothing to bill from.
+        kwargs["stream_usage"] = True
         return ChatOpenAI(**kwargs)
     if provider == "anthropic":
         from langchain_anthropic import ChatAnthropic
@@ -284,6 +288,8 @@ def get_llm(
             kwargs["reasoning_effort"] = reasoning_effort
         if http_client is not None:
             kwargs["http_client"] = http_client
+        # Same as ChatOpenAI above: without this, streamed turns report no usage.
+        kwargs["stream_usage"] = True
         return AzureChatOpenAI(**kwargs)
     if provider == "cerebras":
         from langchain_cerebras import ChatCerebras

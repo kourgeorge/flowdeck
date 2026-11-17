@@ -276,20 +276,29 @@ class ChatTurnService:
         session_id: int,
         user_id: int,
         content: str,
-        tokens_used: int,
+        tokens_used: Optional[int],
         model_metadata: Optional[Dict[str, Any]],
         tools_called: Optional[int],
         tool_calls: List[Dict[str, Any]],
         skill_events: List[Dict[str, Any]],
         charts: List[Dict[str, Any]],
         follow_up_questions: Optional[List[str]],
+        usage_estimated: bool = False,
     ) -> Dict[str, Any]:
+        # A turn whose provider reported no usage has no real LLM token count. Owner
+        # decision (2026-11-17): bill the hold reserved for the turn rather than a
+        # guess, and say so on the ledger row instead of inventing llm_tokens/cost.
+        usage_estimated = usage_estimated or tokens_used is None
         db.execute(text("UPDATE users SET id=id WHERE id=:id"), {"id": user_id})
         turn = db.get(ChatTurn, turn_id, populate_existing=True)
         if not turn or turn.status != "running" or turn.user_id != user_id or turn.session_id != session_id:
             raise RuntimeError("Chat turn is no longer active for this session")
         reservation = db.get(ChatReservation, turn_id, populate_existing=True)
-        charge = token_service.llm_tokens_to_platform_tokens(tokens_used)
+        if usage_estimated:
+            charge = reservation.amount if reservation is not None else 0
+            model_metadata = {**(model_metadata or {}), "usage_estimated": True}
+        else:
+            charge = token_service.llm_tokens_to_platform_tokens(tokens_used)
         if reservation is None or reservation.settled or charge > reservation.amount:
             raise RuntimeError("Chat settlement failed: no sufficient unsettled reservation")
         next_sort_order = (
@@ -314,16 +323,40 @@ class ChatTurnService:
 
         token_service.record_transaction(user_id, reservation.amount, "chat_release", db, commit=False,
             related_entity_type="chat_turn", related_entity_id=turn_id)
-        deducted = token_service.deduct_for_chat(
+        model_name = str(model_metadata.get("model")) if model_metadata and model_metadata.get("model") else None
+        if usage_estimated:
+            logger.warning(
+                "Chat turn reported no LLM usage; billing the reserved hold turn_id=%s user_id=%s hold=%s",
+                turn_id, user_id, charge,
+            )
+            deducted = token_service.record_transaction(
+                user_id,
+                -charge,
+                "chat_cost",
+                db,
+                llm_tokens=None,
+                related_entity_type="chat_message",
+                related_entity_id=assistant_message.id,
+                metadata={
+                    "conversion_rate": token_service.LLM_TOKENS_PER_PLATFORM_TOKEN,
+                    "model": model_name,
+                    "estimated": True,
+                    "basis": "reserved_hold",
+                },
+                description=f"Chat message (usage not reported; billed reserved hold of {charge} platform tokens)",
+                commit=False,
+            ) is not None
+        else:
+            deducted = token_service.deduct_for_chat(
                 user_id,
                 tokens_used,
                 db,
                 chat_message_id=assistant_message.id,
-                model=str(model_metadata.get("model")) if model_metadata and model_metadata.get("model") else None,
+                model=model_name,
                 input_tokens=int(model_metadata.get("input_tokens")) if model_metadata and model_metadata.get("input_tokens") is not None else None,
                 output_tokens=int(model_metadata.get("output_tokens")) if model_metadata and model_metadata.get("output_tokens") is not None else None,
                 commit=False,
-        )
+            )
         if not deducted:
             db.rollback()
             raise RuntimeError("Chat settlement could not be committed")
@@ -345,8 +378,10 @@ class ChatTurnService:
             "type": "done",
             "turn_id": turn_id,
             "session_id": session_id,
-            "tokens_used": tokens_used,
-            "platform_tokens_used": token_service.llm_tokens_to_platform_tokens(tokens_used),
+            # 0, not a made-up count, when usage was never reported; usage_estimated says why.
+            "tokens_used": 0 if usage_estimated else tokens_used,
+            "platform_tokens_used": charge,
+            "usage_estimated": usage_estimated,
             "balance": balance,
             "tools_called": tools_called or 0,
             "follow_up_questions": follow_up_questions or [],
@@ -460,7 +495,8 @@ class ChatTurnService:
                         session_id=session_id,
                         user_id=user_id,
                         content="".join(acc_content),
-                        tokens_used=payload.get("tokens_used", 1),
+                        tokens_used=payload.get("tokens_used"),
+                        usage_estimated=bool(payload.get("usage_estimated")),
                         model_metadata=payload.get("llm_usage"),
                         tools_called=payload.get("tools_called"),
                         tool_calls=acc_tool_calls,
