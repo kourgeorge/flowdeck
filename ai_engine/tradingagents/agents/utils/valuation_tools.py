@@ -2702,8 +2702,9 @@ def get_wacc_inputs(
     
     # Extract beta from fundamentals
     beta = _first_numeric(fundamentals, "Beta", "beta")
-    if beta is None:
-        beta = 1.0  # Default to market beta if not available
+    beta_estimated = beta is None
+    if beta_estimated:
+        beta = 1.0  # Market beta; flagged ESTIMATED in warnings below
     
     # Extract market cap
     market_cap = _first_numeric(fundamentals, "MarketCapitalization", "marketCap")
@@ -2726,11 +2727,13 @@ def get_wacc_inputs(
     total_debt = None
     cash = None
     net_debt = None
+    bs_annual: list[Dict[str, Any]] = []
+    bs_quarterly: list[Dict[str, Any]] = []
     
     if balance_sheet_data is not None:
-        bs_reports = _statement_reports(balance_sheet_data, "balance_sheet", "annualReports")
-        if not bs_reports:
-            bs_reports = _statement_reports(balance_sheet_data, "balance_sheet", "quarterlyReports")
+        bs_annual = _statement_reports(balance_sheet_data, "balance_sheet", "annualReports")
+        bs_quarterly = _statement_reports(balance_sheet_data, "balance_sheet", "quarterlyReports")
+        bs_reports = bs_annual or bs_quarterly
         
         if bs_reports:
             total_debt = _latest_numeric(
@@ -2745,12 +2748,20 @@ def get_wacc_inputs(
                 "cashCashEquivalentsAndShortTermInvestments"
             )
     
-    if total_debt is None:
-        total_debt = 0.0
-    if cash is None:
-        cash = 0.0
-    
-    net_debt = total_debt - cash
+    # Missing debt or cash used to become 0 here, so a company with no balance
+    # sheet showed "net_debt: 0.0" and a WACC with no debt weight, stated as
+    # fact. Same rule as calculate_multi_method_valuation_data (T-136): fall
+    # back to EV - market cap via _net_debt, and if that is unknown too, give
+    # no WACC rather than a guessed one.
+    debt_estimated = False
+    if total_debt is not None and cash is not None:
+        net_debt = total_debt - cash
+    else:
+        net_debt = _net_debt(fundamentals, bs_annual, bs_quarterly)
+        if net_debt is not None and total_debt is None:
+            # EV - market cap is a floor on gross debt, only good as an estimate.
+            total_debt = max(net_debt, 0.0)
+            debt_estimated = True
     
     # Calculate cost of debt from income statement
     cost_of_debt = None
@@ -2774,7 +2785,7 @@ def get_wacc_inputs(
     wacc = None
     debt_to_equity = None
     
-    if market_cap and market_cap > 0:
+    if market_cap and market_cap > 0 and net_debt is not None:
         total_value = market_cap + net_debt
         if total_value > 0:
             equity_weight = market_cap / total_value
@@ -2782,7 +2793,7 @@ def get_wacc_inputs(
             
             wacc = (equity_weight * cost_of_equity) + (debt_weight * cost_of_debt * (1 - tax_rate))
             
-            if total_debt > 0 and market_cap > 0:
+            if total_debt is not None and total_debt > 0 and market_cap > 0:
                 debt_to_equity = total_debt / market_cap
     
     result = {
@@ -2801,7 +2812,11 @@ def get_wacc_inputs(
             "net_debt": net_debt,
             "debt_to_equity": round(debt_to_equity, 3) if debt_to_equity else None,
         },
-        "calculated_wacc": f"{wacc * 100:.2f}%" if wacc else "Unable to calculate (missing market cap)",
+        "calculated_wacc": (
+            f"{wacc * 100:.2f}%" if wacc
+            else "Unable to calculate (net debt unknown)" if net_debt is None
+            else "Unable to calculate (missing market cap)"
+        ),
         "raw_values": {
             "beta": beta,
             "risk_free_rate": risk_free_rate,
@@ -2816,6 +2831,21 @@ def get_wacc_inputs(
     # The agent reads this JSON directly, so assumed inputs must be called out
     # here rather than only in the source fields.
     warnings = _rate_warnings(risk_free_label, risk_free_rate, market_risk_premium_source, market_risk_premium)
+    if beta_estimated:
+        warnings.append(
+            "⚠️ ESTIMATED Beta: no Beta reported; cost of equity assumes a default beta of 1.0."
+        )
+    if net_debt is None:
+        warnings.append(
+            "⚠️ UNKNOWN debt: no balance-sheet total debt and cash, and no "
+            "EnterpriseValue/MarketCapitalization reported; net debt is unknown, so WACC "
+            "was not calculated."
+        )
+    elif debt_estimated:
+        warnings.append(
+            "⚠️ ESTIMATED debt: no total debt on the balance sheet; total_debt and the WACC "
+            "debt weight use net debt from EnterpriseValue - MarketCapitalization as a lower bound."
+        )
     if warnings:
         result["warnings"] = warnings
 
