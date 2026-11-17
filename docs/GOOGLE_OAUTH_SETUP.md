@@ -165,7 +165,7 @@ And update your local `.env`:
 
 ```bash
 GOOGLE_REDIRECT_URI=http://localhost:8002/api/auth/google/callback
-FRONTEND_URL=http://localhost:5173
+FRONTEND_URL=http://localhost:3003
 ```
 
 ## Security Notes

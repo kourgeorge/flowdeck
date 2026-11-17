@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from database import SessionLocal
+from config import get_frontend_url
 from models.db_models import Subscription, User, Execution, Report
 
 # Load env from backend/.env
@@ -219,7 +220,7 @@ def _get_smtp_user() -> str:
 
 def _get_frontend_url() -> str:
     """Public frontend base URL (web app users open in the browser). Used for all links in emails — dashboard, stock pages, etc. Set FRONTEND_URL in .env (e.g. https://your-domain.com); never use the backend API URL here."""
-    return (os.environ.get("FRONTEND_URL") or "http://localhost:5173").rstrip("/")
+    return get_frontend_url()
 
 
 def _get_inbox_id() -> Optional[str]:

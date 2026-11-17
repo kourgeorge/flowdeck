@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 import paypalrestsdk
 from sqlalchemy.orm import Session
 from services import token_service
+from config import get_frontend_url
 
 # Get PayPal configuration
 PAYPAL_MODE = os.environ.get("PAYPAL_MODE", "sandbox")
@@ -46,7 +47,7 @@ def create_payment(user_id: int, package_id: str, db: Session) -> dict:
         raise ValueError(f"Invalid package: {package_id}")
     
     package = TOKEN_PACKAGES[package_id]
-    frontend_url = os.environ.get("FRONTEND_URL", "http://localhost:5173")
+    frontend_url = get_frontend_url()
     
     payment = paypalrestsdk.Payment({
         "intent": "sale",
