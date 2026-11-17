@@ -5,8 +5,11 @@ Token encodes execution_id only. Report type is determined from Execution.execut
 Resolvers are registered per execution_type; add a new resolver to support a new report kind.
 """
 
+import ipaddress
 import json
+import os
 from typing import Any, Callable, Dict, List
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy.orm import Session
@@ -59,6 +62,17 @@ def _public_ticker_reports(reports: Dict[str, Any]) -> Dict[str, Any]:
             report = {k: v for k, v in report.items() if k not in _PRIVATE_TICKER_REPORT_FIELDS}
             if "agent_steps" in report:
                 report["agent_steps"] = _public_agent_steps(report.get("agent_steps"))
+            # Each resource carries the raw tool output (build_tool_resource_snapshots
+            # in self_contained_analyst.py). When a tool failed that output is the
+            # error text, e.g. requests' "500 Server Error for url: <INFO_SERVICE_URL>".
+            # We drop the outputs rather than try to spot errors in them; the page
+            # still shows each resource's title, link and description.
+            if "resources" in report:
+                resources = report.get("resources")
+                report["resources"] = [
+                    _public_resource_base(r) for r in (resources if isinstance(resources, list) else [])
+                    if isinstance(r, dict)
+                ]
         out[key] = report
     return out
 
@@ -81,12 +95,17 @@ _PUBLIC_RESOURCE_TOOL_INPUT = ("ticker", "curr_date", "start_date", "end_date")
 # platform_reports is listed but is cleaned separately: it is the full stock
 # analysis (get_reports_with_scores), with the same prompts, raw errors and
 # cost fields the ticker share route strips.
+# attention_score is our internal ranking of the owner's watchlist and
+# share_url is a share token for a separate report; neither is market data.
 _PUBLIC_TICKER_SNAPSHOT_FIELDS = (
-    "ticker", "attention_score", "quote", "returns_1d", "returns_5d", "returns_span",
+    "ticker", "quote", "returns_1d", "returns_5d", "returns_span",
     "abnormal_signal", "event_summary", "event_score", "news", "fundamentals",
     "analyst_recommendation", "insider_transactions", "future_events", "indicators",
-    "share_url", "sector_industry", "peer_context", "polymarket_markets",
+    "sector_industry", "peer_context", "polymarket_markets",
 )
+# These snapshot parts hold an "error" key with str(exc) when a fetch failed,
+# which can include internal service URLs.
+_SNAPSHOT_FIELDS_WITH_ERROR = ("news", "fundamentals", "event_summary")
 _PUBLIC_MARKET_CONTEXT_FIELDS = ("market_movers", "global_news", "web_search_snippet")
 _PUBLIC_REFERENCE_FIELDS = ("label", "url", "source")
 # Report fields that are cost data; the share page never shows them
@@ -100,8 +119,49 @@ def _shown_tickers(priority: Any) -> List[str]:
     return [t.strip().upper() for t in priority if isinstance(t, str) and t.strip()]
 
 
+def _internal_hosts() -> set:
+    hosts = set()
+    for name in ("INFO_SERVICE_URL", "LITELLM_BASE_URL", "OPENAI_BASE_URL", "AZURE_OPENAI_ENDPOINT"):
+        host = urlsplit(os.getenv(name) or "").hostname
+        if host:
+            hosts.add(host.lower())
+    return hosts
+
+
+def _is_public_url(url: Any) -> bool:
+    """Only plain public http(s) links may go on a public page.
+
+    resource_extraction._resources_from_global_news takes the first URL it
+    finds in the tool's text, so a failed call turns the error's
+    "for url: http://info-internal:9000/..." into the resource link. A
+    javascript: link would also run on the shared page. We cannot tell every
+    internal host apart, so refuse anything that does not look like a normal
+    public site: no IPs, no ports, a dotted name, not one of our service hosts.
+    """
+    if not isinstance(url, str) or len(url) > 2000:
+        return False
+    try:
+        parts = urlsplit(url.strip())
+        port = parts.port
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https") or not host or port is not None or parts.username or parts.password:
+        return False
+    if "." not in host or host.endswith((".local", ".internal", ".localhost", ".svc", ".lan")):
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return False
+    except ValueError:
+        pass
+    return host not in _internal_hosts()
+
+
 def _public_resource_base(res: Dict[str, Any]) -> Dict[str, Any]:
     clean = {k: res[k] for k in _PUBLIC_RESOURCE_FIELDS if k in res}
+    if "url" in clean and not _is_public_url(clean["url"]):
+        del clean["url"]
     tool_input = res.get("tool_input")
     if isinstance(tool_input, dict):
         clean["tool_input"] = {k: tool_input[k] for k in _PUBLIC_RESOURCE_TOOL_INPUT if k in tool_input}
@@ -123,6 +183,9 @@ def _public_digest_resources(resources: Any, shown: List[str]) -> List[Dict[str,
             output = res.get("tool_output")
             if isinstance(output, dict):
                 public_output = {k: output[k] for k in _PUBLIC_TICKER_SNAPSHOT_FIELDS if k in output}
+                for k in _SNAPSHOT_FIELDS_WITH_ERROR:
+                    if isinstance(public_output.get(k), dict):
+                        public_output[k] = {kk: v for kk, v in public_output[k].items() if kk != "error"}
                 reports = output.get("platform_reports")
                 if isinstance(reports, dict):
                     public_output["platform_reports"] = _public_ticker_reports(reports)
@@ -151,7 +214,15 @@ def _public_digest_resources(resources: Any, shown: List[str]) -> List[Dict[str,
 def _public_references(refs: Any) -> List[Dict[str, Any]] | None:
     if not isinstance(refs, list):
         return None
-    return [{k: r[k] for k in _PUBLIC_REFERENCE_FIELDS if k in r} for r in refs if isinstance(r, dict)]
+    out: List[Dict[str, Any]] = []
+    for r in refs:
+        if not isinstance(r, dict):
+            continue
+        clean = {k: r[k] for k in _PUBLIC_REFERENCE_FIELDS if k in r}
+        if "url" in clean and not _is_public_url(clean["url"]):
+            del clean["url"]
+        out.append(clean)
+    return out
 
 
 def _public_important_events(events: Any, shown: List[str]) -> List[Any]:
