@@ -114,6 +114,7 @@ class ChatMessageOut(BaseModel):
     sort_order: int
     tokens_used: Optional[int] = None  # derived from model_metadata.total_tokens
     platform_tokens_used: Optional[int] = None  # tokens deducted from balance (for UI display)
+    usage_estimated: bool = False  # true when the provider reported no usage and the reserved hold was billed
     model_metadata: Optional[Dict[str, Any]] = None  # provider, input_tokens, output_tokens, total_tokens, cost_usd, per_call
     cost_usd: Optional[float] = None  # derived from model_metadata.cost_usd (for UI)
     tools_called: Optional[int] = None
@@ -191,13 +192,20 @@ def _message_to_out(m: ChatMessage) -> ChatMessageOut:
     tokens_used = None
     platform_tokens_used = None
     cost_usd = None
+    usage_estimated = False
     if getattr(m, "model_metadata_json", None):
         try:
             model_metadata = json.loads(m.model_metadata_json)
+            usage_estimated = bool(model_metadata.get("usage_estimated"))
             total = model_metadata.get("total_tokens")
-            if total is not None:
+            if total is not None and not usage_estimated:
                 tokens_used = int(total)
                 platform_tokens_used = token_service.llm_tokens_to_platform_tokens(tokens_used)
+            # Messages saved before platform_tokens_charged existed fall back to the
+            # total_tokens conversion above; hold-billed ones among them show no charge.
+            charged = model_metadata.get("platform_tokens_charged")
+            if charged is not None:
+                platform_tokens_used = int(charged)
             cost_usd = model_metadata.get("cost_usd")
         except Exception as e:
             logger.warning("Failed to parse model_metadata_json for message id=%s: %s", getattr(m, "id", None), e)
@@ -207,6 +215,7 @@ def _message_to_out(m: ChatMessage) -> ChatMessageOut:
         sort_order=m.sort_order,
         tokens_used=tokens_used,
         platform_tokens_used=platform_tokens_used,
+        usage_estimated=usage_estimated,
         model_metadata=model_metadata,
         cost_usd=cost_usd,
         tools_called=m.tools_called,
