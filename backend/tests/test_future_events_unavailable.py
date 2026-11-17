@@ -253,3 +253,44 @@ def test_every_loader_builds_the_same_failure_marker():
     with patch("routers.data_api.get_data_gateway", return_value=gw):
         body = TestClient(app).get("/api/data/future-events/abc").json()
     assert body == expected
+
+
+def test_successful_reply_has_available_true_fresh_and_cached(monkeypatch, fresh_cache):
+    _empty_calendar_ticker(monkeypatch)
+    layer = market.MarketDataLayer()
+    fresh = layer.get_future_events("ABC")
+    assert fresh["available"] is True
+
+    # A payload cached under v2 before the field existed still comes back with it.
+    data_cache.clear_cache()
+    calls = {"n": 0}
+
+    def old_payload(ticker):
+        calls["n"] += 1
+        return {"ticker": "ABC", "events": [], "count": 0}
+
+    monkeypatch.setattr(market, "yf_get_future_events", old_payload)
+    assert layer.get_future_events("ABC")["available"] is True
+    cached = layer.get_future_events("ABC")
+    assert cached["available"] is True
+    assert calls["n"] == 1
+
+
+def test_api_success_has_available_true_and_marker_stays_false():
+    from ai_engine.processing.event import future_events_unavailable
+
+    app = FastAPI()
+    app.include_router(data_router)
+    gw = MagicMock()
+    gw.get_quote.return_value = {"current_price": 100.0}
+    gw.get_future_events.return_value = {"ticker": "ABC", "events": [], "count": 0}
+    with patch("routers.data_api.get_data_gateway", return_value=gw):
+        body = TestClient(app).get("/api/data/future-events/ABC").json()
+    assert body == {"ticker": "ABC", "events": [], "count": 0, "available": True}
+
+    marker = future_events_unavailable("ABC", "boom")
+    gw.get_future_events.return_value = marker
+    with patch("routers.data_api.get_data_gateway", return_value=gw):
+        body = TestClient(app).get("/api/data/future-events/ABC").json()
+    assert body["available"] is False
+    assert body == marker
