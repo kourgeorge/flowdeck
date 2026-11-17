@@ -633,17 +633,15 @@ async def data_deterministic_events(
         )
         return result.model_dump()
     except Exception as e:
-        # Same "unavailable" shape the summary itself uses when price history can't be
-        # loaded: no score rather than 0.0, which callers would read as a quiet ticker.
-        return {
-            "ticker": ticker.upper(),
-            "event_score": None,
-            "events": [],
-            "dominant_events": [],
-            "event_count": 0,
-            "available": False,
-            "error": str(e),
-        }
+        # Built by the service's own helper so this reply has every key SKILL.md promises
+        # (a hand-written dict here once left out `warnings`, and `resp["warnings"]` raised
+        # KeyError). No score rather than 0.0, which callers would read as a quiet ticker.
+        # `earnings_data_unavailable` stays false, as in the service's own unavailable reply:
+        # the flag means "score computed, but earnings dates may be missing from it", and
+        # here there is no score at all; `available: false` already says nothing is known.
+        from ai_engine.processing.service import _unavailable_summary
+
+        return _unavailable_summary(ticker.upper(), str(e)).model_dump()
 
 @event_signals_router.get(
     "/future-events/{ticker}",
