@@ -6,7 +6,7 @@ Resolvers are registered per execution_type; add a new resolver to support a new
 """
 
 import json
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, List
 
 from fastapi import APIRouter, HTTPException
 from sqlalchemy.orm import Session
@@ -18,6 +18,47 @@ from models.db_models import Execution, Report
 from services.share_service import decode_share_token
 
 router = APIRouter(prefix="/api/share", tags=["Share Links"])
+
+# This route needs no login, so an agent step may only carry fields that are
+# safe for anyone holding the link. Allowlist, not blocklist: a new step field
+# stays private until someone decides it is public.
+#   - message_preview is the full prompt. Daily-brief prompts embed
+#     user_context_snapshot (owner's email, name, date of birth, goals, token
+#     balance, admin flag, saved AI memory).
+#   - extra holds raw provider errors (str(e)) that can include internal
+#     LiteLLM URLs.
+#   - observation_preview / tool_args / tool_calls echo tool inputs and
+#     outputs, which can carry the same prompt-derived data or raw errors.
+#   - usage is cost data; the share page never shows it (canViewCost=false).
+# We keep the step list itself so the shared page still shows the timeline
+# of which agents ran and what they concluded.
+_PUBLIC_STEP_FIELDS = (
+    "agent", "phase", "kind", "report_key", "iteration", "round_number",
+    "status", "summary", "tool_name", "captured_at",
+)
+
+
+def _public_agent_steps(steps: Any) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for step in sort_agent_steps(steps or []):
+        clean = {k: step[k] for k in _PUBLIC_STEP_FIELDS if k in step}
+        # A failed step's output is the fallback text built from the
+        # exception (e.g. "(Market summary unavailable: <raw error>)"), so it
+        # leaks the same thing extra.error does. Only keep real output.
+        if step.get("status") != "failed" and "output_preview" in step:
+            clean["output_preview"] = step["output_preview"]
+        out.append(clean)
+    return out
+
+
+def _public_ticker_reports(reports: Dict[str, Any]) -> Dict[str, Any]:
+    """Ticker reports carry per-report agent_steps with the same prompt/error fields."""
+    out: Dict[str, Any] = {}
+    for key, report in reports.items():
+        if isinstance(report, dict) and "agent_steps" in report:
+            report = {**report, "agent_steps": _public_agent_steps(report.get("agent_steps"))}
+        out[key] = report
+    return out
 
 
 def _resolve_ticker(db: Session, ex: Execution) -> Dict[str, Any]:
@@ -41,7 +82,7 @@ def _resolve_ticker(db: Session, ex: Execution) -> Dict[str, Any]:
         "company_name": company_name,
         "execution_id": ex.id,
         "report_date": report_date,
-        "reports": reports,
+        "reports": _public_ticker_reports(reports),
     }
 
 
@@ -74,7 +115,7 @@ def _resolve_daily_digest(db: Session, ex: Execution) -> Dict[str, Any]:
         "priority_tickers": meta.get("priority_tickers") or [],
         "references": meta.get("references"),
         "resources": meta.get("resources"),
-        "agent_steps": sort_agent_steps(meta.get("agent_steps") or []),
+        "agent_steps": _public_agent_steps(meta.get("agent_steps")),
         "important_events": meta.get("important_events") or [],
     }
 

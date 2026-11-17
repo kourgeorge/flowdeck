@@ -219,3 +219,64 @@ def test_valid_daily_digest_token_returns_brief(env):
     assert body["span_label"] == "Weekly"
     assert body["priority_tickers"] == ["AAPL", "MSFT"]
     assert body["important_events"] == [{"title": "CPI print"}]
+
+
+# Text that must never reach the public share reply: it comes from the
+# owner's private profile (via the prompt) or from raw provider errors.
+SECRET_EMAIL = "owner.private@example.com"
+SECRET_DOB = "1984-03-17"
+SECRET_URL = "http://litellm.internal.svc:4000/v1/chat/completions"
+LEAKY_PROMPT = f"You are writing a brief.\nUser: email={SECRET_EMAIL} date_of_birth={SECRET_DOB} is_admin=true"
+
+
+def _leaky_steps():
+    return [
+        {"agent": "Focus Selector", "phase": "analysis", "kind": "llm_call", "status": "completed",
+         "summary": "Focus Selector chose digest focus tickers", "message_preview": LEAKY_PROMPT,
+         "output_preview": "AAPL, MSFT", "observation_preview": LEAKY_PROMPT,
+         "tool_args": {"q": SECRET_EMAIL}, "tool_calls": [{"name": "web_search", "args": {"q": SECRET_DOB}}],
+         "usage": {"cost_usd": 0.12}, "extra": {"raw_focus_tickers": ["AAPL"]},
+         "captured_at": "2026-11-10T09:00:00+00:00"},
+        {"agent": "Market Interpreter", "phase": "analysis", "kind": "llm_call", "status": "failed",
+         "summary": "Market Interpreter failed", "message_preview": LEAKY_PROMPT,
+         "output_preview": {"summary": f"(Market summary unavailable: 500 from {SECRET_URL})"},
+         "extra": {"error": f"InternalServerError: 500 from {SECRET_URL}"},
+         "captured_at": "2026-11-10T09:01:00+00:00"},
+    ]
+
+
+def _assert_no_leak(text):
+    for secret in (SECRET_EMAIL, SECRET_DOB, SECRET_URL, "is_admin", "cost_usd"):
+        assert secret not in text
+
+
+def test_shared_brief_hides_prompts_errors_and_profile_data(env, tmp_path):
+    db = share.SessionLocal()
+    db.add(Execution(id=6, execution_type="daily_digest", subject_type="user_date", subject_id="1:2026-11-07",
+                     creator_id=1, status="completed", created_at=CREATED))
+    db.add(Report(execution_id=6, report_type="daily_digest", content="Brief.",
+                  metadata_json=json.dumps({"agent_steps": _leaky_steps()})))
+    db.commit()
+    db.close()
+
+    r = _get(env.client(), 6)
+    assert r.status_code == 200
+    _assert_no_leak(r.text)
+    steps = r.json()["agent_steps"]
+    # The timeline itself is still there, minus the private fields.
+    assert [s["agent"] for s in steps] == ["Focus Selector", "Market Interpreter"]
+    assert steps[0]["output_preview"] == "AAPL, MSFT"
+    assert "output_preview" not in steps[1]
+    for s in steps:
+        for field in ("message_preview", "extra", "observation_preview", "tool_args", "tool_calls", "usage"):
+            assert field not in s
+
+
+def test_shared_ticker_report_hides_step_prompts_and_errors(env):
+    reports = {"final_trade_decision": {"content": "BUY", "agent_steps": _leaky_steps()}}
+    r = _get(env.client(FakeGateway(reports=reports)), 1)
+    assert r.status_code == 200
+    _assert_no_leak(r.text)
+    body = r.json()["reports"]["final_trade_decision"]
+    assert body["content"] == "BUY"
+    assert len(body["agent_steps"]) == 2
