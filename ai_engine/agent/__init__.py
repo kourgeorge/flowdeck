@@ -15,9 +15,6 @@ from ai_engine.llm_provider import get_llm, get_config_from_env
 llm = get_llm("deep", get_config_from_env())
 agent = FlowDeckAgent(llm=llm)
 
-# Blocking
-result = agent.run(messages, user_id=42, db=session, system_prompt="...")
-
 # Streaming (yields SSE strings)
 for event in agent.stream(messages, user_id=42, db=session, system_prompt="..."):
     yield event

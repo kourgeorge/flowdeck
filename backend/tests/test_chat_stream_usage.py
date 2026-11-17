@@ -66,20 +66,6 @@ class _AgentChatService:
         yield from agent.stream(messages, user_id=user_id, db=None)
 
 
-class _AgentRunChatService:
-    """Drives the non-streaming FlowDeckAgent.run() and hands its result to the turn
-    service as a done event, so billing sees exactly what run() reported."""
-
-    def chat_stream(self, messages, user_id=None, db=None, context=None):
-        from ai_engine.agent.graph import FlowDeckAgent
-
-        result = FlowDeckAgent(_FakeStreamLLM(usage=None)).run(messages, user_id=user_id, db=None)
-        self.run_result = result
-        yield f"data: {json.dumps({'type': 'token', 'content': result['reply']})}\n\n"
-        done = {"type": "done", **{k: v for k, v in result.items() if k != "reply"}}
-        yield f"data: {json.dumps(done)}\n\n"
-
-
 @pytest.fixture(autouse=True)
 def _no_tools(monkeypatch):
     monkeypatch.setattr("ai_engine.agent.lc_tools.get_all_lc_tools", lambda **kwargs: [])
@@ -181,30 +167,15 @@ def _hold_and_cost(SessionLocal, turn_id):
         db.close()
 
 
-def test_non_streaming_run_without_usage_reports_no_count_and_bills_the_hold(chat_db, monkeypatch):
-    fake = _AgentRunChatService()
-    service = ChatTurnService()
-    try:
-        turn_id, session_id, messages = service.prepare_turn(
-            user_id=1, body_messages=[{"role": "user", "content": "How is NVDA doing?"}], session_id=None,
-        )
-        monkeypatch.setattr("services.chat_turn_service.get_chat_service", lambda: fake)
-        result = service.run_turn_sync(
-            turn_id=turn_id, session_id=session_id, user_id=1, messages=messages, context=None,
-        )
-    finally:
-        service._workers.shutdown(wait=True)
+def test_no_blocking_chat_path_is_left_to_bill_by_another_rule():
+    # T-153: ChatService.chat() and FlowDeckAgent.run() were an unused blocking
+    # path whose chat() still defaulted tokens_used to 1. Every chat turn must go
+    # through stream(), so the no-usage billing rule lives in one place.
+    from ai_engine.agent.graph import FlowDeckAgent
+    from services.chat_service import ChatService
 
-    # run() itself no longer invents 1 + tools_called.
-    assert fake.run_result["tokens_used"] is None
-    assert fake.run_result["usage_estimated"] is True
-    assert result["type"] == "done", result
-    hold, cost, llm_tokens = _hold_and_cost(chat_db, turn_id)
-    assert hold > 1
-    assert cost == -hold
-    assert llm_tokens is None
-    assert result["platform_tokens_used"] == hold
-    assert result["tokens_used"] is None
+    assert not hasattr(FlowDeckAgent, "run")
+    assert not hasattr(ChatService, "chat")
 
 
 def test_sync_chat_route_returns_null_tokens_used_when_no_usage_arrives(chat_db, monkeypatch):

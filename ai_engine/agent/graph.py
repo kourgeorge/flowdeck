@@ -952,7 +952,6 @@ class FlowDeckAgent:
 
     Usage:
         agent = FlowDeckAgent(llm)
-        result = agent.run(messages, user_id=42, db=session, system_prompt="...")
         for event in agent.stream(messages, user_id=42, db=session, system_prompt="..."):
             ...
     """
@@ -1050,76 +1049,6 @@ class FlowDeckAgent:
             "plan_approved": False,
             "discoveries": None,
         }
-
-    def run(
-        self,
-        messages: List[Dict[str, str]],
-        user_id: Optional[int] = None,
-        db: Any = None,
-        system_prompt: str = "",
-        max_tool_calls: int = 15,
-        max_llm_tokens: int = 200000,
-    ) -> Dict[str, Any]:
-        """
-        Run a full agent turn (blocking).
-
-        Returns:
-            {"reply": str, "tokens_used": int | None, "tools_called": int,
-             "skill_used": str | None, "usage_estimated": bool (only when usage is missing)}
-        """
-        from ai_engine.agent.lc_tools import get_all_lc_tools
-        tools = get_all_lc_tools(user_id=user_id, db=db, user_store=self.user_store)
-        graph = self._get_graph(tools)
-        config = self._make_config(tools, user_id, db, system_prompt, max_tool_calls, max_llm_tokens)
-        initial_state = self._make_initial_state(messages, user_id, db, system_prompt, max_tool_calls)
-
-        try:
-            final_state = graph.invoke(initial_state, config=config)
-        except Exception as exc:
-            logger.exception("FlowDeckAgent.run | error | user_id=%s | %s", user_id, exc)
-            return {
-                "reply": f"I encountered an error while processing your request: {exc}. Please try again.",
-                "tokens_used": 1,
-                "tools_called": 0,
-                "skill_used": None,
-            }
-
-        final_messages = final_state.get("messages", [])
-        reply = ""
-        for msg in reversed(final_messages):
-            if isinstance(msg, AIMessage) and msg.content:
-                reply = msg.content if isinstance(msg.content, str) else str(msg.content)
-                break
-
-        tools_called = sum(
-            1 for msg in final_messages
-            if isinstance(msg, ToolMessage)
-        )
-
-        from ai_engine.llm_usage import sum_usage
-        usage_records = config.get("configurable", {}).get("llm_usage", [])
-        usage_summary = sum_usage(usage_records) if usage_records else {}
-        total_tokens = usage_summary.get("total_tokens", 0)
-
-        result: Dict[str, Any] = {
-            "reply": reply,
-            "tools_called": tools_called,
-            "skill_used": final_state.get("skill_used"),
-            "llm_usage": usage_summary,
-        }
-        if total_tokens:
-            result["tokens_used"] = max(1, total_tokens)
-        else:
-            # Same rule as stream(): no reported usage means no count. The old
-            # 1 + tools_called guess under-billed a real turn by orders of
-            # magnitude; the turn service bills the reserved hold instead.
-            logger.warning(
-                "FlowDeckAgent.run | no LLM usage reported | user_id=%s | tools_called=%s",
-                user_id, tools_called,
-            )
-            result["tokens_used"] = None
-            result["usage_estimated"] = True
-        return result
 
     def stream(
         self,

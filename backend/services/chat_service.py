@@ -356,61 +356,6 @@ class ChatService:
             self._agent = FlowDeckAgent(llm=self._get_llm(), user_store=ChatUserStore())
         return self._agent  # type: ignore[return-value]
 
-    def chat(
-        self,
-        messages: List[Dict[str, str]],
-        user_id: Optional[int] = None,
-        db: Optional[Any] = None,
-        context: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
-        """
-        Run a chat turn (blocking).
-
-        Args:
-            messages: List of {role: "user"|"assistant", content: str} dicts.
-            user_id:  Optional user ID for user-context tools.
-            db:       Optional SQLAlchemy session for user-context tools.
-            context:  Optional context dict (e.g. {"tickers": ["AAPL", "MSFT"]}).
-
-        Returns:
-            dict with reply (str) and tokens_used (int).
-        """
-        if not messages:
-            return {
-                "reply": "Hello! I'm your FlowDeck Stock Market Analyst. Ask me anything about stocks, markets, or financial data.",
-                "tokens_used": 1,
-                "follow_up_questions": [],
-            }
-
-        last_user_msg = _last_user_message(messages)
-        if not last_user_msg:
-            return {"reply": "Please send a message.", "tokens_used": 1, "follow_up_questions": []}
-
-        logger.info(
-            "chat() started | user_id=%s | history_len=%d | query=%r",
-            user_id,
-            len(messages),
-            last_user_msg[:200],
-        )
-
-        system_prompt = _build_system_prompt(user_id, db, context)
-        result = self._get_agent().run(
-            messages,
-            user_id=user_id,
-            db=db,
-            system_prompt=system_prompt,
-            max_tool_calls=15,
-                max_llm_tokens=(context or {}).get("max_llm_tokens", 200000),
-        )
-        raw_reply = result.get("reply", "")
-        follow_ups, cleaned_reply = _extract_follow_ups(raw_reply)
-        return {
-            "reply": cleaned_reply.strip(),
-            "tokens_used": result.get("tokens_used", 1),
-            "tools_called": result.get("tools_called", 0),
-            "follow_up_questions": follow_ups,
-        }
-
     def chat_stream(
         self,
         messages: List[Dict[str, str]],
