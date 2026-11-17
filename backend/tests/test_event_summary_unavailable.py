@@ -143,6 +143,10 @@ def test_data_api_error_path_returns_no_score():
     assert body["event_score"] is None
     assert body["available"] is False
     assert body["error"] == "boom"
+    # SKILL.md promises these two keys on every reply, the error reply included.
+    assert body["earnings_data_unavailable"] is False
+    assert body["warnings"] == []
+    assert body["events"] == [] and body["event_count"] == 0
 
 
 def test_analysis_does_not_stamp_an_unavailable_score():

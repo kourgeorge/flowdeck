@@ -386,6 +386,31 @@ def run_focus_selector(
     return cleaned
 
 
+# Shown to the narrative writer in place of a real interpretation. Fixed text on
+# purpose: raw exception messages can carry the internal LiteLLM URL, and a
+# placeholder HOLD would let a paid brief recommend a stock nobody analysed
+# (repo rule: refuse to compute rather than guess).
+TICKER_INTERPRETATION_UNAVAILABLE = "(Interpretation unavailable for this ticker.)"
+MARKET_INTERPRETATION_UNAVAILABLE = "(Market summary unavailable.)"
+
+
+class _InterpretationUnavailable(Exception):
+    """The model reply could not be used as an interpretation."""
+
+
+def _unavailable_ticker_interpretation() -> TickerInterpretation:
+    return TickerInterpretation(
+        explanation=TICKER_INTERPRETATION_UNAVAILABLE,
+        driver="unclear",
+        thesis_comparison="",
+        recommendation="",
+    )
+
+
+def _is_unavailable(interp: TickerInterpretation) -> bool:
+    return interp.explanation == TICKER_INTERPRETATION_UNAVAILABLE or not (interp.recommendation or "").strip()
+
+
 def run_ticker_interpreter(
     state: DigestWorkflowState,
     llm: Any,
@@ -423,12 +448,7 @@ def run_ticker_interpreter(
                 result = _invoke_with_timeout(chain, [message], timeout_seconds=180)
             except FuturesTimeoutError:
                 logger.error("Digest: ticker_interpreter timed out for %s after 180 seconds", ticker)
-                interpretations[ticker] = TickerInterpretation(
-                    explanation=f"(Interpretation timed out after 3 minutes)",
-                    driver="unclear",
-                    thesis_comparison="",
-                    recommendation="HOLD: recommendation unavailable because the interpretation timed out.",
-                )
+                interpretations[ticker] = _unavailable_ticker_interpretation()
                 _append_agent_step(
                     state,
                     agent="Ticker Interpreter",
@@ -442,19 +462,14 @@ def run_ticker_interpreter(
                 )
                 continue
             logger.info("Digest: LLM response received for ticker_interpreter %s", ticker)
-            if isinstance(result, TickerInterpretation):
-                interpretations[ticker] = result
-            else:
-                interpretations[ticker] = TickerInterpretation(
-                    explanation=getattr(result, "explanation", str(result)),
-                    driver=getattr(result, "driver", "unclear"),
-                    thesis_comparison=getattr(result, "thesis_comparison", ""),
-                    recommendation=getattr(
-                        result,
-                        "recommendation",
-                        "HOLD: recommendation unavailable in the model response.",
-                    ),
+            if not isinstance(result, TickerInterpretation):
+                # None means the model skipped the tool call; anything else is
+                # not something we can trust. Both used to be patched into a
+                # "completed" HOLD with explanation "None".
+                raise _InterpretationUnavailable(
+                    f"model returned {type(result).__name__}, not TickerInterpretation"
                 )
+            interpretations[ticker] = result
             _append_agent_step(
                 state,
                 agent="Ticker Interpreter",
@@ -469,12 +484,7 @@ def run_ticker_interpreter(
             logger.info("Digest: ticker_interpreter done for %s", ticker)
         except Exception as e:
             logger.exception("Digest: ticker_interpreter failed for %s: %s", ticker, e)
-            interpretations[ticker] = TickerInterpretation(
-                explanation=f"(Interpretation unavailable: {e})",
-                driver="unclear",
-                thesis_comparison="",
-                recommendation="HOLD: recommendation unavailable because the interpretation failed.",
-            )
+            interpretations[ticker] = _unavailable_ticker_interpretation()
             _append_agent_step(
                 state,
                 agent="Ticker Interpreter",
@@ -484,7 +494,7 @@ def run_ticker_interpreter(
                 summary=f"Ticker Interpreter failed for {ticker}",
                 message_preview=message.content if "message" in locals() else None,
                 output_preview=interpretations[ticker].model_dump(),
-                extra={"ticker": ticker, "error": str(e)},
+                extra={"ticker": ticker, "error_type": type(e).__name__},
             )
     return interpretations
 
@@ -530,13 +540,11 @@ def run_market_interpreter(
     try:
         chain = structured_output(llm, MarketInterpretation)
         result = chain.invoke([message])
-        if isinstance(result, MarketInterpretation):
-            interpretation = result
-        else:
-            interpretation = MarketInterpretation(
-                summary=getattr(result, "summary", str(result)),
-                relevance_to_portfolio=getattr(result, "relevance_to_portfolio", ""),
+        if not isinstance(result, MarketInterpretation):
+            raise _InterpretationUnavailable(
+                f"model returned {type(result).__name__}, not MarketInterpretation"
             )
+        interpretation = result
         _append_agent_step(
             state,
             agent="Market Interpreter",
@@ -551,7 +559,7 @@ def run_market_interpreter(
     except Exception as e:
         logger.warning("Digest: market_interpreter failed: %s", e)
         interpretation = MarketInterpretation(
-            summary=f"(Market summary unavailable: {e})",
+            summary=MARKET_INTERPRETATION_UNAVAILABLE,
             relevance_to_portfolio="",
         )
         _append_agent_step(
@@ -563,7 +571,7 @@ def run_market_interpreter(
             summary="Market Interpreter failed",
             message_preview=message.content,
             output_preview=interpretation.model_dump(),
-            extra={"error": str(e)},
+            extra={"error_type": type(e).__name__},
         )
         return interpretation
 
@@ -669,6 +677,13 @@ def run_narrative_writer(
     """Run the Narrative Writer; return (digest_narrative, what_to_watch)."""
     ticker_texts = []
     for t, interp in (state.ticker_interpretations or {}).items():
+        if _is_unavailable(interp):
+            ticker_texts.append(
+                f"### {t}\n"
+                "- Interpretation: UNAVAILABLE (this ticker was not analysed for this brief)\n"
+                "- Recommendation: none. Do not give a BUY, HOLD or SELL for this ticker."
+            )
+            continue
         ticker_texts.append(
             f"### {t}\n"
             f"- Explanation: {interp.explanation}\n"

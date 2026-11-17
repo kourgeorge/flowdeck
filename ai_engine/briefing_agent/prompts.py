@@ -159,7 +159,7 @@ def get_normalized_narrative_style(narrative_style: Optional[str]) -> Optional[s
 
 
 # Shared narrative-writing instructions. Style prompts are appended to this block.
-BASIC_NARRATIVE_WRITING_PROMPT = """Write the brief as valid Markdown. Write a short, narrative brief that starts with the overall market backdrop, notable movers, and important recent news, then connects that context to the user's holdings when relevant. Keep every sentence short, clear, and specific. Prefer one idea per sentence. Split dense explanations into multiple short sentences instead of one long sentence with many clauses. Prefer bullet lists to convey messages. Prefer Markdown tables when showing compact data, comparisons, levels, dates, or other structured facts. When making a company-specific or stock-specific claim, explicitly name the relevant ticker symbol the claim refers to. For priority tickers, explain why the move happened, not just what happened, and state the recommendation clearly. If there are no ticker interpretations, write a market-only brief."""
+BASIC_NARRATIVE_WRITING_PROMPT = """Write the brief as valid Markdown. Write a short, narrative brief that starts with the overall market backdrop, notable movers, and important recent news, then connects that context to the user's holdings when relevant. Keep every sentence short, clear, and specific. Prefer one idea per sentence. Split dense explanations into multiple short sentences instead of one long sentence with many clauses. Prefer bullet lists to convey messages. Prefer Markdown tables when showing compact data, comparisons, levels, dates, or other structured facts. When making a company-specific or stock-specific claim, explicitly name the relevant ticker symbol the claim refers to. For priority tickers, explain why the move happened, not just what happened, and state the recommendation clearly. If a ticker's interpretation is marked UNAVAILABLE, give no recommendation for it and say plainly that its analysis is not available. If there are no ticker interpretations, write a market-only brief."""
 
 
 # Default style overlay when no style or unknown style is provided.
@@ -228,6 +228,7 @@ Hard requirements:
 - When the Important Events list is provided, treat it as preferred evidence for company-specific points and refer to specific events by ticker and event name when relevant.
 - For priority tickers, explain the likely why behind the move by connecting deterministic events with the available news and other signals. Do not reduce the brief to a list of events.
 - When ticker interpretations exist, state the recommendation clearly for the relevant ticker instead of implying it vaguely.
+- If a ticker's interpretation is marked UNAVAILABLE, do not give any recommendation (BUY, HOLD, SELL or similar) for it. Say plainly that an analysis for that ticker is not available in this brief.
 - If ticker interpretations exist, use them to personalize the brief after the market-level summary.
 - If ticker interpretations do not exist, still produce a complete market briefing rather than a placeholder.
 - If a recent-briefs summary is provided, use it for continuity and avoid repeating those already-covered points unless today's evidence materially changes them or they remain central with a genuinely new angle."""
