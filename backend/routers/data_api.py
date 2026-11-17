@@ -682,10 +682,15 @@ async def data_future_events(ticker: str):
     """Get upcoming earnings and ex-dividend dates (Yahoo Finance)."""
     await _ensure_ticker_exists(ticker)
     try:
-        return await asyncio.to_thread(_gateway().get_future_events, ticker)
+        result = await asyncio.to_thread(_gateway().get_future_events, ticker)
     except Exception as e:
         # events is null, not [], so a Yahoo failure can't be read as "nothing coming up".
         return future_events_unavailable(ticker.upper(), e)
+    # Any gateway (not just MarketDataLayer) must give clients the documented
+    # available: true, without turning an unavailable marker into a success.
+    if isinstance(result, dict) and result.get("available") is not False:
+        result = {**result, "available": True}
+    return result
 
 @fundamentals_router.get(
     "/similar-tickers/{ticker}",

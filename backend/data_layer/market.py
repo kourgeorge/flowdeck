@@ -259,7 +259,13 @@ class MarketDataLayer:
         # yf_get_future_events raises when Yahoo fails, and the cache never stores an
         # exception, so the next call retries. v2 skips the "no events" payloads that
         # v1 cached from failed fetches.
-        return _cached(f"future_events:v2:{ticker.upper()}", DATA_CACHE_TTL_ANALYST, lambda: yf_get_future_events(ticker))
+        result = _cached(f"future_events:v2:{ticker.upper()}", DATA_CACHE_TTL_ANALYST, lambda: yf_get_future_events(ticker))
+        # The docs promise available: true on success, matching the failure marker's
+        # available: False. Added here, after the cache, so payloads already stored
+        # under v2 without the field get it too. Copy so the cached dict isn't mutated.
+        if isinstance(result, dict) and result.get("available") is not False:
+            result = {**result, "available": True}
+        return result
 
     def get_similar_tickers(self, ticker: str, limit: int = 10, offset: int = 0) -> Dict[str, Any]:
         return _cached(f"similar_tickers:v3:{ticker.upper()}:{limit}:{offset}", DATA_CACHE_TTL_SIMILAR_TICKERS,
