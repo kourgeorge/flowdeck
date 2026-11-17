@@ -264,9 +264,11 @@ def get_usage_breakdown(
     }
     
     for tx_type, total_amount, total_llm in results:
+        # Analysis and digest runs record llm_tokens too, so the total must
+        # sum every type; counting only chat under-reported real LLM usage.
+        breakdown["total_llm_tokens"] += total_llm or 0
         if tx_type == "chat_cost":
             breakdown["chat_cost"] = abs(total_amount or 0)
-            breakdown["total_llm_tokens"] = total_llm or 0
         elif tx_type == "analysis_cost":
             breakdown["analysis_cost"] = abs(total_amount or 0)
         elif tx_type == "digest_cost":
