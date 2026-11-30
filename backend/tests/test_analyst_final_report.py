@@ -133,3 +133,23 @@ def test_non_openai_models_keep_their_default_method():
 
     assert structured_output(_OtherProvider(), _Output) == "bound"
     assert calls == [{}]
+
+
+def test_prior_report_with_braces_does_not_break_the_prompt():
+    """A prior report holding JSON/braces used to add extra prompt variables, so the
+    analyst's message list was rejected with INVALID_PROMPT_INPUT (NVDA 4152)."""
+    from ai_engine.tradingagents.agents.analysts.prompts import (
+        build_market_analyst_prompt,
+    )
+
+    prior = 'Plan: {"entry": 120, "stop": 110} and {ticker} {unknown_var}'
+    prompt = build_market_analyst_prompt(
+        tool_names=["a"], current_date="2026-11-30", ticker="NVDA",
+        prior_report=prior, prior_analysis_date="2026-11-27",
+    )
+
+    assert prompt.input_variables == ["messages"]
+    # Same call shape as the analyst loop, and as the old bare list.
+    for payload in ({"messages": [HumanMessage(content="hi")]}, [HumanMessage(content="hi")]):
+        rendered = prompt.invoke(payload).to_messages()
+        assert prior in rendered[0].content

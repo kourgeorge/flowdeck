@@ -19,6 +19,12 @@ def _build_prior_analysis_instruction(prior_report: str, prior_analysis_date: st
     treated as a prior, not ground truth.
     """
     date_label = prior_analysis_date or "your previous analysis"
+    # The result goes into a ChatPromptTemplate, which reads every {name} as an input
+    # variable. A prior report containing braces (JSON, a TPS plan, "{ticker}") added
+    # extra required variables, so a list of messages was rejected with
+    # INVALID_PROMPT_INPUT (NVDA 4152, META 4151/4146). Escape them to stay literal.
+    prior_report = prior_report.replace("{", "{{").replace("}", "}}")
+    date_label = date_label.replace("{", "{{").replace("}", "}}")
     return f"""
 
 ## BUILD ON YOUR ACCUMULATED KNOWLEDGE OF THIS STOCK

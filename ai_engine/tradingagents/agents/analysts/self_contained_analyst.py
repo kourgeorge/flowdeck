@@ -207,8 +207,11 @@ def run_self_contained_analyst(
         
         # Think: Ask LLM what to do next
         chain_with_tools = prompt | llm.bind_tools(tools)
-        result = chain_with_tools.invoke(local_messages)
-        
+        # The prompt is a ChatPromptTemplate, which takes a dict; the history goes in
+        # its "messages" placeholder. A bare list raises INVALID_PROMPT_INPUT
+        # (NVDA 4152, META 4151/4146).
+        result = chain_with_tools.invoke({"messages": local_messages})
+
         # Track usage
         usage = _capture_usage(result, llm)
         if usage:
@@ -340,7 +343,8 @@ def run_self_contained_analyst(
         )))
 
         chain_with_tools = prompt | llm.bind_tools(tools)
-        result = chain_with_tools.invoke(local_messages)
+        result = chain_with_tools.invoke({"messages": local_messages})
+
         usage = _capture_usage(result, llm)
         if usage:
             total_usage["per_call"].extend(usage.get("per_call", []))
@@ -453,7 +457,7 @@ def run_self_contained_analyst(
     structured_chain = prompt | structured_output(llm, structured_output_class)
     report, score, final_usage, key_takeaways, structured_result = try_structured_response(
         structured_chain,
-        local_messages,
+        {"messages": local_messages},
         report_field=report_field,
         score_field=score_field,
         logger=logger,
@@ -555,7 +559,7 @@ def run_self_contained_analyst(
         local_messages,
         local_messages + [HumanMessage(content=_FINAL_REPORT_INSTRUCTION)],
     ):
-        fallback_result = (prompt | llm).invoke(attempt_messages)
+        fallback_result = (prompt | llm).invoke({"messages": attempt_messages})
         fallback_report = _message_text(fallback_result)
         attempt_usage = _capture_usage(fallback_result, llm)
         if attempt_usage:
