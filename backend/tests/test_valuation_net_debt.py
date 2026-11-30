@@ -8,11 +8,12 @@ half, conviction went up and the output stated "debt ratio 0.0%" as fact.
 import pytest
 
 from ai_engine.tradingagents.agents.utils import valuation_tools as vt
+from ai_engine.tradingagents.agents.utils.valuation import rates as vt_rates
 
 
 @pytest.fixture(autouse=True)
 def _fixed_market_rates(monkeypatch):
-    monkeypatch.setattr(vt, "_fetch_market_rates", lambda: None)
+    monkeypatch.setattr(vt_rates, "_fetch_market_rates", lambda: None)
 
 
 def _fundamentals(**overrides):

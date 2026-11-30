@@ -283,13 +283,13 @@ class TestValuationSummary(unittest.TestCase):
         from ai_engine.tradingagents.agents.utils.valuation_tools import get_peer_comparables
 
         with patch(
-            "ai_engine.tradingagents.agents.utils.valuation_tools._load_stocks_universe",
+            "ai_engine.tradingagents.agents.utils.valuation.peers._load_stocks_universe",
             return_value=universe,
         ), patch(
-            "ai_engine.tradingagents.agents.utils.valuation_tools.require_info_service",
+            "ai_engine.tradingagents.agents.utils.valuation.peers.require_info_service",
             return_value=None,
         ), patch(
-            "ai_engine.tradingagents.agents.utils.valuation_tools.get_fundamentals_via_service",
+            "ai_engine.tradingagents.agents.utils.valuation.peers.get_fundamentals_via_service",
             side_effect=lambda ticker: json.dumps(fundamentals_map[ticker]),
         ):
             result = json.loads(get_peer_comparables.invoke({"ticker": "NVDA"}))
@@ -336,13 +336,13 @@ class TestValuationSummary(unittest.TestCase):
         from ai_engine.tradingagents.agents.utils.valuation_tools import get_peer_comparables
 
         with patch(
-            "ai_engine.tradingagents.agents.utils.valuation_tools._load_stocks_universe",
+            "ai_engine.tradingagents.agents.utils.valuation.peers._load_stocks_universe",
             return_value=universe,
         ), patch(
-            "ai_engine.tradingagents.agents.utils.valuation_tools.require_info_service",
+            "ai_engine.tradingagents.agents.utils.valuation.peers.require_info_service",
             return_value=None,
         ), patch(
-            "ai_engine.tradingagents.agents.utils.valuation_tools.get_fundamentals_via_service",
+            "ai_engine.tradingagents.agents.utils.valuation.peers.get_fundamentals_via_service",
             side_effect=lambda ticker: json.dumps(fundamentals_map[ticker]),
         ):
             result = json.loads(get_peer_comparables.invoke({"ticker": "NVDA"}))
