@@ -299,6 +299,10 @@ class ChatTurnService:
             model_metadata = {**(model_metadata or {}), "usage_estimated": True}
         else:
             charge = token_service.llm_tokens_to_platform_tokens(tokens_used)
+        # Saved on the message so chat history (after a reload, or via the session
+        # detail API) shows what the ledger actually charged. A hold-billed turn has
+        # no total_tokens to recompute the charge from.
+        model_metadata = {**(model_metadata or {}), "platform_tokens_charged": charge}
         if reservation is None or reservation.settled or charge > reservation.amount:
             raise RuntimeError("Chat settlement failed: no sufficient unsettled reservation")
         next_sort_order = (
