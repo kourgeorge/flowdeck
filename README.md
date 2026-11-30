@@ -62,6 +62,9 @@ cp backend/.env.example backend/.env
 Required keys:
 - `OPENAI_API_KEY` — or Anthropic / Google / Azure; see `ai_engine/tradingagents/default_config.py`
 - `ALPHA_VANTAGE_API_KEY` — for fundamentals and news ([free key](https://www.alphavantage.co/support/#api-key))
+- `JWT_SECRET` — signs login tokens. It must be at least 32 characters, or the backend will not start ("Set JWT_SECRET to a strong random secret of at least 32 characters"). Make one with `openssl rand -hex 32` and paste it into `backend/.env`. Keep it the same across restarts; changing it logs everyone out.
+
+For quick local use only, you can skip `JWT_SECRET` by setting `FLOWDECK_ENV=development`. The backend then makes a random secret each time it starts, so logins are lost on every restart. Do not use this in production.
 
 **3. Run backend and frontend**
 

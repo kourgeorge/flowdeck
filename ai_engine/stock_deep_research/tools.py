@@ -127,7 +127,7 @@ async def get_edgar_filing_content(
     client = _get_edgar_client()
     if not client:
         return (
-            "SEC EDGAR is not configured. Set INFO_SERVICE_URL to your Flowdeck backend URL (e.g. http://localhost:8000) "
+            "SEC EDGAR is not configured. Set INFO_SERVICE_URL to your Flowdeck backend URL (e.g. http://localhost:8002) "
             "to enable 10-K/10-Q section extraction."
         )
     return await client(ticker, form=form, max_filings=max_filings)
