@@ -59,7 +59,7 @@ def test_unavailable_summary_reports_false_with_error():
     summary.error = "No price history"
     w = _get_widget(summary)
     assert w["events_available"] is False
-    assert w["events_error"] == "No price history"
+    assert w["events_error"] == "Event data unavailable."
     assert w["event_count"] is None
     assert w["dominant_events"] is None
 
@@ -79,3 +79,28 @@ def test_good_summary_reports_true():
     assert w["events_available"] is True
     assert w["events_error"] is None
     assert w["event_count"] == 1
+
+
+_LEAK = "HTTPError: http://info-service:8001/prices"
+
+
+def test_widgets_hides_raw_summary_error():
+    summary = MagicMock()
+    summary.available = False
+    summary.error = _LEAK
+    w = _get_widget(summary)
+    assert "info-service" not in str(w)
+    assert w["events_error"] == "Event data unavailable."
+
+
+def test_event_summaries_hides_raw_summary_error():
+    summary = MagicMock()
+    summary.available = False
+    summary.error = _LEAK
+    with patch("routers.tickers.get_data_gateway", return_value=MagicMock()), patch(
+        "routers.tickers.get_ticker_event_summary", return_value=summary
+    ):
+        resp = TestClient(app).get("/api/tickers/event-summaries", params={"tickers": "AAPL"})
+    assert resp.status_code == 200, resp.text
+    assert "info-service" not in resp.text
+    assert resp.json()["summaries"]["AAPL"]["error"] == "Event data unavailable."

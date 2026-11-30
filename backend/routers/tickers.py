@@ -155,13 +155,15 @@ def _get_ticker_widgets_sync(
                         "error": None,
                     }
                 elif not summary.available:
+                    logger.warning("Event summary unavailable for %s: %s", ticker, getattr(summary, "error", None))
                     # Price history could not be loaded (T-101), so the 0 count is not
                     # "nothing happened"; keep it unknown so cards don't show "0 tracked".
                     event_summaries[ticker] = {
                         "dominant_events": None,
                         "event_count": None,
                         "available": False,
-                        "error": (getattr(summary, "error", None) or "Event data unavailable."),
+                        # Fixed text: summary.error can name internal hosts (info-service).
+                        "error": "Event data unavailable.",
                     }
                 else:
                     event_summaries[ticker] = {
@@ -309,11 +311,13 @@ def _get_ticker_event_summaries_sync(tickers: str) -> TickerEventSummariesRespon
         # An unavailable summary (no price history) must stay unknown:
         # returning [] / 0 made list views show "0 tracked" for a ticker we never looked at.
         if summary is None or not summary.available:
+            if summary is not None:
+                logger.warning("Event summary unavailable for %s: %s", ticker, getattr(summary, "error", None))
             return ticker, TickerEventSummaryLite(
                 dominant_events=None,
                 event_count=None,
                 available=False,
-                error=(getattr(summary, "error", None) or "Event data unavailable."),
+                error="Event data unavailable.",
             )
         return (
             ticker,
