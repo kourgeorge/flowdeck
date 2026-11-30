@@ -191,7 +191,11 @@ Create a file `secrets.yaml` with your actual values:
 
 ```bash
 kubectl create secret generic flowdeck-secrets -n flowdeck \
-  --from-literal=OPENAI_API_KEY='your-openai-key' \
+  --from-literal=LLM_PROVIDER='azure' \
+  --from-literal=AZURE_OPENAI_API_KEY='your-azure-openai-key' \
+  --from-literal=AZURE_OPENAI_ENDPOINT='https://your-resource.openai.azure.com' \
+  --from-literal=DEEP_THINK_MODEL='your-deep-model' \
+  --from-literal=QUICK_THINK_MODEL='your-quick-model' \
   --from-literal=ALPHA_VANTAGE_API_KEY='your-alpha-vantage-key' \
   --from-literal=JWT_SECRET='your-jwt-secret-min-32-chars' \
   --from-literal=GOOGLE_CLIENT_ID='your-google-client-id' \
@@ -204,6 +208,10 @@ kubectl create secret generic flowdeck-secrets -n flowdeck \
   --from-literal=AGENTMAIL_SMTP_PORT='465' \
   --from-literal=AGENTMAIL_SMTP_USER='your-inbox@agentmail.to'
 ```
+
+If you use OpenAI instead of Azure, set `LLM_PROVIDER='openai'` and add
+`OPENAI_API_KEY`. Without `LLM_PROVIDER` the code falls back to azure and
+analysis fails when the `AZURE_OPENAI_*` values are missing.
 
 Email uses the `AGENTMAIL_*` names only. The backend does not read `SMTP_*`.
 Without `AGENTMAIL_API_KEY`, emails are silently skipped. A secret does not
