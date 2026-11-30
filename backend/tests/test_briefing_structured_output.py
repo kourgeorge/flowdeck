@@ -264,6 +264,7 @@ def test_ticker_interpreter_success_recommendation_reaches_writer():
     state = _state()
     result = run_ticker_interpreter(state, _FakeLLM(lambda: good))
     assert result["QCOM"] == good
+    assert result["QCOM"].available is True
     assert state.agent_steps[-1]["status"] == "completed"
     state.ticker_interpretations = result
     assert "- Recommendation: BUY: strong quarter." in _writer_prompt_after(state)
@@ -281,3 +282,11 @@ def test_market_interpreter_failure_hides_raw_error():
         state.market_interpretation = interp
         state.ticker_interpretations = {}
         assert "litellm.internal" not in _writer_prompt_after(state)
+
+
+def test_failed_ticker_interpretation_is_flagged_unavailable():
+    from ai_engine.briefing_agent.agents import run_ticker_interpreter
+
+    state = _state()
+    result = run_ticker_interpreter(state, _FakeLLM(lambda: None))
+    assert result["QCOM"].available is False
