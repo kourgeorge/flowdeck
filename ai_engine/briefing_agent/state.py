@@ -39,6 +39,10 @@ class TickerInterpretation(BaseModel):
             "Start with BUY, HOLD, or SELL, then explain briefly why."
         )
     )
+    available: bool = Field(
+        default=True,
+        description="False when the interpretation failed and this is only a placeholder.",
+    )
 
 
 class MarketInterpretation(BaseModel):
