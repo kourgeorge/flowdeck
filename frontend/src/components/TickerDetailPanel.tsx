@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { tickerApi, configApi } from '../services/api';
 import { WebSocketClient } from '../services/websocket';
 import type {
@@ -12,10 +11,8 @@ import type {
 import { useQuoteRefresh } from '../hooks/useQuoteRefresh';
 import { useAuth } from '../contexts/AuthContext';
 import { subscriptionApi, type Subscription } from '../services/subscriptionApi';
-import ReportTabs, { OVERVIEW_TAB_KEY, CHAT_TAB_KEY } from './ReportTabs';
+import { OVERVIEW_TAB_KEY, CHAT_TAB_KEY } from './ReportTabs';
 import { getErrorMessage } from '../utils/errorHandling';
-import ReportViewer from './ReportViewer';
-import HierarchicalMindMap from './HierarchicalMindMap';
 import SubscribeButton from './SubscribeButton';
 import AuthModal from './AuthModal';
 import SecFilingModal from './SecFilingModal';
@@ -23,15 +20,18 @@ import PriceTrendWidget from './PriceTrendWidget';
 import FinancialStatementViewer from './FinancialStatementViewer';
 import FundamentalCharts from './FundamentalCharts';
 import FundamentalPanes from './FundamentalPanes';
-import NewsWidget from './NewsWidget';
-import InsiderTransactionsWidget from './InsiderTransactionsWidget';
-import AIAnalysisLoadingView from './AIAnalysisLoadingView';
-import EventsPanel from './EventsPanel';
-import PredictionMarketWidget from './PredictionMarketWidget';
-import { parseReportDate } from '../utils/date';
+import {
+  REPORT_PROCESS_ORDER, SIMILAR_STOCKS_PER_PAGE, MAIN_TAB_IDS, DEFAULT_MAIN_TAB, type MainTabId,
+} from './ticker-detail/constants';
+import { formatNumber, formatPercent } from './ticker-detail/format';
+import SecFilingsTab from './ticker-detail/SecFilingsTab';
+import InsiderTab from './ticker-detail/InsiderTab';
+import NewsTab from './ticker-detail/NewsTab';
+import PredictionMarketsTab from './ticker-detail/PredictionMarketsTab';
+import EventsTab from './ticker-detail/EventsTab';
+import SimilarStocksTab from './ticker-detail/SimilarStocksTab';
+import AiAnalysisTab from './ticker-detail/AiAnalysisTab';
 import { formatPrice } from '../utils/currency';
-import AspectSpiderChart, { getAnalysisScoreEntries } from './AspectSpiderChart';
-import ReturnScenarioBar from './ReturnScenarioBar';
 
 interface CompanyInfo {
   name: string; sector: string; industry: string; exchange: string;
@@ -50,16 +50,6 @@ interface StockDetailPanelProps {
   prefetchedData?: TickerPageData | null;
   onSubscriptionChange?: () => void;
 }
-const REPORT_PROCESS_ORDER = [
-  'market_report','sentiment_report','technical_report',
-  'fundamentals_report','sec_report','valuation_report','investment_plan','trader_investment_plan','final_trade_decision',
-];
-const SIMILAR_STOCKS_PER_PAGE = 10;
-
-const MAIN_TAB_IDS = ['overview', 'fundamentals', 'sec-filings', 'insider-transactions', 'news', 'prediction-markets', 'events', 'similar-stocks', 'ai-analysis'] as const;
-type MainTabId = (typeof MAIN_TAB_IDS)[number];
-const DEFAULT_MAIN_TAB: MainTabId = 'ai-analysis';
-
 function reportKeyFromParam(param: string | null): string | null {
   if (param === 'overview') return OVERVIEW_TAB_KEY;
   if (param === 'chat') return CHAT_TAB_KEY;
@@ -181,7 +171,6 @@ export default function StockDetailPanel(props: StockDetailPanelProps) {
 }
 
 function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: StockDetailPanelProps) {
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -241,13 +230,6 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
   const [similarHasMoreByPage, setSimilarHasMoreByPage] = useState<Record<number, boolean>>({});
   const [similarStocksPage, setSimilarStocksPage] = useState(1);
   const [isLoadingSimilarTickers, setIsLoadingSimilarTickers] = useState(false);
-  const [showModelNames, setShowModelNames] = useState(() => {
-    try {
-      return localStorage.getItem('flowdeck_show_model_names') === 'true';
-    } catch {
-      return false;
-    }
-  });
 
   const updateAnalysisProgress = useCallback((data: Partial<AnalysisStatus> | null | undefined) => {
     const agentStatuses = data?.agent_statuses;
@@ -271,7 +253,6 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
   const [companyOfficers, setCompanyOfficers] = useState<any[]>([]);
   const [isLoadingOfficers, setIsLoadingOfficers] = useState(false);
   const [hasLoadedCompanyOfficers, setHasLoadedCompanyOfficers] = useState(false);
-  const [shareCopied, setShareCopied] = useState(false);
   const [analysisReferencePrice, setAnalysisReferencePrice] = useState<number | null>(null);
 
   const refreshedQuote = useQuoteRefresh(ticker, 60000);
@@ -1078,22 +1059,6 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
     }
   };
 
-  const formatNumber = (value: number | null | undefined, decimals = 2): string => {
-    if (value == null) return 'N/A';
-    const absValue = Math.abs(value);
-    const sign = value < 0 ? '-' : '';
-    if (absValue >= 1e12) return `${sign}$${(absValue / 1e12).toFixed(decimals)}T`;
-    if (absValue >= 1e9) return `${sign}$${(absValue / 1e9).toFixed(decimals)}B`;
-    if (absValue >= 1e6) return `${sign}$${(absValue / 1e6).toFixed(decimals)}M`;
-    if (absValue >= 1e3) return `${sign}$${(absValue / 1e3).toFixed(decimals)}K`;
-    return `${sign}$${absValue.toFixed(decimals)}`;
-  };
-  const formatSignedPercent = (value: number | null | undefined): string => {
-    if (value == null) return 'N/A';
-    return `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
-  };
-  const formatRatio = (value: number | null | undefined): string => value == null ? 'N/A' : value.toFixed(2);
-  const formatPercent = (value: number | null | undefined): string => value == null ? 'N/A' : `${(value * 100).toFixed(2)}%`;
   const knownTotalSimilarStockCount = typeof similarTickers?.total_count === 'number'
     ? similarTickers.total_count
     : null;
@@ -1933,622 +1898,91 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
 
           {/* Events Tab */}
           {activeTab === 'events' && (
-            <EventsPanel
-              ticker={ticker}
-              eventScore={
-                eventsData == null
-                  ? 0
-                  : eventsData.available === false
-                    ? null
-                    : (eventsData.event_score ?? null)
-              }
-              events={eventsData?.events ?? []}
-              dominantEvents={eventsData?.dominant_events ?? []}
-              isLoading={isLoadingEvents}
-              error={eventsError}
-              unavailableReason={eventsData?.error}
-              earningsDataUnavailable={
-                Boolean(eventsData?.earnings_data_unavailable) || (eventsData?.warnings?.length ?? 0) > 0
-              }
-            />
+            <EventsTab ticker={ticker} eventsData={eventsData} isLoading={isLoadingEvents} error={eventsError} />
           )}
 
           {/* Prediction Markets Tab */}
           {activeTab === 'prediction-markets' && (
-            <div className="min-h-[400px]">
-              <PredictionMarketWidget ticker={ticker} />
-            </div>
+            <PredictionMarketsTab ticker={ticker} />
           )}
 
           {/* Similar Stocks Tab */}
           {activeTab === 'similar-stocks' && hasSimilarStocks && (
-            !canAccessGuestPreviewContent ? (
-              <div className="flex flex-col items-center justify-center py-16 rounded-lg border border-gray-700 bg-gray-800/60">
-                <svg className="w-10 h-10 text-gray-400 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                </svg>
-                <h3 className="text-lg font-semibold text-white mb-2">Sign in to view Similar Stocks</h3>
-                <p className="text-gray-400 text-sm mb-5 text-center max-w-xs">Create a free account to access similar stocks and peer comparisons.</p>
-                <button
-                  onClick={() => { setAuthModalMessage('Sign in to access similar stocks.'); setAuthModalOpen(true); }}
-                  className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition-colors"
-                >
-                  Sign In / Register
-                </button>
-              </div>
-            ) : (
-            <div className="space-y-4">
-              {isLoadingSimilarTickers && visibleSimilarStocks.length === 0 ? (
-                <div className="bg-gray-800 rounded-lg border border-gray-700 p-4">
-                  <div className="flex items-start gap-3">
-                    <svg className="w-5 h-5 text-blue-400 animate-spin mt-0.5" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                    </svg>
-                    <div>
-                      <p className="text-sm font-semibold text-white">Loading Similar Stocks</p>
-                      <p className="text-xs text-gray-400 mt-1">Fetching peer companies and market metrics...</p>
-                    </div>
-                  </div>
-                  <div className="mt-4 h-1.5 w-full rounded bg-gray-700 overflow-hidden">
-                    <div className="h-full w-1/3 bg-blue-500 animate-pulse rounded" />
-                  </div>
-                </div>
-              ) : similarTickers && visibleSimilarStocks.length > 0 ? (
-                <div className="bg-gray-800 rounded-lg border border-gray-700 p-4">
-                  <div className="flex items-center justify-between mb-3">
-                    <h3 className="text-sm font-semibold text-white">
-                      Similar Stocks {similarTickers.sector && `in ${similarTickers.sector}`}
-                    </h3>
-                    <span className="text-xs text-gray-400">
-                      {similarTickers.match_type === 'sector_and_industry' ? 'Same sector & industry' :
-                       similarTickers.match_type === 'sector_only' ? 'Same sector' :
-                       similarTickers.match_type === 'industry_only' ? 'Same industry' : 'Related'}
-                    </span>
-                  </div>
-                  <div className="relative">
-                    <div className="overflow-x-auto rounded-lg border border-gray-700">
-                      <table className="min-w-[1350px] w-full text-xs">
-                        <thead className="bg-gray-900/70">
-                          <tr className="text-left text-gray-300">
-                            <th className="px-3 py-2">Ticker</th>
-                            <th className="px-3 py-2">Name</th>
-                            <th className="px-3 py-2">Price</th>
-                            <th className="px-3 py-2">Change %</th>
-                            <th className="px-3 py-2">Market Cap</th>
-                            <th className="px-3 py-2">Revenue</th>
-                            <th className="px-3 py-2">EBITDA</th>
-                            <th className="px-3 py-2">P/E (TTM)</th>
-                            <th className="px-3 py-2">EPS (TTM)</th>
-                            <th className="px-3 py-2">Profit Margin</th>
-                            <th className="px-3 py-2">Beta</th>
-                            <th className="px-3 py-2">Dividend Yield</th>
-                            <th className="px-3 py-2">52W Range</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                           {/* Pinned current stock row — always visible regardless of page */}
-                           <tr className="bg-blue-900/25 border-t border-blue-700/50">
-                             <td className="px-3 py-2 font-semibold text-blue-300">
-                               <span className="inline-flex items-center gap-1.5">
-                                 {ticker}
-                                 <span className="text-[10px] font-medium bg-blue-600/70 text-blue-100 px-1.5 py-0.5 rounded">You</span>
-                               </span>
-                             </td>
-                             <td className="px-3 py-2 text-white max-w-[220px] truncate" title={companyInfo?.name ?? ticker}>{companyInfo?.name ?? ticker}</td>
-                             <td className="px-3 py-2 text-white">{formatNumber(quote?.current_price, 2)}</td>
-                             <td className={`px-3 py-2 ${quote?.daily_change_percent == null ? 'text-gray-400' : quote.daily_change_percent >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                               {formatSignedPercent(quote?.daily_change_percent)}
-                             </td>
-                             <td className="px-3 py-2 text-gray-200">{formatNumber(extendedInfo?.market_cap, 2)}</td>
-                             <td className="px-3 py-2 text-gray-200">{formatNumber(extendedInfo?.revenue, 2)}</td>
-                             <td className="px-3 py-2 text-gray-200">{formatNumber(extendedInfo?.ebitda, 2)}</td>
-                             <td className="px-3 py-2 text-gray-200">{formatRatio(extendedInfo?.pe_ratio)}</td>
-                             <td className="px-3 py-2 text-gray-200">{formatRatio(extendedInfo?.trailing_eps)}</td>
-                             <td className="px-3 py-2 text-gray-200">{formatPercent(extendedInfo?.profit_margin)}</td>
-                             <td className="px-3 py-2 text-gray-200">{formatRatio(extendedInfo?.beta)}</td>
-                             <td className="px-3 py-2 text-gray-200">{formatPercent(extendedInfo?.dividend_yield)}</td>
-                             <td className="px-3 py-2 text-gray-200">
-                               {quote?.fifty_two_week_low != null || quote?.fifty_two_week_high != null
-                                 ? `${formatNumber(quote?.fifty_two_week_low, 2)} - ${formatNumber(quote?.fifty_two_week_high, 2)}`
-                                 : 'N/A'}
-                             </td>
-                           </tr>
-                           {visibleSimilarStocks.map((similar) => (
-                             <tr
-                               key={similar.ticker}
-                               onClick={() => navigate(`/tickers/${similar.ticker}`)}
-                               className="border-t border-gray-700/80 hover:bg-gray-700/30 cursor-pointer"
-                             >
-                               <td className="px-3 py-2 text-blue-300 font-semibold">{similar.ticker}</td>
-                               <td className="px-3 py-2 text-white max-w-[220px] truncate" title={similar.name}>{similar.name}</td>
-                               <td className="px-3 py-2 text-white">{formatNumber(similar.current_price, 2)}</td>
-                               <td className={`px-3 py-2 ${similar.change_percent == null ? 'text-gray-400' : similar.change_percent >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-                                 {formatSignedPercent(similar.change_percent)}
-                               </td>
-                               <td className="px-3 py-2 text-gray-200">{formatNumber(similar.market_cap, 2)}</td>
-                               <td className="px-3 py-2 text-gray-200">{formatNumber(similar.revenue, 2)}</td>
-                               <td className="px-3 py-2 text-gray-200">{formatNumber(similar.ebitda, 2)}</td>
-                               <td className="px-3 py-2 text-gray-200">{formatRatio(similar.trailing_pe)}</td>
-                               <td className="px-3 py-2 text-gray-200">{formatRatio(similar.trailing_eps)}</td>
-                               <td className="px-3 py-2 text-gray-200">{formatPercent(similar.profit_margin)}</td>
-                               <td className="px-3 py-2 text-gray-200">{formatRatio(similar.beta)}</td>
-                               <td className="px-3 py-2 text-gray-200">{formatPercent(similar.dividend_yield)}</td>
-                               <td className="px-3 py-2 text-gray-200">
-                                 {similar.fifty_two_week_low != null || similar.fifty_two_week_high != null
-                                   ? `${formatNumber(similar.fifty_two_week_low, 2)} - ${formatNumber(similar.fifty_two_week_high, 2)}`
-                                   : 'N/A'}
-                               </td>
-                             </tr>
-                           ))}
-                        </tbody>
-                      </table>
-                    </div>
-                    {isLoadingSimilarTickers && visibleSimilarStocks.length > 0 && (
-                      <div className="absolute inset-0 rounded-lg bg-gray-900/70 backdrop-blur-[1px] flex items-center justify-center">
-                        <div className="flex items-center gap-2 px-3 py-2 rounded border border-gray-600 bg-gray-800/90">
-                          <svg className="w-4 h-4 text-blue-400 animate-spin" fill="none" viewBox="0 0 24 24">
-                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                          </svg>
-                          <span className="text-xs text-gray-200 font-medium">Loading next page...</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                  {shouldShowSimilarPaginationControls && (
-                    <div className="pt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                      <p className="text-gray-500 text-xs text-center sm:text-left">
-                        {knownTotalSimilarStockCount != null
-                          ? `Showing ${similarStartIndex + 1}-${Math.min(similarEndIndex, knownTotalSimilarStockCount)} of ${knownTotalSimilarStockCount} similar stocks`
-                          : `Showing ${similarStartIndex + 1}-${similarStartIndex + visibleSimilarStocks.length} similar stocks`
-                        }
-                      </p>
-                      <div className="flex items-center justify-center sm:justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setSimilarStocksPage(Math.max(1, currentSimilarStocksPage - 1))}
-                          disabled={!canGoToPreviousSimilarStocksPage || isLoadingSimilarTickers}
-                          className="px-3 py-1 text-xs rounded border border-gray-600 text-gray-300 disabled:opacity-40 disabled:cursor-default hover:bg-gray-700 transition-colors"
-                        >
-                          Previous
-                        </button>
-                        <span className="text-xs text-gray-400">
-                          {totalSimilarStockPages != null
-                            ? `Page ${currentSimilarStocksPage} of ${totalSimilarStockPages}`
-                            : `Page ${currentSimilarStocksPage}`
-                          }
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => { void handleNextSimilarStocksPage(); }}
-                          disabled={!canGoToNextSimilarStocksPage || isLoadingSimilarTickers}
-                          className="px-3 py-1 text-xs rounded border border-gray-600 text-gray-300 disabled:opacity-40 disabled:cursor-default hover:bg-gray-700 transition-colors"
-                        >
-                          {isLoadingSimilarTickers ? 'Loading...' : 'Next'}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ) : similarTickers && similarTickers.message ? (
-                <div className="bg-gray-800 rounded-lg border border-gray-700 p-4">
-                  <h3 className="text-sm font-semibold text-white mb-2">Similar Stocks</h3>
-                  <p className="text-gray-400 text-sm">{similarTickers.message}</p>
-                </div>
-              ) : (
-                <div className="bg-gray-800 rounded-lg border border-gray-700 p-4">
-                  <h3 className="text-sm font-semibold text-white mb-2">Similar Stocks</h3>
-                  <p className="text-gray-400 text-sm">No similar stocks found.</p>
-                </div>
-              )}
-            </div>
-            )
+            <SimilarStocksTab
+              ticker={ticker}
+              companyName={companyInfo?.name}
+              extendedInfo={extendedInfo}
+              quote={quote}
+              canAccessGuestPreviewContent={canAccessGuestPreviewContent}
+              onRequireSignIn={() => { setAuthModalMessage('Sign in to access similar stocks.'); setAuthModalOpen(true); }}
+              similarTickers={similarTickers}
+              visibleSimilarStocks={visibleSimilarStocks}
+              isLoadingSimilarTickers={isLoadingSimilarTickers}
+              shouldShowSimilarPaginationControls={shouldShowSimilarPaginationControls}
+              knownTotalSimilarStockCount={knownTotalSimilarStockCount}
+              similarStartIndex={similarStartIndex}
+              similarEndIndex={similarEndIndex}
+              totalSimilarStockPages={totalSimilarStockPages}
+              currentSimilarStocksPage={currentSimilarStocksPage}
+              canGoToPreviousSimilarStocksPage={canGoToPreviousSimilarStocksPage}
+              canGoToNextSimilarStocksPage={canGoToNextSimilarStocksPage}
+              onPreviousPage={() => setSimilarStocksPage(Math.max(1, currentSimilarStocksPage - 1))}
+              onNextPage={() => { void handleNextSimilarStocksPage(); }}
+            />
           )}
 
           {/* AI Analysis Tab */}
           {activeTab === 'ai-analysis' && (
-            <div className="space-y-4">
-              {!canAccessGuestPreviewContent ? (
-                <div className="flex flex-col items-center justify-center py-16 rounded-lg border border-gray-700 bg-gray-800/60">
-                  <svg className="w-10 h-10 text-gray-400 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                  </svg>
-                  <h3 className="text-lg font-semibold text-white mb-2">Sign in to view AI Analysis</h3>
-                  <p className="text-gray-400 text-sm mb-5 text-center max-w-xs">Create a free account to access AI-powered stock analysis reports.</p>
-                  <button onClick={() => { setAuthModalMessage('Sign in to access AI analysis reports.'); setAuthModalOpen(true); }}
-                    className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg transition-colors">Sign In / Register</button>
-                </div>
-              ) : (
-                <>
-                  {analysisError && (
-                    <div className="flex items-center gap-3 rounded-lg border border-red-800 bg-red-950/50 px-4 py-3 text-red-200" role="alert">
-                      <svg className="h-5 w-5 shrink-0 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                      <span>{analysisError}</span>
-                      <button type="button" onClick={() => setAnalysisError(null)} className="ml-auto rounded p-1 text-red-300 hover:bg-red-900/50" aria-label="Dismiss">
-                        <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
-                      </button>
-                    </div>
-                  )}
-                  {stockData.has_reports && (stockData.report_date || selectedRunId != null) && (() => {
-                    const summaryScoreEntries = getAnalysisScoreEntries(activeReportsSource ?? null);
-                    const activeConfidence = selectedRunId ? null : stockData.recommendation?.confidence ?? null;
-                    const planReport = activeReportsSource?.investment_plan;
-                    const activeExpected = selectedRunId ? (planReport?.expected_return_pct ?? null) : stockData.expected_return_pct ?? null;
-                    const activeBear = selectedRunId ? (planReport?.bear_case_return_pct ?? null) : stockData.bear_case_return_pct ?? null;
-                    const activeBull = selectedRunId ? (planReport?.bull_case_return_pct ?? null) : stockData.bull_case_return_pct ?? null;
-                    const activeReferencePrice = analysisReferencePriceFromMetadata ?? analysisReferencePrice;
-                    const activeCurrency = planReport?.currency ?? quote?.currency ?? stockData.quote?.currency ?? null;
-                    const hasReturnScenarios = activeExpected != null || activeBear != null || activeBull != null;
-                    return (
-                    <>
-                    <div className="bg-gradient-to-r from-blue-900/50 to-purple-900/50 rounded-lg border border-blue-700/50 p-5">
-                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                        <div className="flex-1">
-                          <div className="text-sm text-gray-400 mb-0.5">
-                            {stockData.is_generating ? 'Status' : 'Last Analysis Date'}
-                          </div>
-                          <div className="text-lg font-semibold text-white flex items-center gap-2 flex-wrap">
-                            {stockData.is_generating ? (
-                              <span className="inline-flex items-center gap-1.5 text-amber-400">
-                                <svg className="w-4 h-4 animate-spin shrink-0" fill="none" viewBox="0 0 24 24">
-                                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                                </svg>
-                                Running…
-                              </span>
-                            ) : (
-                              parseReportDate(activeAnalysisDate)?.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) ?? 'N/A'
-                            )}
-                          </div>
-                          {modelsUsed && (modelsUsed.provider || modelsUsed.deep_think || modelsUsed.quick_think) && (
-                            <div className="text-xs text-gray-400 mt-0.5 space-y-0.5">
-                              {showModelNames ? (
-                                <>
-                                  {modelsUsed.provider && <div>Provider: {modelsUsed.provider}</div>}
-                                  {(modelsUsed.deep_think || modelsUsed.quick_think) && (
-                                    <div>
-                                      {modelsUsed.deep_think && <span>Deep: {modelsUsed.deep_think}</span>}
-                                      {modelsUsed.deep_think && modelsUsed.quick_think && <span className="mx-1">·</span>}
-                                      {modelsUsed.quick_think && <span>Fast: {modelsUsed.quick_think}</span>}
-                                    </div>
-                                  )}
-                                  <button type="button" onClick={() => { setShowModelNames(false); try { localStorage.setItem('flowdeck_show_model_names', 'false'); } catch {} }} className="text-gray-500 hover:text-gray-300 underline">Hide model names</button>
-                                </>
-                              ) : (
-                                <button type="button" onClick={() => { setShowModelNames(true); try { localStorage.setItem('flowdeck_show_model_names', 'true'); } catch {} }} className="text-gray-500 hover:text-gray-300 underline">Show model names</button>
-                              )}
-                              {!selectedRunId && stockData.report_days_ago != null && stockData.report_days_ago > 7 && <div className="text-amber-400/90">Consider re-running for fresh insights.</div>}
-                            </div>
-                          )}
-                        </div>
-                        {/* Radar chart + decision */}
-                        <div className="flex items-center gap-4 shrink-0">
-                          {summaryScoreEntries.length >= 3 && (
-                            <AspectSpiderChart scoreEntries={summaryScoreEntries} size={80} />
-                          )}
-                          <div className="text-right">
-                            <div className="text-sm text-gray-400 mb-0.5">AI Decision</div>
-                            <div className={`text-2xl font-bold ${activeRecommendation === 'BUY' ? 'text-green-400' : activeRecommendation === 'SELL' ? 'text-red-400' : activeRecommendation === 'HOLD' ? 'text-yellow-400' : 'text-white'}`}>
-                              {activeRecommendation || 'N/A'}
-                            </div>
-                            {activeConfidence != null && <div className="text-sm text-gray-400 mt-0.5">Confidence: {(activeConfidence * 100).toFixed(0)}%</div>}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="mt-3 pt-3 border-t border-gray-600/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                        <div className="flex-1">
-                          {hasReturnScenarios && (
-                            <ReturnScenarioBar
-                              expected={activeExpected}
-                              bear={activeBear}
-                              bull={activeBull}
-                              referencePrice={activeReferencePrice}
-                              currency={activeCurrency}
-                              compact
-                            />
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {stockData.share_url && !selectedRunId && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (stockData.share_url) {
-                                  navigator.clipboard.writeText(stockData.share_url);
-                                  setShareCopied(true);
-                                  setTimeout(() => setShareCopied(false), 2000);
-                                }
-                              }}
-                              className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-gray-500 text-gray-300 hover:bg-gray-700/80 hover:text-white transition-colors text-sm"
-                              title="Copy shareable link (viewable without login)"
-                            >
-                              {shareCopied ? (
-                                <span className="text-green-400">Copied!</span>
-                              ) : (
-                                <>
-                                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
-                                  <span>Share</span>
-                                </>
-                              )}
-                            </button>
-                          )}
-                        <div ref={runSelectorRef} className="relative flex items-stretch w-fit max-w-full rounded-lg border border-blue-500 bg-blue-600 hover:bg-blue-700 transition-colors">
-                            <button
-                              type="button"
-                              onClick={() => handleGenerateReport('fresh')}
-                              disabled={isStartingAnalysis || stockData.is_generating}
-                              className={`flex items-center gap-2 px-4 py-2 text-white font-medium transition-colors ${isStartingAnalysis || stockData.is_generating ? 'bg-blue-500/60 cursor-default opacity-80' : ''} ${(stockData.historical_analyses?.length ?? 0) > 1 ? 'pr-2 rounded-l-lg' : 'rounded-lg'}`}
-                            >
-                              {isStartingAnalysis ? (
-                                <svg className="w-4 h-4 animate-spin shrink-0" fill="none" viewBox="0 0 24 24">
-                                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                                </svg>
-                              ) : stockData.is_generating ? (
-                                <svg className="w-4 h-4 animate-spin shrink-0" fill="none" viewBox="0 0 24 24">
-                                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                                </svg>
-                              ) : (
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
-                              )}
-                              {isStartingAnalysis ? 'Starting...' : stockData.is_generating ? 'Running…' : 'Run Fresh Analysis'}
-                            </button>
-                            {stockData.has_reports && (stockData.historical_analyses?.length ?? 0) > 1 && (
-                              <>
-                                <div className="w-px bg-white/20 shrink-0" aria-hidden />
-                                <button
-                                  type="button"
-                                  disabled={isLoadingHistoricalRun}
-                                  onClick={() => setRunSelectorOpen((o) => !o)}
-                                  className="flex items-center justify-center px-2 py-2 text-white/90 hover:bg-white/10 transition-colors disabled:opacity-50 rounded-r-lg"
-                                  title="Previous analysis runs"
-                                  aria-label="Previous analysis runs"
-                                >
-                                  {isLoadingHistoricalRun ? (
-                                    <svg className="w-4 h-4 animate-spin shrink-0" fill="none" viewBox="0 0 24 24">
-                                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                                    </svg>
-                                  ) : (
-                                    <svg className={`w-4 h-4 transition-transform ${runSelectorOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                                    </svg>
-                                  )}
-                                </button>
-                                {runSelectorOpen && runDropdownPosition && createPortal(
-                                  <div
-                                    ref={runDropdownRef}
-                                    className="min-w-[200px] bg-gray-900 border border-gray-600 rounded-lg shadow-xl overflow-hidden"
-                                    style={{
-                                      position: 'fixed',
-                                      top: runDropdownPosition.top,
-                                      left: runDropdownPosition.left,
-                                      width: runDropdownPosition.width,
-                                      zIndex: 9999,
-                                    }}
-                                  >
-                                    <div className="px-3 py-1.5 border-b border-gray-700">
-                                      <span className="text-xs text-gray-400 font-medium uppercase tracking-wide">Analysis runs</span>
-                                    </div>
-                                    <ul className="max-h-52 overflow-y-auto py-1">
-                                      <li>
-                                        <button
-                                          type="button"
-                                          onClick={() => { handleSelectHistoricalRun(null); setRunSelectorOpen(false); }}
-                                          className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 transition-colors ${
-                                            !selectedRunId ? 'bg-blue-900/50 text-blue-200' : 'text-gray-300 hover:bg-gray-800 hover:text-white'
-                                          }`}
-                                        >
-                                          <span className="font-medium">Latest</span>
-                                          <span className="text-gray-500 shrink-0">{stockData.report_date ?? ''}</span>
-                                        </button>
-                                      </li>
-                                      {stockData.historical_analyses.slice(1).map((h) => (
-                                        <li key={h.analysis_run_id}>
-                                          <button
-                                            type="button"
-                                            onClick={() => { handleSelectHistoricalRun(h.analysis_run_id); setRunSelectorOpen(false); }}
-                                            className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 transition-colors ${
-                                              selectedRunId === h.analysis_run_id ? 'bg-blue-900/50 text-blue-200' : 'text-gray-300 hover:bg-gray-800 hover:text-white'
-                                            }`}
-                                          >
-                                            <span>{h.date}</span>
-                                            {h.recommendation && (
-                                              <span className={`shrink-0 font-semibold ${
-                                                h.recommendation === 'BUY' ? 'text-green-400' :
-                                                h.recommendation === 'SELL' ? 'text-red-400' :
-                                                h.recommendation === 'HOLD' ? 'text-yellow-400' : 'text-gray-400'
-                                              }`}>{h.recommendation}</span>
-                                            )}
-                                          </button>
-                                        </li>
-                                      ))}
-                                    </ul>
-                                  </div>,
-                                  document.body
-                                )}
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    </>
-                    );
-                  })()}
-                  <div className="bg-gray-800 rounded-lg border border-gray-700 p-4">
-                    {((stockData.has_reports && !stockData.is_generating) || (selectedRunId && historicalReportsData)) && (
-                      <div>
-                        <div className="flex items-center justify-between gap-3 mb-3 pb-2 border-b border-gray-700">
-                          <span className="text-sm text-amber-400/90">For informational purposes only. Not investment advice.</span>
-                          {stockData.share_url && !selectedRunId && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (stockData.share_url) {
-                                  navigator.clipboard.writeText(stockData.share_url);
-                                  setShareCopied(true);
-                                  setTimeout(() => setShareCopied(false), 2000);
-                                }
-                              }}
-                              className="flex items-center gap-2 text-sm text-gray-400 hover:text-white transition-colors"
-                              title="Copy link — anyone with the link can view this report without signing in"
-                            >
-                              {shareCopied ? (
-                                <span className="text-green-400">Link copied!</span>
-                              ) : (
-                                <>
-                                  <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" /></svg>
-                                  <span>Copy share link</span>
-                                </>
-                              )}
-                            </button>
-                          )}
-                        </div>
-                        <ReportTabs
-                          availableReports={availableReports}
-                          selectedReport={selectedReport}
-                          onSelectReport={handleSelectReport}
-                          reportScores={reportScores}
-                          showOverviewTab
-                        />
-                        <div className="mt-4">
-                          {(selectedReport === null || selectedReport === OVERVIEW_TAB_KEY) && availableReports.length > 0 ? (
-                            (availableReports.includes('investment_plan') || availableReports.includes('final_trade_decision')) ? (
-                              <HierarchicalMindMap
-                                ticker={stockData.ticker}
-                                companyName={companyInfo?.name ?? null}
-                                recommendation={activeRecommendation}
-                                reports={activeReportsSource ?? {}}
-                                onOpenReport={handleSelectReport}
-                              />
-                            ) : (
-                              <div className="bg-gray-800 rounded-lg border border-gray-700 p-8 text-center">
-                                <p className="text-gray-300 mb-4">
-                                  The overview is available only when the full analysis has completed. Please re-run the analysis to see the overview.
-                                </p>
-                                <button
-                                  type="button"
-                                  onClick={() => handleGenerateReport('fresh')}
-                                  disabled={isStartingAnalysis || stockData.is_generating}
-                                  className="inline-flex items-center gap-2 px-5 py-2.5 text-white font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-70 disabled:cursor-not-allowed transition-colors"
-                                >
-                                  {isStartingAnalysis || stockData.is_generating ? (
-                                    <>
-                                      <svg className="w-4 h-4 animate-spin shrink-0" fill="none" viewBox="0 0 24 24">
-                                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                                      </svg>
-                                      {stockData.is_generating ? 'Running…' : 'Starting...'}
-                                    </>
-                                  ) : (
-                                    'Run Fresh Analysis'
-                                  )}
-                                </button>
-                              </div>
-                            )
-                          ) : (
-                            <ReportViewer content={currentReportContent} score={currentReportScore} scoreLabel={currentReportScoreLabel}
-                              keyTakeaways={currentReportData?.key_takeaways}
-                              analysisDate={currentReportData?.analysis_date ?? activeAnalysisDate}
-                              reportType={selectedReport}
-                              bullViewpoint={currentReportData?.bull_viewpoint} bearViewpoint={currentReportData?.bear_viewpoint}
-                              riskyViewpoint={currentReportData?.risky_viewpoint} safeViewpoint={currentReportData?.safe_viewpoint}
-                              neutralViewpoint={currentReportData?.neutral_viewpoint}
-                              tpsPlan={currentReportData?.tps_plan}
-                              resources={currentReportData?.resources ?? null}
-                              agentSteps={currentReportData?.agent_steps ?? null}
-                              valuationBridge={currentReportData?.valuation_bridge ?? null}
-                              valuationSensitivity={currentReportData?.valuation_sensitivity ?? null} />
-                          )}
-                        </div>
-                      </div>
-                    )}
-                    {!stockData.has_reports && !stockData.is_generating && (
-                      <div className="text-center py-8">
-                        <p className="text-gray-400 mb-4">No analysis reports available yet.</p>
-                        <button
-                          type="button"
-                          onClick={() => handleGenerateReport('generate')}
-                          disabled={isStartingAnalysis}
-                          className={`px-6 py-3 text-white font-semibold rounded-lg transition-colors ${
-                            isStartingAnalysis ? 'bg-blue-500/60 cursor-default opacity-80' : 'bg-blue-600 hover:bg-blue-700'
-                          }`}
-                        >
-                          {isStartingAnalysis ? 'Starting Analysis...' : 'Generate Analysis Report →'}
-                        </button>
-                      </div>
-                    )}
-                    {stockData.is_generating && !(selectedRunId && historicalReportsData) && (
-                      <AIAnalysisLoadingView
-                        status={analysisProgress?.status}
-                        existingReportKeys={Object.keys(stockData.reports || {})}
-                        agentStatuses={analysisProgress?.agent_statuses ?? null}
-                        currentAgent={analysisProgress?.current_agent ?? null}
-                        currentAgents={analysisProgress?.current_agents ?? null}
-                        liveActivities={analysisProgress?.live_activities ?? null}
-                        liveTrace={analysisProgress?.live_trace ?? null}
-                      />
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
+            <AiAnalysisTab
+              stockData={stockData}
+              quote={quote}
+              companyInfo={companyInfo}
+              canAccessGuestPreviewContent={canAccessGuestPreviewContent}
+              onRequireSignIn={() => { setAuthModalMessage('Sign in to access AI analysis reports.'); setAuthModalOpen(true); }}
+              analysisError={analysisError}
+              setAnalysisError={setAnalysisError}
+              selectedRunId={selectedRunId}
+              activeReportsSource={activeReportsSource}
+              analysisReferencePriceFromMetadata={analysisReferencePriceFromMetadata}
+              analysisReferencePrice={analysisReferencePrice}
+              activeAnalysisDate={activeAnalysisDate}
+              modelsUsed={modelsUsed}
+              activeRecommendation={activeRecommendation}
+              runSelectorRef={runSelectorRef}
+              runDropdownRef={runDropdownRef}
+              runDropdownPosition={runDropdownPosition}
+              runSelectorOpen={runSelectorOpen}
+              setRunSelectorOpen={setRunSelectorOpen}
+              isLoadingHistoricalRun={isLoadingHistoricalRun}
+              historicalReportsData={historicalReportsData}
+              handleSelectHistoricalRun={handleSelectHistoricalRun}
+              handleGenerateReport={handleGenerateReport}
+              isStartingAnalysis={isStartingAnalysis}
+              availableReports={availableReports}
+              selectedReport={selectedReport}
+              handleSelectReport={handleSelectReport}
+              reportScores={reportScores}
+              currentReportContent={currentReportContent}
+              currentReportScore={currentReportScore}
+              currentReportScoreLabel={currentReportScoreLabel}
+              currentReportData={currentReportData}
+              analysisProgress={analysisProgress}
+            />
           )}
 
           {/* Insider Transactions Tab */}
           {activeTab === 'insider-transactions' && hasInsiderTransactions && (
-            <div>
-              {isLoadingInsiderTransactions ? (
-                <div className="bg-gray-800 rounded-lg border border-gray-700 p-4 animate-pulse"><div className="h-5 bg-gray-700 rounded w-64 mb-3" /><div className="space-y-3">{[1,2,3].map((i) => <div key={i} className="h-10 bg-gray-700 rounded" />)}</div></div>
-              ) : (
-                <InsiderTransactionsWidget transactions={insiderTransactions} ticker={stockData.ticker} onRetry={fetchInsiderTransactions} isLoading={isLoadingInsiderTransactions} errorMessage={insiderTransactionsError} />
-              )}
-            </div>
+            <InsiderTab ticker={stockData.ticker} transactions={insiderTransactions} isLoading={isLoadingInsiderTransactions} error={insiderTransactionsError} onRetry={fetchInsiderTransactions} />
           )}
 
           {/* News Tab */}
           {activeTab === 'news' && (
-            <div className="min-h-[400px]">
-              <NewsWidget articles={newsData} ticker={stockData.ticker} onRetry={fetchNews} isLoading={isLoadingNews} errorMessage={newsError} />
-            </div>
+            <NewsTab ticker={stockData.ticker} articles={newsData} isLoading={isLoadingNews} error={newsError} onRetry={fetchNews} />
           )}
 
           {/* SEC Filings Tab */}
           {activeTab === 'sec-filings' && (
-            <div className="bg-gray-800 rounded-lg border border-gray-700 p-4">
-              <h3 className="text-lg font-semibold text-white mb-2">SEC EDGAR Filings</h3>
-              <p className="text-xs text-gray-400 mb-4">Periodic reports filed with the U.S. Securities and Exchange Commission: annual (10-K) and quarterly (10-Q) for U.S. companies, annual (20-F, 40-F) and interim (6-K, most recent 20) for foreign issuers.</p>
-              {isLoadingEdgar ? (
-                <div className="animate-pulse"><div className="h-5 bg-gray-700 rounded w-48 mb-3" /><div className="h-48 bg-gray-700 rounded" /></div>
-              ) : edgarFilingsError ? (
-                <p className="text-amber-400 text-sm">{edgarFilingsError}</p>
-              ) : edgarFilings && edgarFilings.filings.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead><tr className="border-b border-gray-600 text-gray-400"><th className="py-2 pr-4 font-medium">Form</th><th className="py-2 pr-4 font-medium">Filing Date</th><th className="py-2 font-medium">Filing</th></tr></thead>
-                    <tbody>
-                      {edgarFilings.filings.map((f: any) => (
-                        <tr key={f.accession_number} className="border-b border-gray-700">
-                          <td className="py-2.5 pr-4"><span className="font-medium text-white">{f.form}</span></td>
-                          <td className="py-2.5 pr-4 text-gray-300">{f.filing_date}</td>
-                          <td className="py-2.5">
-                            <div className="flex items-center gap-3">
-                              <button type="button" onClick={() => setSelectedFiling(f)} className="text-blue-400 hover:text-blue-300 underline">Read</button>
-                              {f.url && <a href={f.url} target="_blank" rel="noopener noreferrer" className="text-gray-400 hover:text-gray-300 underline">View on SEC.gov</a>}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="text-gray-400 text-sm">No SEC filings found for this symbol.</p>
-              )}
-            </div>
+            <SecFilingsTab isLoading={isLoadingEdgar} error={edgarFilingsError} filings={edgarFilings} onSelectFiling={setSelectedFiling} />
           )}
 
         </div>
