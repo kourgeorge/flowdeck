@@ -1026,3 +1026,59 @@ def get_mission_control_items(db: Session) -> list[dict]:
             "last_status": execution_statuses.get(ticker_upper),
         })
     return items
+
+
+def _json_or_none(raw: Optional[str]) -> Any:
+    # The job writes these with json.dumps, but a half-written or hand-edited row
+    # must not take the whole admin list down.
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return None
+
+
+def list_watchlist_updates(
+    db: Session,
+    *,
+    local_date: Optional[str] = None,
+    user: Optional[str] = None,
+    status: Optional[str] = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[dict], int]:
+    """Morning watchlist update rows (newest first) with the user's email. Read-only."""
+    from models.db_models import WatchlistUpdate
+
+    q = db.query(WatchlistUpdate, User.email).join(User, User.id == WatchlistUpdate.user_id)
+    if local_date:
+        q = q.filter(WatchlistUpdate.local_date == local_date)
+    if status:
+        q = q.filter(WatchlistUpdate.status == status)
+    if user:
+        if user.isdigit():
+            q = q.filter(WatchlistUpdate.user_id == int(user))
+        else:
+            q = q.filter(User.email.ilike(f"%{user}%"))
+    total = q.count()
+    rows = (
+        q.order_by(WatchlistUpdate.local_date.desc(), WatchlistUpdate.id.desc())
+        .offset(offset).limit(limit).all()
+    )
+    return [
+        {
+            "id": row.id,
+            "user_id": row.user_id,
+            "email": email,
+            "local_date": row.local_date,
+            "status": row.status,
+            "attempts": row.attempts,
+            "moves": _json_or_none(row.moves_json) or [],
+            "article": _json_or_none(row.article_json),
+            "error_message": row.error_message,
+            "sent_at": row.sent_at,
+            "created_at": row.created_at,
+        }
+        for row, email in rows
+    ], total

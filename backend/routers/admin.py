@@ -424,6 +424,23 @@ def get_admin_reports(
     )
 
 
+@router.get("/watchlist-updates")
+def get_admin_watchlist_updates(
+    _user: User = Depends(get_current_admin_user),
+    db: Session = Depends(get_db),
+    date: Optional[str] = Query(None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    user: Optional[str] = Query(None, max_length=200, description="User id or part of an email"),
+    status: Optional[str] = Query(None, max_length=24),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
+    """Morning watchlist update records, newest first. Admin only, read-only."""
+    items, total = admin_service.list_watchlist_updates(
+        db, local_date=date, user=user, status=status, limit=limit, offset=offset,
+    )
+    return {"updates": items, "total": total}
+
+
 @router.get("/reports/{report_id}", response_model=AdminReportDetailResponse)
 def get_admin_report_detail(
     report_id: int,

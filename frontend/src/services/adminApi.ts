@@ -295,6 +295,26 @@ export interface AnalyticsRecommendations {
   recommendations: AnalyticsRecommendation[];
 }
 
+export interface AdminWatchlistUpdate {
+  id: number;
+  user_id: number;
+  email: string;
+  local_date: string;
+  status: string;
+  attempts: number;
+  moves: { ticker?: string; change_percent?: number; [key: string]: unknown }[];
+  article: {
+    headline?: string;
+    introduction?: string;
+    sections?: { heading: string; body: string }[];
+    watch_next?: string;
+    sources?: { title?: string; url?: string }[];
+  } | null;
+  error_message: string | null;
+  sent_at: string | null;
+  created_at: string;
+}
+
 export const adminApi = {
   getStats: async (): Promise<AdminStats> => {
     const res = await api.get<AdminStats>('/api/admin/stats', {
@@ -311,6 +331,16 @@ export const adminApi = {
     const res = await api.get<{ users: AdminUserItem[]; total: number }>(
       '/api/admin/users',
       { params: { limit, offset, search }, headers: authHeaders() },
+    );
+    return res.data;
+  },
+
+  getWatchlistUpdates: async (
+    params: { date?: string; user?: string; status?: string; limit?: number; offset?: number } = {},
+  ): Promise<{ updates: AdminWatchlistUpdate[]; total: number }> => {
+    const res = await api.get<{ updates: AdminWatchlistUpdate[]; total: number }>(
+      '/api/admin/watchlist-updates',
+      { params, headers: authHeaders() },
     );
     return res.data;
   },

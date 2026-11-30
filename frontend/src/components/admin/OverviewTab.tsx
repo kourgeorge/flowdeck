@@ -10,6 +10,7 @@ import {
 } from '../../services/adminApi';
 import { formatDate } from './adminUtils';
 import DailyBarChart from './DailyBarChart';
+import WatchlistUpdatesSection from './WatchlistUpdatesSection';
 
 interface OverviewTabProps {
   stats: AdminStats | null;
@@ -381,6 +382,7 @@ export default function OverviewTab({
           </div>
         )}
       </section>
+      <WatchlistUpdatesSection />
     </>
   );
 }
