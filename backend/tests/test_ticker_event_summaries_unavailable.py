@@ -34,7 +34,8 @@ def test_unavailable_summary_gives_none_counts_not_zero(monkeypatch) -> None:
         "dominant_events": None,
         "event_count": None,
         "available": False,
-        "error": "Price history could not be loaded: no bars returned.",
+        # Fixed text only; the raw reason stays in the server log (T-158).
+        "error": "Event data unavailable.",
     }
 
 
