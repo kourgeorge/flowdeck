@@ -76,12 +76,13 @@ def create_payment(user_id: int, package_id: str, db: Session) -> dict:
     })
     
     if payment.create():
-        db.add(PaymentOrder(payment_id=payment.id, user_id=user_id, package_id=package_id,
-                            tokens=package['tokens'], amount=package['price']))
-        db.commit()
-        # Find approval URL
+        # Save the order only once we have a link the buyer can approve;
+        # otherwise it would be a dead 'created' row until reconcile expires it.
         for link in payment.links:
             if link.rel == "approval_url":
+                db.add(PaymentOrder(payment_id=payment.id, user_id=user_id, package_id=package_id,
+                                    tokens=package['tokens'], amount=package['price']))
+                db.commit()
                 return {
                     "payment_id": payment.id,
                     "approval_url": link.href

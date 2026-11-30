@@ -122,18 +122,16 @@ def test_create_paypal_failure_returns_500_and_saves_no_order(runtime):
     assert _orders(runtime) == []
 
 
-def test_create_without_approval_link_returns_500_and_leaves_created_order(runtime):
-    # Current behaviour: the order is committed before the links are checked,
-    # so a PayPal reply with no approval_url still leaves a 'created' row that
-    # the buyer can never approve; reconcile_payments expires it after 30 days.
+def test_create_without_approval_link_returns_500_and_saves_no_order(runtime):
+    # The order is only saved after the approval_url is found, so no dead
+    # 'created' row is left behind.
     runtime.fake.links = [SimpleNamespace(rel='self', href='https://paypal.example/self')]
 
     response = _create(runtime)
 
     assert response.status_code == 500, response.text
     assert 'approval' in response.json()['detail'].lower()
-    orders = _orders(runtime)
-    assert [(o.payment_id, o.status) for o in orders] == [('PAY-create-test', 'created')]
+    assert _orders(runtime) == []
 
 
 def test_create_success_returns_approval_url_and_saves_starter_order(runtime):
