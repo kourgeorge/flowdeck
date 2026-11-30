@@ -52,8 +52,8 @@ docker compose -f docker/compose.yml ps
 ### 3. Access Application
 
 - **Frontend**: http://localhost:3000
-- **Backend API**: http://localhost:8002
-- **API Docs**: http://localhost:8002/api/docs
+- **Backend API**: http://localhost:3000/api (through nginx; port 8002 is not published)
+- **API Docs**: http://localhost:3000/api/docs
 
 ### 4. Stop Services
 
@@ -71,11 +71,18 @@ docker compose -f docker/compose.yml down -v
 
 ### Architecture
 
-The `docker/compose.yml` file defines three services:
+The `docker/compose.yml` file defines two services:
 
-1. **backend**: FastAPI application (port 8002)
-2. **frontend**: React app with Nginx (port 80)
-3. **redis**: Optional caching layer (port 6379)
+1. **backend**: FastAPI application (port 8002, inside the Docker network only)
+2. **frontend**: React app with Nginx (port 80, published as 3000)
+
+The backend port is deliberately not published, so the API can only be reached
+through nginx. Nginx has a fixed address (`172.28.0.10`) on the compose network,
+and the backend is started with `FORWARDED_ALLOW_IPS=172.28.0.10`, so it trusts
+`X-Forwarded-For` only from nginx and rate limits (such as the contact form)
+see each visitor's real IP. Never set `FORWARDED_ALLOW_IPS` to `*`: anyone
+who can reach the backend could then fake their IP. If you change the subnet in
+`compose.yml`, change both values together.
 
 ### Configuration
 
@@ -87,8 +94,6 @@ services:
     environment:
       - ENABLE_DAILY_SYNC=true  # Enable scheduled analysis
       - ENABLE_DIGEST_SCHEDULER=true  # Enable email digests
-    ports:
-      - "8002:8002"  # Change external port if needed
 ```
 
 ### Volume Management
@@ -96,7 +101,6 @@ services:
 Data is persisted in:
 - `./data`: Database and application data
 - `./logs`: Application logs
-- `redis-data`: Redis cache (Docker volume)
 
 ```bash
 # Backup data
@@ -262,7 +266,14 @@ docker scan flowdeck-backend:latest
 
 ```bash
 # Minimum required for basic operation
-OPENAI_API_KEY=sk-...
+# LLM settings. If LLM_PROVIDER is unset it defaults to azure, and analysis
+# fails unless the AZURE_OPENAI_* values are set.
+LLM_PROVIDER=azure  # or openai
+AZURE_OPENAI_API_KEY=...
+AZURE_OPENAI_ENDPOINT=https://your-resource.openai.azure.com
+DEEP_THINK_MODEL=...
+QUICK_THINK_MODEL=...
+# OPENAI_API_KEY=sk-...  # only if LLM_PROVIDER=openai
 ALPHA_VANTAGE_API_KEY=...
 JWT_SECRET=...  # Generate with: openssl rand -hex 32
 
@@ -278,7 +289,7 @@ FRONTEND_URL=https://your-domain
 # Google OAuth
 GOOGLE_CLIENT_ID=...
 GOOGLE_CLIENT_SECRET=...
-GOOGLE_REDIRECT_URI=http://localhost:8002/api/auth/google/callback
+GOOGLE_REDIRECT_URI=http://localhost:3000/api/auth/google/callback
 
 # PayPal Payments
 PAYPAL_CLIENT_ID=...
@@ -321,13 +332,13 @@ docker inspect flowdeck-backend
 ### Port Already in Use
 
 ```bash
-# Find process using port 8002
-lsof -i :8002  # macOS/Linux
-netstat -ano | findstr :8002  # Windows
+# Find process using port 3000
+lsof -i :3000  # macOS/Linux
+netstat -ano | findstr :3000  # Windows
 
 # Change port in docker/compose.yml
 ports:
-  - "8003:8002"  # Use 8003 externally
+  - "3001:80"  # Use 3001 externally (frontend service)
 ```
 
 ### Database Issues
@@ -388,7 +399,7 @@ docker system prune -a  # Clean up unused data
 ### Frontend Can't Connect to Backend
 
 1. Check backend is running: `docker compose -f docker/compose.yml ps`
-2. Check backend health: `curl http://localhost:8002/health`
+2. Check backend health: `docker compose -f docker/compose.yml exec backend curl -f http://localhost:8002/health`
 3. Verify `docker/nginx.conf` has the correct backend URL
 4. Check browser console for CORS errors
 5. Verify CORS_ORIGINS includes frontend URL

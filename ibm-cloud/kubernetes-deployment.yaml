@@ -103,6 +103,7 @@ spec:
             secretKeyRef:
               name: flowdeck-secrets
               key: OPENAI_API_KEY
+              optional: true
         - name: ALPHA_VANTAGE_API_KEY
           valueFrom:
             secretKeyRef:
@@ -142,35 +143,73 @@ spec:
             configMapKeyRef:
               name: flowdeck-config
               key: PAYPAL_MODE
-        - name: SMTP_HOST
+        - name: AGENTMAIL_API_KEY
           valueFrom:
             secretKeyRef:
               name: flowdeck-secrets
-              key: SMTP_HOST
+              key: AGENTMAIL_API_KEY
               optional: true
-        - name: SMTP_PORT
+        - name: AGENTMAIL_INBOX_ID
           valueFrom:
             secretKeyRef:
               name: flowdeck-secrets
-              key: SMTP_PORT
+              key: AGENTMAIL_INBOX_ID
               optional: true
-        - name: SMTP_USER
+        - name: AGENTMAIL_SMTP_HOST
           valueFrom:
             secretKeyRef:
               name: flowdeck-secrets
-              key: SMTP_USER
+              key: AGENTMAIL_SMTP_HOST
               optional: true
-        - name: SMTP_PASSWORD
+        - name: AGENTMAIL_SMTP_PORT
           valueFrom:
             secretKeyRef:
               name: flowdeck-secrets
-              key: SMTP_PASSWORD
+              key: AGENTMAIL_SMTP_PORT
               optional: true
-        - name: SMTP_FROM
+        - name: AGENTMAIL_SMTP_USER
           valueFrom:
             secretKeyRef:
               name: flowdeck-secrets
-              key: SMTP_FROM
+              key: AGENTMAIL_SMTP_USER
+              optional: true
+        - name: AGENTMAIL_SMTP_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: flowdeck-secrets
+              key: AGENTMAIL_SMTP_PASSWORD
+              optional: true
+        # LLM settings. Without LLM_PROVIDER the code falls back to azure and
+        # then fails if the AZURE_OPENAI_* values are missing.
+        - name: LLM_PROVIDER
+          valueFrom:
+            secretKeyRef:
+              name: flowdeck-secrets
+              key: LLM_PROVIDER
+              optional: true
+        - name: AZURE_OPENAI_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: flowdeck-secrets
+              key: AZURE_OPENAI_API_KEY
+              optional: true
+        - name: AZURE_OPENAI_ENDPOINT
+          valueFrom:
+            secretKeyRef:
+              name: flowdeck-secrets
+              key: AZURE_OPENAI_ENDPOINT
+              optional: true
+        - name: DEEP_THINK_MODEL
+          valueFrom:
+            secretKeyRef:
+              name: flowdeck-secrets
+              key: DEEP_THINK_MODEL
+              optional: true
+        - name: QUICK_THINK_MODEL
+          valueFrom:
+            secretKeyRef:
+              name: flowdeck-secrets
+              key: QUICK_THINK_MODEL
               optional: true
         resources:
           requests:

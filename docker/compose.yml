@@ -9,17 +9,27 @@ services:
     networks:
       default:
         aliases: [flowdeck-backend]
-    ports:
-      - "8002:8002"
+    # No published port: the API is reached only through nginx in the frontend
+    # container, so nobody can skip nginx or fake X-Forwarded-For directly.
     environment:
+      # uvicorn only trusts X-Forwarded-For from these addresses. This must be
+      # the nginx (frontend) container's fixed address below, never "*".
+      - FORWARDED_ALLOW_IPS=172.28.0.10
       # Database
       - DATABASE_URL=sqlite:////app/data/flowdeck.db
       - DATA_CACHE_PATH=/app/data/data_cache.sqlite
       - RESULTS_DIR=/app/data/results
       - FLOWDECK_ENV=production
       
+      # LLM settings (without LLM_PROVIDER the code falls back to azure)
+      - LLM_PROVIDER=${LLM_PROVIDER:-azure}
+      - AZURE_OPENAI_API_KEY=${AZURE_OPENAI_API_KEY:-}
+      - AZURE_OPENAI_ENDPOINT=${AZURE_OPENAI_ENDPOINT:-}
+      - DEEP_THINK_MODEL=${DEEP_THINK_MODEL:-}
+      - QUICK_THINK_MODEL=${QUICK_THINK_MODEL:-}
+
       # API Keys (set these in .env file)
-      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - ALPHA_VANTAGE_API_KEY=${ALPHA_VANTAGE_API_KEY}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
@@ -35,11 +45,12 @@ services:
       - PAYPAL_MODE=${PAYPAL_MODE:-sandbox}
       
       # Email (optional)
-      - SMTP_HOST=${SMTP_HOST:-}
-      - SMTP_PORT=${SMTP_PORT:-587}
-      - SMTP_USER=${SMTP_USER:-}
-      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
-      - SMTP_FROM=${SMTP_FROM:-}
+      - AGENTMAIL_API_KEY=${AGENTMAIL_API_KEY:-}
+      - AGENTMAIL_INBOX_ID=${AGENTMAIL_INBOX_ID:-}
+      - AGENTMAIL_SMTP_HOST=${AGENTMAIL_SMTP_HOST:-smtp.agentmail.to}
+      - AGENTMAIL_SMTP_PORT=${AGENTMAIL_SMTP_PORT:-465}
+      - AGENTMAIL_SMTP_USER=${AGENTMAIL_SMTP_USER:-}
+      - AGENTMAIL_SMTP_PASSWORD=${AGENTMAIL_SMTP_PASSWORD:-}
       
       # Application settings
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3003,http://localhost:80}
@@ -47,9 +58,6 @@ services:
       - ENABLE_DAILY_SYNC=${ENABLE_DAILY_SYNC:-false}
       - ENABLE_MARKET_OVERVIEW_CACHE_REFRESH=${ENABLE_MARKET_OVERVIEW_CACHE_REFRESH:-true}
       - ENABLE_DIGEST_SCHEDULER=${ENABLE_DIGEST_SCHEDULER:-false}
-      
-      # Redis (optional, for caching)
-      - REDIS_URL=${REDIS_URL:-}
     volumes:
       - ../data:/app/data
       - ../logs:/app/logs
@@ -66,6 +74,10 @@ services:
       context: ..
       dockerfile: docker/frontend.Dockerfile
     container_name: flowdeck-frontend
+    networks:
+      default:
+        # Fixed address so the backend can trust forwarded IPs from nginx only.
+        ipv4_address: 172.28.0.10
     ports:
       - "3000:80"
     depends_on:
@@ -78,27 +90,11 @@ services:
       retries: 3
       start_period: 5s
 
-  # Optional: Redis for caching
-  redis:
-    image: redis:7-alpine
-    container_name: flowdeck-redis
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis-data:/data
-    restart: unless-stopped
-    command: redis-server --appendonly yes
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 3s
-      retries: 3
-
-volumes:
-  redis-data:
-
 networks:
   default:
     name: flowdeck-network
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
 
 # Made with Bob

@@ -404,11 +404,12 @@ def _unavailable_ticker_interpretation() -> TickerInterpretation:
         driver="unclear",
         thesis_comparison="",
         recommendation="",
+        available=False,
     )
 
 
 def _is_unavailable(interp: TickerInterpretation) -> bool:
-    return interp.explanation == TICKER_INTERPRETATION_UNAVAILABLE or not (interp.recommendation or "").strip()
+    return not interp.available
 
 
 def run_ticker_interpreter(
