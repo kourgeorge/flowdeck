@@ -2,9 +2,11 @@
 
 import os
 import hashlib
+import logging
 import secrets
 from datetime import datetime, timedelta
 from typing import Optional
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
@@ -137,13 +139,16 @@ def google_callback_route(request: Request, code: str, state: Optional[str] = No
             redirect_uri=GOOGLE_REDIRECT_URI,
         )
         is_new_flag = "1" if is_new_user else "0"
-        redirect_url = f"{FRONTEND_URL}/auth/callback?token={jwt_token}&email={user.email}&user_id={user.id}&is_new={is_new_flag}"
+        # Fragment (#) is never sent to servers, proxies or Referer headers, so the
+        # token stays out of access logs. Values are urlencoded (emails may hold "&").
+        fragment = urlencode({"token": jwt_token, "email": user.email, "user_id": user.id, "is_new": is_new_flag})
+        redirect_url = f"{FRONTEND_URL}/auth/callback#{fragment}"
         response = RedirectResponse(url=redirect_url)
         response.delete_cookie(_oauth_cookie_name(), path="/")
         return response
-    except AuthError as e:
-        redirect_url = f"{FRONTEND_URL}/auth/callback?error={e.detail}"
-        return RedirectResponse(url=redirect_url)
-    except Exception as e:
-        redirect_url = f"{FRONTEND_URL}/auth/callback?error={str(e)}"
-        return RedirectResponse(url=redirect_url)
+    except AuthError:
+        # Fixed codes only: raw error text can carry provider details and ends up in logs.
+        return RedirectResponse(url=f"{FRONTEND_URL}/auth/callback?error=auth_failed")
+    except Exception:
+        logging.getLogger(__name__).exception("Google OAuth callback failed")
+        return RedirectResponse(url=f"{FRONTEND_URL}/auth/callback?error=server_error")

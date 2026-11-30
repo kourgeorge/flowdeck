@@ -11,14 +11,20 @@ export default function AuthCallbackPage() {
     let cancelled = false;
 
     const completeAuth = async () => {
-      const token = searchParams.get('token');
-      const email = searchParams.get('email');
-      const userId = searchParams.get('user_id');
-      const isNew = searchParams.get('is_new') === '1';
+      // The token arrives in the URL fragment so it is never sent to servers or logs.
+      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      const token = hashParams.get('token');
+      const email = hashParams.get('email');
+      const userId = hashParams.get('user_id');
+      const isNew = hashParams.get('is_new') === '1';
       const errorParam = searchParams.get('error');
+      // window.location.replace below overwrites this history entry, so the token
+      // does not stay in history. (Not cleared earlier: StrictMode runs this twice.)
 
       if (errorParam) {
-        setError(errorParam);
+        setError(errorParam === 'server_error'
+          ? 'Sign in failed because of a server problem. Please try again.'
+          : 'Sign in failed. Please try again.');
         setTimeout(() => {
           navigate('/');
         }, 3000);

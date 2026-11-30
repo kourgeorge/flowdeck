@@ -559,3 +559,36 @@ def test_full_legacy_schema_upgrade_preserves_data_and_seeds_deleted_ids(tmp_pat
         db.commit()
         assert replacement.id > 50
     engine.dispose()
+
+
+def test_google_callback_redirect_keeps_token_and_raw_errors_out_of_query(runtime, monkeypatch):
+    from routers import users
+    from services.auth_service import AuthError
+    from urllib.parse import urlparse, parse_qs
+    app = FastAPI()
+    app.include_router(users.router)
+    def get_db():
+        with runtime.sessions() as db:
+            yield db
+    app.dependency_overrides[database.get_db] = get_db
+    monkeypatch.setattr(users, 'GOOGLE_CLIENT_ID', 'test')
+    monkeypatch.setattr(users, 'GOOGLE_REDIRECT_URI', 'http://testserver/api/auth/google/callback')
+    client = TestClient(app)
+
+    def begin():
+        start = client.get('/api/auth/google', follow_redirects=False)
+        return parse_qs(urlparse(start.headers['location']).query)['state'][0]
+
+    monkeypatch.setattr(users, 'auth_google_callback', Mock(return_value=(SimpleNamespace(email='a&b@example.invalid', id=1), 'test-jwt', False)))
+    resp = client.get('/api/auth/google/callback', params={'code': 'c', 'state': begin()}, follow_redirects=False)
+    url = urlparse(resp.headers['location'])
+    assert 'test-jwt' not in url.query and 'example.invalid' not in url.query
+    assert parse_qs(url.fragment)['token'] == ['test-jwt']
+    assert parse_qs(url.fragment)['email'] == ['a&b@example.invalid']
+
+    for exc, code in [(AuthError(400, 'secret provider detail'), 'auth_failed'), (RuntimeError('db password leaked'), 'server_error')]:
+        monkeypatch.setattr(users, 'auth_google_callback', Mock(side_effect=exc))
+        resp = client.get('/api/auth/google/callback', params={'code': 'c', 'state': begin()}, follow_redirects=False)
+        location = resp.headers['location']
+        assert parse_qs(urlparse(location).query) == {'error': [code]}
+        assert 'secret' not in location and 'leaked' not in location
