@@ -26,6 +26,10 @@
     "recharts": "^3.7.0",
     "remark-gfm": "^4.0.1"
   },
+  "overrides": {
+    "d3-color": "^3.1.1",
+    "katex": "^0.19.1"
+  },
   "devDependencies": {
     "@types/react": "^18.2.43",
     "@types/react-dom": "^18.2.17",
