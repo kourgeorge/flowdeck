@@ -1057,10 +1057,14 @@ def list_watchlist_updates(
     if status:
         q = q.filter(WatchlistUpdate.status == status)
     if user:
-        if user.isdigit():
+        # isdigit() is true for "²" / "①" (int() fails on them), and very long
+        # digit strings overflow the Postgres integer column; only short ASCII
+        # digits count as a user id.
+        if user.isascii() and user.isdigit() and len(user) < 10:
             q = q.filter(WatchlistUpdate.user_id == int(user))
         else:
-            q = q.filter(User.email.ilike(f"%{user}%"))
+            escaped = user.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            q = q.filter(User.email.ilike(f"%{escaped}%", escape="\\"))
     total = q.count()
     rows = (
         q.order_by(WatchlistUpdate.local_date.desc(), WatchlistUpdate.id.desc())

@@ -73,6 +73,17 @@ def test_filters_and_paging(ctx):
     assert page['total'] == 3 and len(page['updates']) == 1
 
 
+def test_odd_user_filters_do_not_crash(ctx):
+    client, admin_h, _ = ctx
+    for odd in ['²', '①', '9' * 200, 'a_b', '100%']:
+        r = client.get(URL, headers=admin_h, params={'user': odd})
+        assert r.status_code == 200, odd
+        assert r.json()['total'] == 0, odd
+    # % and _ are literal: "_" must not match every email char
+    assert client.get(URL, headers=admin_h, params={'user': 'a_n'}).json()['total'] == 0
+    assert client.get(URL, headers=admin_h, params={'user': 'ann@'}).json()['total'] == 2
+
+
 def test_empty_result(ctx):
     client, admin_h, _ = ctx
     body = client.get(URL, headers=admin_h, params={'status': 'sending'}).json()
