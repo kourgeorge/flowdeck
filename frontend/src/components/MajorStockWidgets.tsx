@@ -49,7 +49,11 @@ function getAverageScore(scoreEntries: [string, { score: number | null }][]): nu
 
 function renderEventChips(widget: TickerWidgetType) {
   if (widget.events_available === false) {
-    return <span className="text-[11px] text-slate-500">Events unavailable</span>;
+    return (
+      <span className="text-[11px] text-slate-500" title={widget.events_error ?? undefined}>
+        Events unavailable
+      </span>
+    );
   }
   if (widget.dominant_events == null && widget.event_count == null) {
     return <span className="text-[11px] text-slate-500">Loading signals…</span>;

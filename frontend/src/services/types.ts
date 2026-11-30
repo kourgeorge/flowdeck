@@ -28,6 +28,8 @@ export interface TickerWidget {
    * or failed; unset (with null counts) means it hasn't been fetched yet.
    */
   events_available?: boolean | null;
+  /** Short reason when events_available is false. */
+  events_error?: string | null;
 }
 
 export interface WidgetsResponse {

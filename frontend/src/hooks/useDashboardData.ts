@@ -167,6 +167,7 @@ export function useDashboardData({
             dominant_events: summary.dominant_events ?? null,
             event_count: summary.event_count ?? null,
             events_available: summary.available ?? null,
+            events_error: summary.error ?? null,
           };
         }));
       })

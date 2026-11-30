@@ -147,9 +147,12 @@ def _get_ticker_widgets_sync(
                 summary = get_cached_ticker_event_summary(ticker, as_of_date=today)
                 if summary is None:
                     warm_ticker_event_summary_async(gw, ticker, as_of_date=today)
+                    # Cache miss: still loading, so no flag yet.
                     event_summaries[ticker] = {
                         "dominant_events": None,
                         "event_count": None,
+                        "available": None,
+                        "error": None,
                     }
                 elif not summary.available:
                     # Price history could not be loaded (T-101), so the 0 count is not
@@ -157,16 +160,23 @@ def _get_ticker_widgets_sync(
                     event_summaries[ticker] = {
                         "dominant_events": None,
                         "event_count": None,
+                        "available": False,
+                        "error": (getattr(summary, "error", None) or "Event data unavailable."),
                     }
                 else:
                     event_summaries[ticker] = {
                         "dominant_events": summary.dominant_events[:3],
                         "event_count": summary.event_count,
+                        "available": True,
+                        "error": None,
                     }
             except Exception:
+                # Fixed message: raw exception text must not reach the client.
                 event_summaries[ticker] = {
                     "dominant_events": None,
                     "event_count": None,
+                    "available": False,
+                    "error": "Event data unavailable.",
                 }
 
     latest_widget_data = {}
@@ -219,7 +229,10 @@ def _get_ticker_widgets_sync(
 
         is_major = (ticker.upper() in major_set) if use_major_split else None
         company_name = company_names.get(ticker)
-        event_summary = event_summaries.get(ticker, {"dominant_events": None, "event_count": None})
+        event_summary = event_summaries.get(
+            ticker,
+            {"dominant_events": None, "event_count": None, "available": None, "error": None},
+        )
         if quote:
             widget = TickerWidget(
                 ticker=ticker,
@@ -237,6 +250,8 @@ def _get_ticker_widgets_sync(
                 currency=getattr(quote, "currency", None),
                 dominant_events=event_summary["dominant_events"],
                 event_count=event_summary["event_count"],
+                events_available=event_summary["available"],
+                events_error=event_summary["error"],
             )
         else:
             widget = TickerWidget(
@@ -254,6 +269,8 @@ def _get_ticker_widgets_sync(
                 is_major=is_major,
                 dominant_events=event_summary["dominant_events"],
                 event_count=event_summary["event_count"],
+                events_available=event_summary["available"],
+                events_error=event_summary["error"],
             )
         widgets.append(widget)
 

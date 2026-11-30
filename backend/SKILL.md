@@ -330,6 +330,9 @@ there really are no upcoming dates.
  "error": "Upcoming events unavailable: TimeoutError: ..."}
 ```
 
+`/api/tickers/widgets` carries the same flags as `events_available` / `events_error` (both `null` while the
+summary is still being computed or when `include_events=false`).
+
 `/api/tickers/event-summaries` returns only the cheap fields, plus `available` and `error`:
 `{"summaries": {"AAPL": {"dominant_events": [...], "event_count": 4, "available": true, "error": null}, ...}}`.
 When a ticker's price history can't be loaded (or its summary fails), `dominant_events` and `event_count`

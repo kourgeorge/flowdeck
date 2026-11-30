@@ -113,6 +113,10 @@ class TickerWidget(BaseModel):
     currency: Optional[str] = None  # e.g. "USD", "ILS" for price display
     dominant_events: Optional[List[str]] = None
     event_count: Optional[int] = None
+    # Same meaning as /event-summaries available/error: None = not computed yet (loading or
+    # include_events=false), False = unavailable/failed, True = the counts are real.
+    events_available: Optional[bool] = None
+    events_error: Optional[str] = None
 
     @field_validator('confidence', mode='before')
     @classmethod
