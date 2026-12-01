@@ -15,7 +15,7 @@ from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
-from langchain.agents import create_agent
+from langgraph.prebuilt import create_react_agent
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
@@ -271,10 +271,10 @@ async def research(state: ResearchState, config: RunnableConfig) -> Dict[str, An
         tickers=", ".join(tickers) if tickers else "none",
         plan_bullets=plan_bullets,
     )
-    research_agent = create_agent(
+    research_agent = create_react_agent(
         model,
         tools=tools,
-        system_prompt=RESEARCH_AGENT_SYSTEM,
+        prompt=RESEARCH_AGENT_SYSTEM,
     )
     input_messages = [HumanMessage(content=user_content)]
     if hasattr(research_agent, "ainvoke"):
@@ -594,9 +594,9 @@ async def deliver(state: ResearchState, config: RunnableConfig) -> Dict[str, Any
 
 # --- Graph build ---
 
-builder = StateGraph[ResearchState, None, ResearchState, ResearchState](ResearchState)
+builder = StateGraph(ResearchState)
 builder.add_node("interpret_query", interpret_query)
-builder.add_node("plan", plan)
+builder.add_node("make_plan", plan)
 builder.add_node("load_existing_reports", load_existing_reports)
 builder.add_node("analyze_portfolio_risk", analyze_portfolio_risk_node)
 builder.add_node("research", research)
@@ -606,8 +606,8 @@ builder.add_node("qa", qa)
 builder.add_node("deliver", deliver)
 
 builder.add_edge(START, "interpret_query")
-builder.add_edge("interpret_query", "plan")
-builder.add_edge("plan", "load_existing_reports")
+builder.add_edge("interpret_query", "make_plan")
+builder.add_edge("make_plan", "load_existing_reports")
 builder.add_edge("load_existing_reports", "analyze_portfolio_risk")
 builder.add_edge("analyze_portfolio_risk", "research")
 builder.add_edge("research", "extract_evidence")
