@@ -18,6 +18,7 @@ import yfinance as yf
 
 from .yf_session import close_orphaned_price_history_session, get_yf_session
 from models.schemas import TickerQuote
+from ai_engine.processing.numbers import to_finite_float
 
 logger = logging.getLogger(__name__)
 
@@ -97,27 +98,16 @@ def _is_valid_price(price: float) -> bool:
 
 
 def _safe_float(value: Any, default: Optional[float] = None) -> Optional[float]:
-    if value is None:
-        return default
-    try:
-        f = float(value)
-        if math.isnan(f) or math.isinf(f):
-            return default
-        return f
-    except (TypeError, ValueError):
-        return default
+    # bool stays 1.0/0.0 as before; to_finite_float alone would drop it to None.
+    if isinstance(value, bool):
+        value = float(value)
+    out = to_finite_float(value)
+    return default if out is None else out
 
 
 def _safe_int(value: Any) -> Optional[int]:
-    if value is None:
-        return None
-    try:
-        f = float(value)
-        if math.isnan(f) or math.isinf(f):
-            return None
-        return int(f)
-    except (TypeError, ValueError):
-        return None
+    f = _safe_float(value)
+    return None if f is None else int(f)
 
 
 def _close_series_from_block(block: Any, *, prefer: str = "Close") -> Optional[Any]:
@@ -301,18 +291,11 @@ def _get_quote_yahooquery(ticker: str) -> Optional[TickerQuote]:
 
 
 def _yq_coerce(v: Any) -> Optional[float]:
-    if v is None:
+    if isinstance(v, dict):
+        if "raw" in v and isinstance(v["raw"], (int, float)):
+            return _safe_float(v["raw"])
         return None
-    if isinstance(v, (int, float)) and not math.isnan(v) and not math.isinf(v):
-        return float(v)
-    if isinstance(v, dict) and "raw" in v:
-        r = v.get("raw")
-        if r is not None and isinstance(r, (int, float)):
-            return float(r)
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
+    return _safe_float(v)
 
 
 def _ticker_quote_from_yahooquery(ticker: str, price: Dict, summary: Dict) -> Optional[TickerQuote]:

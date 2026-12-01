@@ -13,6 +13,6 @@ def to_finite_float(value: Any) -> Optional[float]:
         return None
     try:
         out = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return out if math.isfinite(out) else None

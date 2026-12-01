@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import json
 import logging
-import math
-import numbers
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+
+from ai_engine.processing.numbers import to_finite_float
 
 logger = logging.getLogger(__name__)
 
@@ -44,18 +44,7 @@ def _coerce_float(value: Any) -> Optional[float]:
             if key in value:
                 return _coerce_float(value.get(key))
         return None
-    if isinstance(value, numbers.Real):
-        val = float(value)
-        if math.isnan(val) or math.isinf(val):
-            return None
-        return val
-    try:
-        val = float(value)
-        if math.isnan(val) or math.isinf(val):
-            return None
-        return val
-    except Exception:
-        return None
+    return to_finite_float(value)
 
 
 def _default_company_info(symbol: str, quote_type: Any = None) -> Dict[str, Any]:

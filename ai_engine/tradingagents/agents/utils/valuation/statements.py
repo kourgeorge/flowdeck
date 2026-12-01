@@ -2,19 +2,15 @@
 
 from typing import Optional, Dict, Any
 import json
-import math
+
+from ai_engine.processing.numbers import to_finite_float
 
 
 def _safe_float(value: Any) -> Optional[float]:
-    try:
-        if value is None:
-            return None
-        num = float(value)
-        if math.isnan(num) or math.isinf(num):
-            return None
-        return num
-    except (TypeError, ValueError):
-        return None
+    # Statement fields have always read True as 1.0; to_finite_float would give None.
+    if isinstance(value, bool):
+        value = float(value)
+    return to_finite_float(value)
 
 
 def _clamp(value: float, lo: float, hi: float) -> float:

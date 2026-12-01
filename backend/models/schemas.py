@@ -1,24 +1,18 @@
 """Pydantic models for API schemas."""
 
-import math
 from pydantic import BaseModel, field_validator
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 
+from ai_engine.processing.numbers import to_finite_float
 from processing.event import TickerEventSummary
 
 
 def _sanitize_float(v: Optional[float]) -> Optional[float]:
     """Replace NaN/Inf float values with None to keep JSON serialization valid."""
-    if v is None:
-        return None
-    try:
-        f = float(v)
-        if math.isnan(f) or math.isinf(f):
-            return None
-        return f
-    except (TypeError, ValueError):
-        return None
+    if isinstance(v, bool):
+        v = float(v)
+    return to_finite_float(v)
 
 
 # --- Structured insights layer ---
