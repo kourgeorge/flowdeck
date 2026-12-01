@@ -16,6 +16,7 @@ from database import get_db
 import app_services
 from config import ALL_ANALYSTS
 from models.db_models import User
+from services import version_info
 from services import admin_actions, admin_service, analytics_service, token_service
 from services.data_cache import delete_analysis_status, list_running_analyses, set_stop_requested
 
@@ -301,6 +302,12 @@ def _mutate(db, action, *args):
     except Exception as exc:
         db.rollback()
         raise HTTPException(status_code=500, detail="The operation could not be completed") from exc
+
+@router.get("/version")
+def get_admin_version(_user: User = Depends(get_current_admin_user)):
+    """Which backend version is live (commit, date, process start time)."""
+    return version_info.get_version_info()
+
 
 @router.get("/stats", response_model=AdminStatsResponse)
 def get_admin_stats(

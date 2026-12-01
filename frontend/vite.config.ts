@@ -1,5 +1,16 @@
 import { createLogger, defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
+import { execSync } from 'node:child_process'
+
+// Commit of this build; 'unknown' when git is unavailable (e.g. Docker context).
+const appCommit = (() => {
+  if (process.env.FLOWDECK_COMMIT) return process.env.FLOWDECK_COMMIT.slice(0, 7)
+  try {
+    return execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).toString().trim() || 'unknown'
+  } catch {
+    return 'unknown'
+  }
+})()
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
@@ -30,6 +41,10 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    define: {
+      __APP_COMMIT__: JSON.stringify(appCommit),
+      __APP_BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+    },
     customLogger: logger,
     build: {
       // Read by scripts/prerender.mjs to find each prerendered route's JS

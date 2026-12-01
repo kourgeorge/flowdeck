@@ -25,6 +25,7 @@ import {
   quoteTypeSortRank,
   summarizeMissionRunResult,
 } from '../components/admin/adminUtils';
+import VersionBadge from '../components/admin/VersionBadge';
 import JsonViewer from '../components/admin/JsonViewer';
 import OverviewTab from '../components/admin/OverviewTab';
 import MissionControlTab from '../components/admin/MissionControlTab';
@@ -684,6 +685,7 @@ export function AdminDashboardContent() {
           </svg>
         }
       />
+      <VersionBadge />
       <div className="flex-1 p-6 md:p-8">
         <div className="max-w-layout mx-auto">
           {error && <div role="alert" className="mb-4 text-red-300">{error} <button type="button" className="underline" onClick={() => setDashboardRevision(value => value + 1)}>Retry</button></div>}

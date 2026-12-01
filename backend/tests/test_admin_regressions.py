@@ -378,3 +378,29 @@ def test_bad_legacy_metadata_does_not_break_admin_lists(ctx, raw):
     db.commit()
     for path in ('/api/admin/reports', '/api/admin/analyses', f'/api/admin/reports/{report.id}'):
         assert client.get(path, headers=headers).status_code == 200
+
+
+def test_version_route_returns_fields_and_is_admin_only(ctx, monkeypatch):
+    from services import version_info
+    monkeypatch.setattr(version_info, '_cached', None)
+    monkeypatch.setenv('FLOWDECK_COMMIT', 'abc1234')
+    _, client, headers = ctx
+    body = client.get('/api/admin/version', headers=headers).json()
+    assert body['commit'] == 'abc1234'
+    for key in ('version', 'commit_date', 'branch', 'dirty', 'started_at'):
+        assert key in body
+    assert client.get('/api/admin/version').status_code == 401
+
+
+def test_version_info_unknown_when_git_missing(monkeypatch):
+    from services import version_info
+
+    def no_git(*args, **kwargs):
+        raise FileNotFoundError('git')
+
+    for name in ('FLOWDECK_COMMIT', 'FLOWDECK_COMMIT_DATE', 'FLOWDECK_BRANCH'):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(version_info.subprocess, 'run', no_git)
+    info = version_info.compute_version_info()
+    assert info['commit'] == 'unknown' and info['branch'] == 'unknown'
+    assert info['dirty'] is None

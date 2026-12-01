@@ -315,7 +315,23 @@ export interface AdminWatchlistUpdate {
   created_at: string;
 }
 
+export interface AdminVersionInfo {
+  version: string;
+  commit: string;
+  commit_date: string;
+  branch: string;
+  dirty: boolean | null;
+  started_at: string;
+}
+
 export const adminApi = {
+  getVersion: async (): Promise<AdminVersionInfo> => {
+    const res = await api.get<AdminVersionInfo>('/api/admin/version', {
+      headers: authHeaders(),
+    });
+    return res.data;
+  },
+
   getStats: async (): Promise<AdminStats> => {
     const res = await api.get<AdminStats>('/api/admin/stats', {
       headers: authHeaders(),
