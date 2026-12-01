@@ -466,7 +466,12 @@ async def websocket_endpoint(websocket: WebSocket, analysis_run_id: str, token: 
             except WebSocketDisconnect:
                 break
     except Exception:
-        pass
+        # A non-numeric run id (int() fails) used to leave the accepted socket
+        # open and silent forever; close it so the client sees the failure.
+        try:
+            await websocket.close(code=1011)
+        except Exception:
+            pass
     finally:
         remove_connection(analysis_run_id, websocket)
 
