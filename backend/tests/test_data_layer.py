@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from data_layer.market import MarketDataLayer, _valid_price, _quote_to_item
+from services import data_cache
 from services.data_cache import clear_cache
 
 
@@ -47,6 +48,26 @@ def _batch_quote(ticker: str) -> dict:
     }
 
 
+
+def _use_isolated_cache(case: unittest.TestCase) -> None:
+    """Swap the shared on-disk cache for an empty in-memory one for this test.
+
+    clear_cache() is a no-op while the store is still unset, and the lazily
+    created store then opens the persistent backend/data_cache.sqlite, where
+    news:AAPL entries left by earlier runs (1h TTL) or concurrent processes
+    are served instead of the mocked fetch. That made call_count / ticker
+    assertions fail intermittently.
+    """
+    original = data_cache._store
+    data_cache._store = data_cache._TTLStore(maxsize=128)
+    clear_cache()
+
+    def restore() -> None:
+        data_cache._store = original
+
+    case.addCleanup(restore)
+
+
 class TestValidPrice(unittest.TestCase):
     def test_valid_price_accepts_positive_float(self) -> None:
         self.assertTrue(_valid_price(100.5))
@@ -80,7 +101,7 @@ class TestMarketDataLayerQuote(unittest.TestCase):
     """Tests for get_quote and get_quotes_batch, including cache isolation."""
 
     def setUp(self) -> None:
-        clear_cache()
+        _use_isolated_cache(self)
 
     @patch("data_layer.market.quote_vendor.get_quote")
     @patch("data_layer.market.get_cached")
@@ -186,7 +207,7 @@ class TestMarketDataLayerQuote(unittest.TestCase):
 
 class TestMarketDataLayerNews(unittest.TestCase):
     def setUp(self) -> None:
-        clear_cache()
+        _use_isolated_cache(self)
 
     @patch("data_layer.market.yf_get_news")
     def test_get_news_batch_dedupes_articles_and_tickers(
@@ -257,7 +278,7 @@ class TestMarketDataLayerRedditCompanySocial(unittest.TestCase):
     """Tests for get_reddit_company_social (Reddit vendor)."""
 
     def setUp(self) -> None:
-        clear_cache()
+        _use_isolated_cache(self)
 
     @patch("data_layer.market.get_reddit_company_social_online")
     @patch("data_layer.market.get_cached")
