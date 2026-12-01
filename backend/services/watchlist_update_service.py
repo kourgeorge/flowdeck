@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ai_engine.processing.numbers import to_finite_float
 from models.db_models import Subscription, User, UserSchedule, WatchlistUpdate
 from services.event_monitor_service import MIN_EVENT_SCORE
 from services.schedule_service import get_user_schedule_by_type, upsert_user_schedule, validate_timezone_name
@@ -57,12 +58,7 @@ def set_preferences(db: Session, user_id: int, *, enabled: bool, timezone_name: 
     return get_preferences(db, user_id)
 
 
-def _number(value: Any) -> Optional[float]:
-    try:
-        value = float(value)
-        return value if math.isfinite(value) else None
-    except (TypeError, ValueError):
-        return None
+_number = to_finite_float
 
 
 def latest_move(ticker: str, history: dict, local_day: date) -> Optional[dict]:

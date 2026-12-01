@@ -9,6 +9,7 @@ from typing import Any, Optional
 from sqlalchemy import and_
 from sqlalchemy.orm import Session, aliased
 
+from ai_engine.processing.numbers import to_finite_float
 from models.db_models import ChatMessage, ChatSession, ChatTurn, Execution, Report, Usage
 
 
@@ -47,13 +48,7 @@ def _as_int(value: Any) -> Optional[int]:
         return None
 
 
-def _as_float(value: Any) -> Optional[float]:
-    if value is None or value == "":
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
+_as_float = to_finite_float
 
 
 def _summarize_reports_for_executions(db: Session, execution_ids: list[int]) -> dict[int, dict[str, Any]]:

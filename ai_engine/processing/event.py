@@ -5,6 +5,8 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, computed_field
 
+from ai_engine.processing.numbers import to_finite_float
+
 EventDomain = Literal["price_technical", "news_information", "fundamental"]
 EventStrength = Literal["low", "medium", "high"]
 
@@ -118,14 +120,7 @@ def _parse_date(value: Any) -> Optional[datetime]:
         return None
 
 
-def _as_float(value: Any) -> Optional[float]:
-    try:
-        out = float(value)
-    except (TypeError, ValueError):
-        return None
-    if out != out:
-        return None
-    return out
+_as_float = to_finite_float
 
 
 def _safe_pct_change(new_val: Optional[float], old_val: Optional[float]) -> Optional[float]:

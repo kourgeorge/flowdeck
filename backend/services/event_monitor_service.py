@@ -28,6 +28,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ai_engine.llm_provider import configured_provider
+from ai_engine.processing.numbers import to_finite_float
 from config import ALL_ANALYSTS
 from models.db_models import Execution, Report, Subscription
 from services import token_service
@@ -71,13 +72,7 @@ def should_rerun(current_score: float, baseline_score: float) -> Tuple[bool, str
     return (True, "signal_spike")
 
 
-def _as_float(value: Any) -> Optional[float]:
-    try:
-        if value is None:
-            return None
-        return float(value)
-    except (TypeError, ValueError):
-        return None
+_as_float = to_finite_float
 
 
 def select_monitor_universe(db: Session, *, limit: int = MAX_TICKERS_PER_RUN) -> List[str]:
