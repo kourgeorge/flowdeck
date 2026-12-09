@@ -73,6 +73,16 @@ async def _get_quote_or_503(ticker: str):
         raise quote_provider_unavailable_error()
 
 
+async def _fundamentals_or_503(fn, *args, **kwargs):
+    # Yahoo down while fetching fundamentals/statements/charts raises a subclass of
+    # QuoteProviderUnavailable (T-211). Answer the same retryable 503 as the quote, not a
+    # 200 with empty data that callers read as "this company has no financials".
+    try:
+        return await asyncio.to_thread(fn, *args, **kwargs)
+    except QuoteProviderUnavailable:
+        raise quote_provider_unavailable_error()
+
+
 async def _ensure_ticker_exists(ticker: str) -> None:
     """Raise 404 with standard detail if the ticker has no quote (does not exist),
     or 503 if the quote provider could not be reached."""
@@ -404,7 +414,7 @@ async def data_fund_info(ticker: str):
 async def data_fundamentals(ticker: str):
     """Get fundamental data for a ticker."""
     await _ensure_ticker_exists(ticker)
-    return await asyncio.to_thread(_gateway().get_fundamentals, ticker)
+    return await _fundamentals_or_503(_gateway().get_fundamentals, ticker)
 
 
 @fundamentals_router.get(
@@ -421,8 +431,8 @@ async def data_financial_statements(
     """Get balance sheet, cashflow, and/or income statement."""
     await _ensure_ticker_exists(ticker)
     gw = _gateway()
-    return await asyncio.to_thread(
-        lambda: gw.get_financial_statements(ticker, statement_type=statement_type, freq=freq)
+    return await _fundamentals_or_503(
+        gw.get_financial_statements, ticker, statement_type=statement_type, freq=freq
     )
 
 
@@ -438,7 +448,7 @@ async def data_financial_charts(
 ):
     """Get chart-ready time series for fundamentals (Revenue, EPS, Debt, FCF, etc.)."""
     await _ensure_ticker_exists(ticker)
-    return await asyncio.to_thread(_gateway().get_financial_charts, ticker, freq)
+    return await _fundamentals_or_503(_gateway().get_financial_charts, ticker, freq)
 
 
 @market_data_router.get(

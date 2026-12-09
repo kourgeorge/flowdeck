@@ -6,6 +6,18 @@ import yfinance as yf
 import pandas as pd
 
 from .yf_session import close_orphaned_price_history_session, get_yf_session
+from .quote import QuoteProviderUnavailable, _is_not_found_error
+
+
+class FundamentalsProviderUnavailable(QuoteProviderUnavailable):
+    """Yahoo could not be reached for fundamentals, statements or charts. Kept apart from an
+    empty answer because market.py caches these for 24h: one timeout or rate limit used to be
+    stored as "no fundamentals", and valuation then refused every analysis of that ticker for
+    the rest of the day (T-211). Subclasses the quote error so routers answer the same 503."""
+
+
+def _provider_unavailable(what: str, ticker: str, exc: BaseException) -> FundamentalsProviderUnavailable:
+    return FundamentalsProviderUnavailable(f"{what} unavailable for {ticker.upper()}: {type(exc).__name__}: {exc}")
 
 # Make stockstats import optional - only needed for technical indicators
 try:
@@ -415,7 +427,14 @@ def get_fundamentals_core(
     try:
         ticker_obj = yf.Ticker(ticker.upper(), session=get_yf_session())
         info = ticker_obj.info
+    except Exception as e:
+        # Yahoo's own 404 means the symbol is unknown, a real "no data". Anything else is
+        # an outage and must not look like an empty ticker (T-211).
+        if _is_not_found_error(e):
+            return {}
+        raise _provider_unavailable("fundamentals", ticker, e) from e
 
+    try:
         if not info:
             return {}
         
@@ -1205,6 +1224,10 @@ def get_financial_statements(
             cf_ann, cf_qtr = t.cashflow, t.quarterly_cashflow
             inc_ann, inc_qtr = t.income_stmt, t.quarterly_income_stmt
     except Exception as e:
+        # Only Yahoo's 404 (unknown symbol) is a real answer; an outage raises so it is
+        # not cached for 24h as "error" statements (T-211).
+        if not _is_not_found_error(e):
+            raise _provider_unavailable("financial statements", ticker, e) from e
         for key in ["balance_sheet", "cashflow", "income_statement"]:
             if statement_type in ("all", key):
                 result["statements"][key] = {"format": "error", "data": str(e)}
@@ -1290,6 +1313,9 @@ def get_financial_charts(ticker: str, freq: str = "annual") -> dict:
         else:
             bs, cf, inc = t.balance_sheet, t.cashflow, t.income_stmt
     except Exception as e:
+        # Same 24h-cache trap as statements: an outage raises, only a 404 is "no data" (T-211).
+        if not _is_not_found_error(e):
+            raise _provider_unavailable("financial charts", ticker, e) from e
         return {**empty_resp, "error": str(e)}
     if inc.empty and bs.empty and cf.empty:
         return {**empty_resp, "error": "No financial statement data"}

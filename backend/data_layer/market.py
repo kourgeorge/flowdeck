@@ -253,23 +253,23 @@ class MarketDataLayer:
     def get_fund_info(self, ticker: str) -> Dict[str, Any]:
         return _cached(f"fund_info:{ticker.upper()}", DATA_CACHE_TTL_FUND_INFO, lambda: yf_get_fund_info(ticker))
 
+    # The three fetchers below raise FundamentalsProviderUnavailable when Yahoo is down,
+    # and the cache never stores an exception, so the next call retries. Before T-211 one
+    # timeout was cached for 24h as empty/"error" data. v2 skips entries v1 saved that way.
     def get_fundamentals(self, ticker: str) -> Dict[str, Any]:
         def fetch():
             tu = ticker.upper()
             curr = datetime.now().strftime("%Y-%m-%d")
-            try:
-                data = yf_get_fundamentals_core(tu, curr)
-                return {"ticker": tu, "date": curr, "fundamentals": data}
-            except Exception as e:
-                return {"ticker": tu, "date": curr, "fundamentals": {}, "error": str(e)}
-        return _cached(f"fundamentals:{ticker.upper()}", DATA_CACHE_TTL_FUNDAMENTALS, fetch)
+            data = yf_get_fundamentals_core(tu, curr)
+            return {"ticker": tu, "date": curr, "fundamentals": data}
+        return _cached(f"fundamentals:v2:{ticker.upper()}", DATA_CACHE_TTL_FUNDAMENTALS, fetch)
 
     def get_financial_statements(self, ticker: str, statement_type: str = "all", freq: str = "quarterly") -> Dict[str, Any]:
-        return _cached(f"fs:{ticker.upper()}:{statement_type}:{freq}", DATA_CACHE_TTL_FINANCIAL_STATEMENTS,
+        return _cached(f"fs:v2:{ticker.upper()}:{statement_type}:{freq}", DATA_CACHE_TTL_FINANCIAL_STATEMENTS,
                       lambda: yf_get_financial_statements(ticker, statement_type=statement_type, freq=freq))
 
     def get_financial_charts(self, ticker: str, freq: str = "annual") -> Dict[str, Any]:
-        return _cached(f"charts:{ticker.upper()}:{freq}", DATA_CACHE_TTL_FINANCIAL_CHARTS,
+        return _cached(f"charts:v2:{ticker.upper()}:{freq}", DATA_CACHE_TTL_FINANCIAL_CHARTS,
                       lambda: yf_get_financial_charts(ticker, freq=freq))
 
     def get_ticker_data(self, ticker: str, start_date: str, end_date: str) -> str:

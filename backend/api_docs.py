@@ -174,7 +174,7 @@ No published rate limits exist today. Back off on 5xx rather than assuming a spe
 | 403 | Signed-in session required (API key used on a session-only route) | `"This action needs a signed-in session. ..."` |
 | 404 | Ticker or resource not found | `"Ticker 'ZZZZ' not found. Check the symbol and try again."` |
 | 500 | Server-side failure | e.g. analysis pipeline failed to start |
-| 503 | Market data provider unavailable -- we could not check the ticker, so it is **not** a "not found"; retry shortly | `"Market data provider unavailable, try again shortly"` |
+| 503 | Market data provider unavailable -- we could not check the ticker or fetch its data (e.g. fundamentals, financial statements, financial charts), so it is **not** a "not found" or "no data"; retry after `Retry-After` seconds | `"Market data provider unavailable, try again shortly"` |
 | 504 | Upstream section timed out | retry with a smaller `limit` or a shorter `range` |
 
 ## Streaming surfaces
@@ -351,7 +351,8 @@ def data_responses(
         responses[200] = {"content": {"application/json": {"example": example}}}
     if ticker_404:
         responses[404] = {"content": {"application/json": {"example": ERR_404_TICKER}}}
-        # The same quote lookup that gives the 404 gives this when the provider is down.
+        # The same quote lookup that gives the 404 gives this when the provider is down;
+        # fundamentals/statements/charts also give it when their own Yahoo fetch fails (T-211).
         responses[503] = {"content": {"application/json": {"example": ERR_503_PROVIDER}}}
     if auth:
         responses[401] = {"content": {"application/json": {"example": ERR_401}}}

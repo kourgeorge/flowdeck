@@ -69,7 +69,11 @@ def _has_fundamental_data(ticker: str) -> bool:
         if not isinstance(fundamentals, dict) or not fundamentals:
             return False
         return bool(_FUNDAMENTALS_MEANINGFUL_KEYS & set(fundamentals.keys()))
-    except Exception:
+    except Exception as e:
+        # Includes Yahoo being down (FundamentalsProviderUnavailable, T-211): the run is
+        # already charged, so skip the fundamentals analyst like missing data rather than
+        # crash it. The failure is not cached, so the next analysis retries Yahoo.
+        logger.warning("Fundamentals check failed ticker=%s: %s: %s", ticker, type(e).__name__, e)
         return False
 
 
