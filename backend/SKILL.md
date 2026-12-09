@@ -911,10 +911,12 @@ event probability has no stock-return direction. Read each market on its own. Ti
 keeps the top 30 by relevance.
 
 If Polymarket itself is down, the answer means "try later", not "no markets":
-`/markets/relevant/{ticker}` and `/markets/trending` return **503** with
+`/markets/relevant/{ticker}`, `/markets/trending`, `/market/{market_id}` and
+`/market/{market_id}/history` return **503** with
 `{"detail": "Polymarket data temporarily unavailable"}` and a `Retry-After: 30` header, and
 `/ticker/{ticker}` still returns 200 but with `"error": "Polymarket data temporarily unavailable"` and an
-empty `top_markets`. Only an empty list without that error means no markets matched.
+empty `top_markets`. Only an empty list without that error means no markets matched, and on the two
+`/market/{market_id}` routes only a **404** means the market ID is unknown.
 
 ---
 

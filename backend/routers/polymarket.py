@@ -319,7 +319,8 @@ async def health_check():
 # Optional: Market details endpoint
 @router.get(
     "/market/{market_id}",
-    summary="Get detailed information about a specific market"
+    summary="Get detailed information about a specific market",
+    responses=POLYMARKET_UNAVAILABLE_RESPONSES,
 )
 async def get_market_details(
     market_id: str,
@@ -340,7 +341,13 @@ async def get_market_details(
     try:
         market = await asyncio.to_thread(polymarket_vendor.get_market_details, market_id)
         return polymarket_vendor.format_market_for_display(market)
-        
+
+    except PolymarketUnavailableError as e:
+        # Must come before the PolymarketAPIError branch (its parent): a 404
+        # "Market not found" for an outage told clients the ID was wrong, so
+        # they never retried (T-228).
+        logger.warning(f"Polymarket unavailable fetching market {market_id}: {e}")
+        raise _polymarket_unavailable_error(e)
     except polymarket_vendor.PolymarketAPIError as e:
         logger.error(f"Error fetching market {market_id}: {e}")
         raise HTTPException(
@@ -358,7 +365,8 @@ async def get_market_details(
 # Optional: Market history endpoint
 @router.get(
     "/market/{market_id}/history",
-    summary="Get historical probability data for a market"
+    summary="Get historical probability data for a market",
+    responses=POLYMARKET_UNAVAILABLE_RESPONSES,
 )
 async def get_market_history(
     market_id: str,
@@ -393,7 +401,11 @@ async def get_market_history(
             "end_date": end_date,
             "history": history
         }
-        
+
+    except PolymarketUnavailableError as e:
+        # Before the PolymarketAPIError branch, as in get_market_details (T-228).
+        logger.warning(f"Polymarket unavailable fetching history for {market_id}: {e}")
+        raise _polymarket_unavailable_error(e)
     except polymarket_vendor.PolymarketAPIError as e:
         logger.error(f"Error fetching history for market {market_id}: {e}")
         raise HTTPException(

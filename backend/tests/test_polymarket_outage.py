@@ -325,3 +325,77 @@ def test_session_does_not_sleep_out_polymarkets_retry_after(monkeypatch, polymar
         polymarket_vendor._make_request(f"{polymarket_vendor.POLYMARKET_API_BASE_URL}/markets")
     assert time.monotonic() - started < 3
     assert info.value.retry_after == 5
+
+
+# The market details and history routes used to turn every Polymarket error,
+# outages included, into 404 "Market not found", so clients took the ID for
+# wrong and never retried (T-228).
+MARKET_ROUTES = ["/api/polymarket/market/0xabc", "/api/polymarket/market/0xabc/history"]
+
+
+@pytest.mark.parametrize("status,headers,expected_retry_after", OUTAGE_ANSWERS)
+@pytest.mark.parametrize("path", MARKET_ROUTES)
+def test_market_routes_answer_503_on_5xx_and_429(monkeypatch, path, status, headers, expected_retry_after):
+    _patch_http(monkeypatch, _answer(status, headers))
+    response = _get(_app(monkeypatch, _service(monkeypatch)), path)
+    assert response.status_code == 503
+    assert response.headers.get("Retry-After") == expected_retry_after
+    assert response.json()["detail"] == "Polymarket data temporarily unavailable"
+
+
+@pytest.mark.parametrize("path", MARKET_ROUTES)
+def test_market_routes_answer_503_on_connection_refused(monkeypatch, path):
+    _patch_http(monkeypatch, _connection_refused)
+    response = _get(_app(monkeypatch, _service(monkeypatch)), path)
+    assert response.status_code == 503
+    assert response.headers.get("Retry-After") == "30"
+
+
+@pytest.mark.parametrize("path", MARKET_ROUTES)
+def test_market_routes_still_answer_404_for_an_unknown_market(monkeypatch, path):
+    _patch_http(monkeypatch, _answer(404))
+    response = _get(_app(monkeypatch, _service(monkeypatch)), path)
+    assert response.status_code == 404
+    assert "not found" in response.json()["detail"].lower()
+    assert "Retry-After" not in response.headers
+
+
+@pytest.mark.parametrize("status,headers,expected_retry_after", REAL_OUTAGE_ANSWERS)
+@pytest.mark.parametrize("path", MARKET_ROUTES)
+def test_real_server_outage_gives_503_on_market_routes(
+    monkeypatch, polymarket_server, path, status, headers, expected_retry_after
+):
+    polymarket_server.update(status=status, headers=headers)
+    response = _get(_app(monkeypatch, _service(monkeypatch)), path)
+    assert response.status_code == 503
+    assert response.headers.get("Retry-After") == expected_retry_after
+
+
+@pytest.mark.parametrize("path", MARKET_ROUTES)
+def test_real_server_404_still_reads_as_market_not_found(monkeypatch, polymarket_server, path):
+    polymarket_server.update(status=404)
+    response = _get(_app(monkeypatch, _service(monkeypatch)), path)
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize("path", ["/api/polymarket/market/{market_id}", "/api/polymarket/market/{market_id}/history"])
+def test_openapi_lists_the_polymarket_503_on_market_routes(path):
+    app = FastAPI()
+    app.include_router(polymarket_router.router)
+    response_503 = app.openapi()["paths"][path]["get"]["responses"]["503"]
+    example = response_503["content"]["application/json"]["example"]
+    assert example["detail"] == polymarket_router.POLYMARKET_UNAVAILABLE_DETAIL
+
+
+def test_docs_list_the_market_routes_under_the_outage_answer():
+    from pathlib import Path
+
+    import api_docs
+
+    backend = Path(__file__).resolve().parents[1]
+    skill = (backend / "SKILL.md").read_text()
+    outage = skill[skill.index("If Polymarket itself is down"):]
+    outage = outage[: outage.index("---")]
+    assert "/market/{market_id}`" in outage and "/market/{market_id}/history" in outage
+    row_503 = next(line for line in Path(api_docs.__file__).read_text().splitlines() if line.startswith("| 503 |"))
+    assert "/market/{market_id}/history" in row_503
