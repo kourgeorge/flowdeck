@@ -146,6 +146,62 @@ def _download_column(data: Any, ticker: str, field: str) -> Optional[Any]:
     return data[field] if field in data.columns else None
 
 
+_MARKET_STATUS = {
+    "REGULAR": "OPEN",
+    "CLOSED": "CLOSED",
+    "PRE": "PRE_MARKET",
+    "POST": "AFTER_HOURS",
+}
+
+
+def _market_status(state: Any) -> str:
+    """Map Yahoo's marketState (yfinance and yahooquery use the same values) to our status."""
+    return _MARKET_STATUS.get(str(state).upper(), "UNKNOWN")
+
+
+def _close_only_quote(ticker: str, current: float, prev: Any, vol: Optional[int]) -> TickerQuote:
+    """Quote built from daily bars alone: a close, an optional earlier close and a volume."""
+    prev, change, change_pct = _change_vs(current, prev)
+    return TickerQuote(
+        ticker=ticker,
+        current_price=round(current, 2),
+        daily_change=change,
+        daily_change_percent=change_pct,
+        bid_price=None,
+        ask_price=None,
+        bid_size=None,
+        ask_size=None,
+        volume=vol,
+        previous_close=prev,
+        day_high=None,
+        day_low=None,
+        fifty_two_week_high=None,
+        fifty_two_week_low=None,
+        market_status="UNKNOWN",
+        last_update_time=datetime.now(),
+        currency=None,
+    )
+
+
+def _range_base_close(series: Any, offset: Optional[int]) -> Optional[float]:
+    """Close the range change is measured from: `offset` bars back (or the first bar when the
+    history is shorter), or for "ytd" (offset None) the first close of this year, else the first bar.
+    """
+    if len(series) < 2:
+        # One bar: there is no earlier close to compare with (T-186).
+        return None
+    if offset is not None:
+        return _safe_float(series.iloc[-offset]) if len(series) >= offset else _safe_float(series.iloc[0])
+    yr = datetime.now().year
+    prev = None
+    for j in range(len(series)):
+        idx = series.index[j]
+        if hasattr(idx, "year") and idx.year == yr:
+            prev = _safe_float(series.iloc[j])
+            break
+    return prev or _safe_float(series.iloc[0])
+
+
 def get_quote(ticker: str) -> Optional[Dict[str, Any]]:
     """Get current quote for a ticker. Uses yfinance with yahooquery fallback."""
     q = _get_quote_yfinance(ticker)
@@ -224,8 +280,8 @@ def _get_quote_yfinance(ticker: str) -> Optional[TickerQuote]:
         day_low = fast_info.get("dayLow") or info.get("dayLow") or info.get("regularMarketDayLow")
         fifty_two_week_high = info.get("fiftyTwoWeekHigh") or info.get("52WeekHigh")
         fifty_two_week_low = info.get("fiftyTwoWeekLow") or info.get("52WeekLow")
-        market_state = (info.get("marketState") or "").upper()
-        market_status = "OPEN" if market_state == "REGULAR" else "CLOSED" if market_state == "CLOSED" else "PRE_MARKET" if market_state == "PRE" else "AFTER_HOURS" if market_state == "POST" else "UNKNOWN"
+        # .upper() kept here so a non-string marketState still fails the quote as before.
+        market_status = _market_status((info.get("marketState") or "").upper())
         currency_raw = info.get("currency") or fast_info.get("currency")
         currency = currency_raw if isinstance(currency_raw, str) else None
 
@@ -276,29 +332,9 @@ def _get_quote_yahooquery(ticker: str) -> Optional[TickerQuote]:
             current = _safe_float(close_series.iloc[-1])
             if current is None or not _is_valid_price(current):
                 return None
-            prev, change, change_pct = _change_vs(
-                current, _safe_float(close_series.iloc[-2]) if len(close_series) >= 2 else None
-            )
+            prev = _safe_float(close_series.iloc[-2]) if len(close_series) >= 2 else None
             vol = _safe_int(df["volume"].iloc[-1]) if "volume" in df.columns and len(df) else None
-            return TickerQuote(
-                ticker=ticker,
-                current_price=round(current, 2),
-                daily_change=change,
-                daily_change_percent=change_pct,
-                bid_price=None,
-                ask_price=None,
-                bid_size=None,
-                ask_size=None,
-                volume=vol,
-                previous_close=prev,
-                day_high=None,
-                day_low=None,
-                fifty_two_week_high=None,
-                fifty_two_week_low=None,
-                market_status="UNKNOWN",
-                last_update_time=datetime.now(),
-                currency=None,
-            )
+            return _close_only_quote(ticker, current, prev, vol)
         price = per.get("price") if isinstance(per.get("price"), dict) else {}
         summary = per.get("summaryDetail") if isinstance(per.get("summaryDetail"), dict) else {}
         return _ticker_quote_from_yahooquery(ticker, price, summary)
@@ -333,8 +369,7 @@ def _ticker_quote_from_yahooquery(ticker: str, price: Dict, summary: Dict) -> Op
     state = (price.get("marketState") or "")
     if isinstance(state, dict):
         state = state.get("raw") or state.get("fmt") or ""
-    s = str(state).upper()
-    market_status = "OPEN" if s == "REGULAR" else "CLOSED" if s == "CLOSED" else "PRE_MARKET" if s == "PRE" else "AFTER_HOURS" if s == "POST" else "UNKNOWN"
+    market_status = _market_status(state)
     return TickerQuote(
         ticker=ticker.upper(),
         current_price=round(current_price, 2),
@@ -389,30 +424,10 @@ def _get_quotes_batch_yfinance(tickers: List[str]) -> Dict[str, Optional[TickerQ
                 current = _safe_float(valid.iloc[-1])
                 if current is None or not _is_valid_price(current):
                     continue
-                prev, daily_change, daily_change_percent = _change_vs(
-                    current, _safe_float(valid.iloc[-2]) if len(valid) >= 2 else None
-                )
+                prev = _safe_float(valid.iloc[-2]) if len(valid) >= 2 else None
                 vol_series = _download_column(data, t, "Volume")
                 vol = _safe_int(vol_series.iloc[-1]) if vol_series is not None else None
-                results[t] = TickerQuote(
-                    ticker=t,
-                    current_price=round(current, 2),
-                    daily_change=daily_change,
-                    daily_change_percent=daily_change_percent,
-                    bid_price=None,
-                    ask_price=None,
-                    bid_size=None,
-                    ask_size=None,
-                    volume=vol,
-                    previous_close=prev,
-                    day_high=None,
-                    day_low=None,
-                    fifty_two_week_high=None,
-                    fifty_two_week_low=None,
-                    market_status="UNKNOWN",
-                    last_update_time=datetime.now(),
-                    currency=None,
-                )
+                results[t] = _close_only_quote(t, current, prev, vol)
             except Exception as e:
                 logger.warning("Parse batch quote failed for %s: %s", t, e)
     except Exception as e:
@@ -503,42 +518,10 @@ def _get_quotes_batch_with_range_yfinance(
                     current = _safe_float(valid.iloc[-1])
                     if current is None or not _is_valid_price(current):
                         continue
-                    if offset is not None and len(valid) >= 2:
-                        prev = _safe_float(valid.iloc[-offset]) if len(valid) >= offset else _safe_float(valid.iloc[0])
-                    elif len(valid) >= 2:
-                        yr = datetime.now().year
-                        prev = None
-                        for j in range(len(valid)):
-                            idx = valid.index[j]
-                            if hasattr(idx, "year") and idx.year == yr:
-                                prev = _safe_float(valid.iloc[j])
-                                break
-                        prev = prev or _safe_float(valid.iloc[0])
-                    else:
-                        # One bar: there is no earlier close to compare with (T-186).
-                        prev = None
-                    prev, change, change_pct = _change_vs(current, prev)
+                    prev = _range_base_close(valid, offset)
                     vol_series = _download_column(data, t, "Volume")
                     vol = _safe_int(vol_series.iloc[-1]) if vol_series is not None else None
-                    results[t] = TickerQuote(
-                        ticker=t,
-                        current_price=round(current, 2),
-                        daily_change=change,
-                        daily_change_percent=change_pct,
-                        bid_price=None,
-                        ask_price=None,
-                        bid_size=None,
-                        ask_size=None,
-                        volume=vol,
-                        previous_close=prev,
-                        day_high=None,
-                        day_low=None,
-                        fifty_two_week_high=None,
-                        fifty_two_week_low=None,
-                        market_status="UNKNOWN",
-                        last_update_time=datetime.now(),
-                        currency=None,
-                    )
+                    results[t] = _close_only_quote(t, current, prev, vol)
                 except Exception as e:
                     logger.warning("Range quote parse failed for %s: %s", t, e)
         except FuturesTimeoutError:
@@ -585,45 +568,13 @@ def _get_quotes_batch_with_range_yahooquery(
                     current = _safe_float(close_series.iloc[-1])
                     if current is None or not _is_valid_price(current):
                         continue
-                    if offset is not None and len(close_series) >= 2:
-                        prev = _safe_float(close_series.iloc[-offset]) if len(close_series) >= offset else _safe_float(close_series.iloc[0])
-                    elif len(close_series) >= 2:
-                        yr = datetime.now().year
-                        prev = None
-                        for j in range(len(close_series)):
-                            idx = close_series.index[j]
-                            if hasattr(idx, "year") and idx.year == yr:
-                                prev = _safe_float(close_series.iloc[j])
-                                break
-                        prev = prev or _safe_float(close_series.iloc[0])
-                    else:
-                        # One bar: there is no earlier close to compare with (T-186).
-                        prev = None
-                    prev, change, change_pct = _change_vs(current, prev)
+                    prev = _range_base_close(close_series, offset)
                     vol = None
                     if has_multi and "volume" in sub.columns:
                         vol = _safe_int(sub["volume"].iloc[-1])
                     elif not has_multi and "volume" in df.columns:
                         vol = _safe_int(df["volume"].iloc[-1])
-                    results[t] = TickerQuote(
-                        ticker=t,
-                        current_price=round(current, 2),
-                        daily_change=change,
-                        daily_change_percent=change_pct,
-                        bid_price=None,
-                        ask_price=None,
-                        bid_size=None,
-                        ask_size=None,
-                        volume=vol,
-                        previous_close=prev,
-                        day_high=None,
-                        day_low=None,
-                        fifty_two_week_high=None,
-                        fifty_two_week_low=None,
-                        market_status="UNKNOWN",
-                        last_update_time=datetime.now(),
-                        currency=None,
-                    )
+                    results[t] = _close_only_quote(t, current, prev, vol)
                 except Exception:
                     pass
         except Exception:
