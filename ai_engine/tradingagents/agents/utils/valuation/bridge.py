@@ -14,7 +14,7 @@ from .common import (
 def _build_valuation_bridge(
     current_price: float,
     fair_value_base: float,
-    dcf_base: float,
+    dcf_base: Optional[float],
     pe_comps_base: Optional[float],
     ev_ebitda_base: Optional[float],
     method_weights: Optional[Dict[str, float]] = None,
@@ -44,12 +44,13 @@ def _build_valuation_bridge(
             "fair_value": fair_value_base,
         }
 
-    # Calculate actual contributions from each method
-    dcf_contribution = max(dcf_base - current_price, 0.0)
+    # Calculate actual contributions from each method. A left-out DCF (None,
+    # no positive equity value) adds no growth premium.
+    dcf_contribution = max(dcf_base - current_price, 0.0) if dcf_base is not None else 0.0
     comps_contribution = max(avg_comps_base - current_price, 0.0)
     
     # Determine which driver is dominant
-    if dcf_base > avg_comps_base:
+    if dcf_base is not None and dcf_base > avg_comps_base:
         # DCF-driven: Growth is the primary driver
         # Growth premium = DCF upside
         growth_premium = dcf_contribution
@@ -112,7 +113,7 @@ def _build_sensitivity_analysis(
     shares_outstanding: float,
     pe_comps_base: Optional[float],
     ev_ebitda_base: Optional[float],
-    dcf_base: float,
+    dcf_base: Optional[float],
     base_ev_multiple: float,
     ebitda: Optional[float],
     beta: float = 1.0,
@@ -128,6 +129,11 @@ def _build_sensitivity_analysis(
         growth_samples: List of growth rate samples for volatility calculation
     """
     method_weights = method_weights or DEFAULT_METHOD_WEIGHTS
+    # DCF left out (no positive equity value, T-209): its weight is 0, so the
+    # FCF growth / WACC / terminal growth rows cannot move fair value. Leave
+    # them out like the exit-multiple row rather than show flat ranges.
+    dcf_included = dcf_base is not None
+    dcf_for_blend = dcf_base if dcf_included else 0.0
 
     def weighted_from_dcf(dcf_value: float) -> float:
         return _weighted_base_value(dcf_value, pe_comps_base, ev_ebitda_base, method_weights)
@@ -208,8 +214,8 @@ def _build_sensitivity_analysis(
     if exit_multiple_included:
         exit_low_ev = max((((ebitda * (base_ev_multiple - exit_multiple_delta)) - net_debt) / shares_outstanding), 0.01)
         exit_high_ev = max((((ebitda * (base_ev_multiple + exit_multiple_delta)) - net_debt) / shares_outstanding), 0.01)
-        exit_fv_low = _weighted_base_value(dcf_base, pe_comps_base, exit_low_ev, method_weights)
-        exit_fv_high = _weighted_base_value(dcf_base, pe_comps_base, exit_high_ev, method_weights)
+        exit_fv_low = _weighted_base_value(dcf_for_blend, pe_comps_base, exit_low_ev, method_weights)
+        exit_fv_high = _weighted_base_value(dcf_for_blend, pe_comps_base, exit_high_ev, method_weights)
 
     # Calculate fair value ranges
     fcf_fv_low = min(weighted_from_dcf(fcf_low), weighted_from_dcf(fcf_high))
@@ -220,10 +226,10 @@ def _build_sensitivity_analysis(
     tg_fv_high = max(weighted_from_dcf(tg_low), weighted_from_dcf(tg_high))
 
     # Calculate base fair value for percentage calculations
-    base_fv = _weighted_base_value(dcf_base, pe_comps_base, ev_ebitda_base, method_weights)
+    base_fv = _weighted_base_value(dcf_for_blend, pe_comps_base, ev_ebitda_base, method_weights)
     
     return {
-        "fcf_growth_rate": {
+        "fcf_growth_rate": None if not dcf_included else {
             "parameter_name": "FCF Growth Rate",
             "base_value": round(base_growth, 4),
             "delta_absolute": round(growth_delta, 4),
@@ -234,7 +240,7 @@ def _build_sensitivity_analysis(
             "fair_value_high": round(fcf_fv_high, 2),
             "fair_value_range_pct": round(((fcf_fv_high - fcf_fv_low) / base_fv * 100) if base_fv > 0 else 0, 2),
         },
-        "wacc": {
+        "wacc": None if not dcf_included else {
             "parameter_name": "WACC",
             "base_value": round(wacc_base, 4),
             "delta_absolute": round(wacc_delta, 4),
@@ -245,7 +251,7 @@ def _build_sensitivity_analysis(
             "fair_value_high": round(wacc_fv_high, 2),
             "fair_value_range_pct": round(((wacc_fv_high - wacc_fv_low) / base_fv * 100) if base_fv > 0 else 0, 2),
         },
-        "terminal_growth": {
+        "terminal_growth": None if not dcf_included else {
             "parameter_name": "Terminal Growth Rate",
             "base_value": round(terminal_growth_base, 4),
             "delta_absolute": round(terminal_delta, 4),
