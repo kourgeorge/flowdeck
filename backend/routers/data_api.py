@@ -25,12 +25,14 @@ from api_docs import (
     ERR_404_REPORT_RUN,
     ERR_404_TICKER,
     ERR_504_SECTION,
+    QUOTE_PROVIDER_UNAVAILABLE_DETAIL,
     data_responses,
 )
 from api_docs_examples import EXAMPLES as _EVENTS_EXAMPLES
 from auth import get_current_user
 from ai_engine.processing.event import future_events_unavailable
 from data_layer import get_data_gateway
+from data_layer.vendors.quote import QuoteProviderUnavailable
 from services.share_service import get_share_url
 
 logger = logging.getLogger(__name__)
@@ -62,10 +64,20 @@ def _ticker_not_found_detail(ticker: str) -> str:
     return f"Ticker '{ticker}' not found. Check the symbol and try again."
 
 
+async def _get_quote_or_503(ticker: str):
+    # A Yahoo outage is not a missing ticker: answering 404 made agents drop real symbols
+    # like AAPL instead of retrying (T-203).
+    try:
+        return await asyncio.to_thread(_gateway().get_quote, ticker)
+    except QuoteProviderUnavailable:
+        raise HTTPException(status_code=503, detail=QUOTE_PROVIDER_UNAVAILABLE_DETAIL)
+
+
 async def _ensure_ticker_exists(ticker: str) -> None:
-    """Raise 404 with standard detail if the ticker has no quote (does not exist)."""
+    """Raise 404 with standard detail if the ticker has no quote (does not exist),
+    or 503 if the quote provider could not be reached."""
     t = ticker.upper()
-    quote = await asyncio.to_thread(_gateway().get_quote, t)
+    quote = await _get_quote_or_503(t)
     if quote is None:
         raise HTTPException(status_code=404, detail=_ticker_not_found_detail(t))
 
@@ -78,7 +90,7 @@ async def _ensure_ticker_exists(ticker: str) -> None:
 )
 async def data_quote(ticker: str):
     """Get current market quote for a ticker."""
-    result = await asyncio.to_thread(_gateway().get_quote, ticker)
+    result = await _get_quote_or_503(ticker)
     if result is None:
         raise HTTPException(status_code=404, detail=_ticker_not_found_detail(ticker))
     return result

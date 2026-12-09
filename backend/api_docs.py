@@ -174,6 +174,7 @@ No published rate limits exist today. Back off on 5xx rather than assuming a spe
 | 403 | Signed-in session required (API key used on a session-only route) | `"This action needs a signed-in session. ..."` |
 | 404 | Ticker or resource not found | `"Ticker 'ZZZZ' not found. Check the symbol and try again."` |
 | 500 | Server-side failure | e.g. analysis pipeline failed to start |
+| 503 | Market data provider unavailable -- we could not check the ticker, so it is **not** a "not found"; retry shortly | `"Market data provider unavailable, try again shortly"` |
 | 504 | Upstream section timed out | retry with a smaller `limit` or a shorter `range` |
 
 ## Streaming surfaces
@@ -257,6 +258,10 @@ ERR_402: Dict[str, Any] = {
 ERR_404_TICKER: Dict[str, Any] = {
     "detail": "Ticker 'ZZZZ' not found. Check the symbol and try again."
 }
+# Sent instead of the 404 above when the quote provider (Yahoo) itself is down: during an
+# outage every symbol, AAPL included, used to come back "not found" and callers gave up (T-203).
+QUOTE_PROVIDER_UNAVAILABLE_DETAIL = "Market data provider unavailable, try again shortly"
+ERR_503_PROVIDER: Dict[str, Any] = {"detail": QUOTE_PROVIDER_UNAVAILABLE_DETAIL}
 ERR_400_REPORT_DATE: Dict[str, Any] = {
     "detail": "Invalid date '2026-13-45'. Use YYYY-MM-DD or a numeric analysis_run_id."
 }
@@ -296,6 +301,8 @@ def data_responses(
         responses[200] = {"content": {"application/json": {"example": example}}}
     if ticker_404:
         responses[404] = {"content": {"application/json": {"example": ERR_404_TICKER}}}
+        # The same quote lookup that gives the 404 gives this when the provider is down.
+        responses[503] = {"content": {"application/json": {"example": ERR_503_PROVIDER}}}
     if auth:
         responses[401] = {"content": {"application/json": {"example": ERR_401}}}
     if extra:

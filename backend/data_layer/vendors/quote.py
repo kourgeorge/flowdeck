@@ -202,11 +202,44 @@ def _range_base_close(series: Any, offset: Optional[int]) -> Optional[float]:
     return prev or _safe_float(series.iloc[0])
 
 
+class QuoteProviderUnavailable(Exception):
+    """Every quote provider failed with a network/provider error, so we cannot tell whether the
+    ticker exists. Kept apart from None (Yahoo answered, no such ticker) because during a Yahoo
+    outage the data API answered 404 "Ticker not found" even for AAPL, and agents took that as
+    final instead of retrying (T-203)."""
+
+
+class _ProviderFailed(Exception):
+    """Internal: one provider raised something other than Yahoo's own HTTP 404."""
+
+
+def _is_not_found_error(exc: BaseException) -> bool:
+    # Yahoo answers an unknown symbol with HTTP 404; that is a real "not found", not an outage.
+    response = getattr(exc, "response", None)
+    if getattr(response, "status_code", None) == 404:
+        return True
+    msg = str(exc)
+    return "HTTP Error 404" in msg or "404 Client Error" in msg
+
+
 def get_quote(ticker: str) -> Optional[Dict[str, Any]]:
-    """Get current quote for a ticker. Uses yfinance with yahooquery fallback."""
-    q = _get_quote_yfinance(ticker)
+    """Get current quote for a ticker. Uses yfinance with yahooquery fallback.
+
+    None means a provider answered and there is no valid price (ticker not found).
+    Raises QuoteProviderUnavailable when no provider answered at all.
+    """
+    yf_failed = False
+    try:
+        q = _get_quote_yfinance(ticker, raise_on_error=True)
+    except _ProviderFailed:
+        q, yf_failed = None, True
     if q is None:
-        q = _get_quote_yahooquery(ticker)
+        try:
+            q = _get_quote_yahooquery(ticker, raise_on_error=True)
+        except _ProviderFailed:
+            if yf_failed:
+                raise QuoteProviderUnavailable(f"quote providers unavailable for {ticker.upper()}")
+            q = None
     return q.model_dump() if q is not None else None
 
 
@@ -243,7 +276,7 @@ def get_quotes_batch_with_range(
     return {t: results[t].model_dump() if results.get(t) is not None else None for t in tickers_upper}
 
 
-def _get_quote_yfinance(ticker: str) -> Optional[TickerQuote]:
+def _get_quote_yfinance(ticker: str, raise_on_error: bool = False) -> Optional[TickerQuote]:
     ticker = ticker.upper()
     logger.info("Fetching quote from Yahoo (yfinance) for %s", ticker)
     try:
@@ -306,13 +339,18 @@ def _get_quote_yfinance(ticker: str) -> Optional[TickerQuote]:
         )
     except Exception as e:
         logger.warning("yfinance quote failed for %s: %s", ticker, e)
+        if raise_on_error and not _is_not_found_error(e):
+            raise _ProviderFailed(str(e)) from e
         return None
 
 
-def _get_quote_yahooquery(ticker: str) -> Optional[TickerQuote]:
+def _get_quote_yahooquery(ticker: str, raise_on_error: bool = False) -> Optional[TickerQuote]:
     try:
         from yahooquery import Ticker as YahooQueryTicker
     except ImportError:
+        # No fallback installed: it gave no answer, so it cannot confirm "not found" either.
+        if raise_on_error:
+            raise _ProviderFailed("yahooquery not installed")
         return None
     ticker = ticker.upper()
     logger.info("Fetching quote from Yahoo (yahooquery) for %s", ticker)
@@ -324,7 +362,9 @@ def _get_quote_yahooquery(ticker: str) -> Optional[TickerQuote]:
         per = raw.get(ticker) or raw.get(ticker.lower())
         if not isinstance(per, dict):
             df = tq.history(period="5d", interval="1d")
-            if df is None or df.empty or "close" not in getattr(df, "columns", []):
+            # yahooquery returns a dict (not a DataFrame) for an unknown symbol: Yahoo answered,
+            # so that is "not found", not a provider failure.
+            if not isinstance(df, pd.DataFrame) or df.empty or "close" not in df.columns:
                 return None
             close_series = df["close"].dropna()
             if len(close_series) < 1:
@@ -338,7 +378,9 @@ def _get_quote_yahooquery(ticker: str) -> Optional[TickerQuote]:
         price = per.get("price") if isinstance(per.get("price"), dict) else {}
         summary = per.get("summaryDetail") if isinstance(per.get("summaryDetail"), dict) else {}
         return _ticker_quote_from_yahooquery(ticker, price, summary)
-    except Exception:
+    except Exception as e:
+        if raise_on_error and not _is_not_found_error(e):
+            raise _ProviderFailed(str(e)) from e
         return None
 
 

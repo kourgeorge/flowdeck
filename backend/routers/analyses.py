@@ -11,7 +11,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from sqlalchemy.orm import Session
 
 import app_services
-from api_docs import ERR_402, ERR_404_TICKER
+from api_docs import ERR_402, ERR_404_TICKER, QUOTE_PROVIDER_UNAVAILABLE_DETAIL
 from auth import get_current_user, get_current_admin_user, decode_token
 from database import get_db, SessionLocal
 from models.db_models import User as UserModel
@@ -19,6 +19,7 @@ from services.analysis_service import AnalysisService
 from services.analysis_executor import AnalysisQueueFull
 from services import token_service
 from data_layer import get_data_gateway
+from data_layer.vendors.quote import QuoteProviderUnavailable
 from ai_engine.llm_provider import configured_provider
 from config import ALL_ANALYSTS
 from sync_major_stocks import get_missing_and_skipped, run_analyses_for_tickers
@@ -330,7 +331,11 @@ async def start_analysis(
         initiator_email = (current_user.email or "").strip() or None
 
         # Validate policy before any vendor access, charge, or background work.
-        quote = await asyncio.to_thread(get_data_gateway().get_quote, ticker)
+        try:
+            quote = await asyncio.to_thread(get_data_gateway().get_quote, ticker)
+        except QuoteProviderUnavailable:
+            # Can't check the ticker, so don't charge or start; 503 tells the caller to retry (T-203).
+            raise HTTPException(status_code=503, detail=QUOTE_PROVIDER_UNAVAILABLE_DETAIL)
         if quote is None:
             raise HTTPException(
                 status_code=404,
