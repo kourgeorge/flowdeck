@@ -115,7 +115,12 @@ START_ANALYSIS_RESPONSES: Dict[Union[int, str], Dict[str, Any]] = {
     402: {"content": {"application/json": {"example": ERR_402}}},
     404: {"content": {"application/json": {"example": ERR_404_TICKER}}},
     503: {
-        "description": "Analysis capacity is full. Retry after the Retry-After interval.",
+        "description": (
+            "Try again later; you are not charged. Two causes, both with a Retry-After header: "
+            "the market data provider is unavailable, so the ticker can't be checked "
+            "(`Market data provider unavailable, try again shortly`, Retry-After: 30), or "
+            "the analysis queue is full (the charge is refunded; Retry-After: 60)."
+        ),
         "content": {"application/json": {"example": {"detail": "Analysis queue is full. Please try again later."}}},
     },
     500: {
@@ -335,7 +340,10 @@ async def start_analysis(
             quote = await asyncio.to_thread(get_data_gateway().get_quote, ticker)
         except QuoteProviderUnavailable:
             # Can't check the ticker, so don't charge or start; 503 tells the caller to retry (T-203).
-            raise HTTPException(status_code=503, detail=QUOTE_PROVIDER_UNAVAILABLE_DETAIL)
+            # 30s, not the queue-full 60s: a provider blip usually clears sooner (T-206).
+            raise HTTPException(
+                status_code=503, detail=QUOTE_PROVIDER_UNAVAILABLE_DETAIL, headers={"Retry-After": "30"}
+            )
         if quote is None:
             raise HTTPException(
                 status_code=404,

@@ -458,7 +458,9 @@ def _get_ticker_page_sync(ticker: str, include_cost: bool = False) -> TickerPage
         quote_data = gw.get_quote(ticker)
     except QuoteProviderUnavailable:
         # Provider down: say so instead of 404, which reads as "this ticker doesn't exist" (T-203).
-        raise HTTPException(status_code=503, detail=QUOTE_PROVIDER_UNAVAILABLE_DETAIL)
+        raise HTTPException(
+            status_code=503, detail=QUOTE_PROVIDER_UNAVAILABLE_DETAIL, headers={"Retry-After": "30"}
+        )
     if not quote_data or not isinstance(quote_data, dict):
         raise HTTPException(
             status_code=404,
