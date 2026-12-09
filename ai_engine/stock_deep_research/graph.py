@@ -235,7 +235,7 @@ def _researcher_route(state: ResearcherState) -> str:
     """From researcher node: go to compress_research if _next is set (no tool calls), else researcher_tools."""
     return state.get("_next", "researcher_tools")
 
-researcher_builder = StateGraph(ResearcherState, output=ResearcherOutputState)
+researcher_builder = StateGraph(ResearcherState, output_schema=ResearcherOutputState)
 researcher_builder.add_node("researcher", researcher)
 researcher_builder.add_node("researcher_tools", researcher_tools)
 researcher_builder.add_node("compress_research", compress_research)
@@ -340,7 +340,7 @@ async def final_report_generation(state: AgentState, config: RunnableConfig) -> 
 
 
 # --- Main graph ---
-main_builder = StateGraph(AgentState, input=AgentInputState)
+main_builder = StateGraph(AgentState, input_schema=AgentInputState)
 main_builder.add_node("write_research_brief", write_research_brief)
 main_builder.add_node("research_supervisor", supervisor_subgraph)
 main_builder.add_node("final_report_generation", final_report_generation)

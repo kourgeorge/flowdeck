@@ -28,6 +28,9 @@ CONFIG_QUICK_THINK_LLM = "quick_think_llm"
 CONFIG_CHAT_MODEL = "chat_model"
 CONFIG_BACKEND_URL = "backend_url"
 
+# Same default as langchain-cerebras' ChatCerebras; CEREBRAS_API_BASE overrides it there too.
+CEREBRAS_BASE_URL = "https://api.cerebras.ai/v1/"
+
 
 def configured_provider() -> str:
     """
@@ -241,7 +244,9 @@ def get_llm(
         return ChatOpenAI(**kwargs)
     if provider == "anthropic":
         from langchain_anthropic import ChatAnthropic
-        kwargs = dict(model=model, base_url=base_url, request_timeout=timeout)
+        # ChatAnthropic's timeout field is "timeout"; an unknown "request_timeout" is
+        # moved into model_kwargs and sent to the Messages API as a body field.
+        kwargs = dict(model=model, base_url=base_url, timeout=timeout)
         # Same trailing-newline trap as OPENAI_API_KEY above.
         anthropic_key = (os.environ.get("ANTHROPIC_API_KEY") or "").strip()
         if anthropic_key:
@@ -292,7 +297,12 @@ def get_llm(
         kwargs["stream_usage"] = True
         return AzureChatOpenAI(**kwargs)
     if provider == "cerebras":
-        from langchain_cerebras import ChatCerebras
+        # Not langchain-cerebras: no release of it supports both Python 3.10 (this
+        # project's runtime) and langchain-openai 1.x. ChatCerebras was only a
+        # BaseChatOpenAI pointed at Cerebras' OpenAI-compatible endpoint, so ChatOpenAI
+        # with the same base URL sends the same requests (and keeps structured_output
+        # on function_calling).
+        from langchain_openai import ChatOpenAI
         api_key = (os.environ.get("CEREBRAS_API_KEY") or "").strip()
         if not api_key:
             raise ValueError(
@@ -301,6 +311,7 @@ def get_llm(
         kwargs = dict(
             model=model,
             api_key=api_key,
+            base_url=(os.environ.get("CEREBRAS_API_BASE") or "").strip() or CEREBRAS_BASE_URL,
             timeout=timeout,
             max_tokens=max_tokens or config.get("max_tokens") or 32768,
         )
@@ -311,7 +322,7 @@ def get_llm(
             kwargs["reasoning_effort"] = reasoning
         if http_client is not None:
             kwargs["http_client"] = http_client
-        return ChatCerebras(**kwargs)
+        return ChatOpenAI(**kwargs)
     raise ValueError(f"Unsupported LLM provider: {config.get(CONFIG_LLM_PROVIDER)}")
 
 

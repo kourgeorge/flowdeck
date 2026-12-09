@@ -34,7 +34,7 @@ annotated-doc==0.0.7 ; python_full_version >= '3.11'
     # via fastapi
 annotated-types==0.7.0
     # via pydantic
-anthropic==0.54.0
+anthropic==2.18.0
     # via
     #   langchain-anthropic
     #   opentelemetry-instrumentation-bedrock
@@ -42,9 +42,13 @@ anyio==4.14.2 ; python_full_version < '3.14'
     # via
     #   anthropic
     #   asyncer
+    #   google-genai
     #   httpx
+    #   httpx2
+    #   langsmith
     #   mcp
     #   openai
+    #   perplexityai
     #   sse-starlette
     #   starlette
     #   watchfiles
@@ -52,9 +56,13 @@ anyio==4.16.0 ; python_full_version >= '3.14'
     # via
     #   anthropic
     #   asyncer
+    #   google-genai
     #   httpx
+    #   httpx2
+    #   langsmith
     #   mcp
     #   openai
+    #   perplexityai
     #   sse-starlette
     #   starlette
     #   watchfiles
@@ -63,7 +71,7 @@ apscheduler==3.11.3
 async-timeout==4.0.3 ; python_full_version < '3.11'
     # via
     #   aiohttp
-    #   langchain
+    #   langchain-classic
     #   redis
 async-timeout==5.0.1 ; python_full_version >= '3.11' and python_full_version < '3.11.3'
     # via redis
@@ -110,6 +118,8 @@ certifi==2026.11.20
     #   httpcore
     #   httpx
     #   kubernetes
+    #   langchain-core
+    #   langchain-openai
     #   requests
     #   trafilatura
 cffi==2.1.1
@@ -166,9 +176,7 @@ curl-cffi==0.17.1
 cycler==0.12.1
     # via matplotlib
 dataclasses-json==0.6.7
-    # via
-    #   chainlit
-    #   langchain-community
+    # via chainlit
 dateparser==1.5.0
     # via htmldate
 decorator==5.2.1
@@ -177,8 +185,9 @@ deprecated==1.2.18
     # via traceloop-sdk
 distro==1.9.0
     # via
-    #   anthropic
-    #   openai
+    #   google-genai
+    #   langsmith
+    #   perplexityai
     #   posthog
 dnspython==2.8.0 ; python_full_version < '3.11'
     # via email-validator
@@ -186,6 +195,8 @@ dnspython==2.9.2 ; python_full_version >= '3.11'
     # via email-validator
 docopt==0.6.2
     # via grip
+docstring-parser==0.18.0
+    # via anthropic
 duckduckgo-search==8.1.1
     # via tradingagents
 durationpy==0.10
@@ -233,20 +244,15 @@ fsspec==2026.9.0
     # via
     #   huggingface-hub
     #   torch
-google-ai-generativelanguage==0.6.18
-    # via langchain-google-genai
-google-api-core==2.25.1
-    # via google-ai-generativelanguage
 google-auth==2.40.3
     # via
-    #   google-ai-generativelanguage
-    #   google-api-core
+    #   google-genai
     #   kubernetes
     #   tradingagents
+google-genai==1.55.0
+    # via langchain-google-genai
 googleapis-common-protos==1.70.0
     # via
-    #   google-api-core
-    #   grpcio-status
     #   opentelemetry-exporter-otlp-proto-grpc
     #   opentelemetry-exporter-otlp-proto-http
 greenlet==3.2.3 ; (python_full_version < '3.14' and platform_machine == 'AMD64') or (python_full_version < '3.14' and platform_machine == 'WIN32') or (python_full_version < '3.14' and platform_machine == 'aarch64') or (python_full_version < '3.14' and platform_machine == 'amd64') or (python_full_version < '3.14' and platform_machine == 'ppc64le') or (python_full_version < '3.14' and platform_machine == 'win32') or (python_full_version < '3.14' and platform_machine == 'x86_64')
@@ -256,22 +262,15 @@ grip==4.6.2
 grpcio==1.73.0 ; python_full_version < '3.14'
     # via
     #   chromadb
-    #   google-api-core
-    #   grpcio-status
     #   opentelemetry-exporter-otlp-proto-grpc
 grpcio==1.86.0 ; python_full_version >= '3.14'
     # via
     #   chromadb
-    #   google-api-core
-    #   grpcio-status
     #   opentelemetry-exporter-otlp-proto-grpc
-grpcio-status==1.71.0 ; python_full_version < '3.14'
-    # via google-api-core
-grpcio-status==1.86.0 ; python_full_version >= '3.14'
-    # via google-api-core
 h11==0.16.0
     # via
     #   httpcore
+    #   httpcore2
     #   uvicorn
     #   wsproto
 hf-xet==1.1.3 ; platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64'
@@ -282,22 +281,38 @@ htmldate==1.11.0
     # via trafilatura
 httpcore==1.0.9
     # via httpx
+httpcore2==2.14.0 ; python_full_version < '3.11' and sys_platform != 'emscripten'
+    # via httpx2
+httpcore2==2.18.1 ; python_full_version >= '3.11' and sys_platform != 'emscripten'
+    # via httpx2
 httptools==0.9.0
     # via uvicorn
 httpx==0.28.1
     # via
-    #   anthropic
     #   chainlit
     #   chromadb
+    #   google-genai
+    #   langchain-core
     #   langgraph-sdk
-    #   langsmith
     #   literalai
     #   mcp
-    #   openai
+    #   perplexityai
 httpx-sse==0.4.0
     # via
     #   langchain-community
     #   mcp
+httpx2==2.14.0 ; python_full_version < '3.11'
+    # via
+    #   anthropic
+    #   langsmith
+    #   openai
+httpx2==2.18.1 ; python_full_version >= '3.11'
+    # via
+    #   anthropic
+    #   langsmith
+    #   openai
+httpx2-jsfetch==1.0 ; python_full_version >= '3.12' and sys_platform == 'emscripten'
+    # via httpx2
 huggingface-hub==0.33.0
     # via
     #   sentence-transformers
@@ -310,6 +325,7 @@ idna==3.20
     #   anyio
     #   email-validator
     #   httpx
+    #   httpx2
     #   requests
     #   yarl
 importlib-metadata==8.6.1 ; python_full_version < '3.10.2'
@@ -325,7 +341,11 @@ jinja2==3.1.6
     #   flask
     #   torch
     #   traceloop-sdk
-jiter==0.10.0
+jiter==0.18.0 ; python_full_version < '3.11'
+    # via
+    #   anthropic
+    #   openai
+jiter==0.19.0 ; python_full_version >= '3.11'
     # via
     #   anthropic
     #   openai
@@ -338,7 +358,9 @@ jsonpatch==1.33
 jsonpath==0.82.2
     # via akshare
 jsonpointer==3.0.0
-    # via jsonpatch
+    # via
+    #   jsonpatch
+    #   langchain-core
 jsonschema==4.24.0
     # via
     #   chromadb
@@ -351,21 +373,27 @@ kiwisolver==1.4.8
     # via matplotlib
 kubernetes==33.1.0
     # via chromadb
-langchain==0.3.30
+langchain==1.4.10 ; python_full_version < '3.11'
+    # via tradingagents
+langchain==1.5.3 ; python_full_version >= '3.11'
+    # via tradingagents
+langchain-anthropic==1.7.10 ; python_full_version < '3.11'
+    # via tradingagents
+langchain-anthropic==1.9.0 ; python_full_version >= '3.11'
+    # via tradingagents
+langchain-classic==1.0.8 ; python_full_version < '3.11'
     # via langchain-community
-langchain-anthropic==0.3.15
-    # via tradingagents
-langchain-cerebras==0.6.0 ; python_full_version < '3.11'
-    # via tradingagents
-langchain-cerebras==0.8.1 ; python_full_version >= '3.11'
-    # via tradingagents
-langchain-community==0.3.31
-    # via langchain-experimental
-langchain-core==0.3.86
+langchain-classic==1.1.0 ; python_full_version >= '3.11'
+    # via langchain-community
+langchain-community==0.4.2
+    # via
+    #   langchain-experimental
+    #   tradingagents
+langchain-core==1.7.7 ; python_full_version < '3.11'
     # via
     #   langchain
     #   langchain-anthropic
-    #   langchain-cerebras
+    #   langchain-classic
     #   langchain-community
     #   langchain-experimental
     #   langchain-google-genai
@@ -375,33 +403,79 @@ langchain-core==0.3.86
     #   langgraph
     #   langgraph-checkpoint
     #   langgraph-prebuilt
-langchain-experimental==0.3.4
-    # via tradingagents
-langchain-google-genai==2.1.5
-    # via tradingagents
-langchain-openai==0.3.23
-    # via
-    #   langchain-cerebras
+    #   langgraph-sdk
     #   tradingagents
-langchain-perplexity==0.1.2
+langchain-core==1.9.2 ; python_full_version >= '3.11'
+    # via
+    #   langchain
+    #   langchain-anthropic
+    #   langchain-classic
+    #   langchain-community
+    #   langchain-experimental
+    #   langchain-google-genai
+    #   langchain-openai
+    #   langchain-perplexity
+    #   langchain-text-splitters
+    #   langgraph
+    #   langgraph-checkpoint
+    #   langgraph-prebuilt
+    #   langgraph-sdk
+    #   tradingagents
+langchain-experimental==0.4.2
     # via tradingagents
-langchain-text-splitters==0.3.11
-    # via langchain
-langgraph==0.4.8
+langchain-google-genai==4.1.1
     # via tradingagents
-langgraph-checkpoint==2.0.26
+langchain-openai==1.7.4 ; python_full_version < '3.11'
+    # via tradingagents
+langchain-openai==1.8.8 ; python_full_version >= '3.11'
+    # via tradingagents
+langchain-perplexity==1.4.2 ; python_full_version < '3.11'
+    # via tradingagents
+langchain-perplexity==1.5.0 ; python_full_version >= '3.11'
+    # via tradingagents
+langchain-protocol==0.0.22
+    # via
+    #   langchain-core
+    #   langgraph-sdk
+langchain-text-splitters==1.1.3 ; python_full_version < '3.11'
+    # via
+    #   langchain-classic
+    #   tradingagents
+langchain-text-splitters==1.2.0 ; python_full_version >= '3.11'
+    # via
+    #   langchain-classic
+    #   tradingagents
+langgraph==1.2.25 ; python_full_version < '3.11'
+    # via
+    #   langchain
+    #   tradingagents
+langgraph==1.3.0 ; python_full_version >= '3.11'
+    # via
+    #   langchain
+    #   tradingagents
+langgraph-checkpoint==4.3.2
     # via
     #   langgraph
     #   langgraph-prebuilt
-langgraph-prebuilt==0.2.2
+    #   tradingagents
+langgraph-prebuilt==1.1.3
     # via langgraph
-langgraph-sdk==0.3.15
-    # via langgraph
-langsmith==0.8.18
+langgraph-sdk==0.4.14
     # via
-    #   langchain
+    #   langgraph
+    #   tradingagents
+langsmith==0.14.17 ; python_full_version < '3.11'
+    # via
+    #   langchain-classic
     #   langchain-community
     #   langchain-core
+    #   tradingagents
+langsmith==0.16.10 ; python_full_version >= '3.11'
+    # via
+    #   langchain-classic
+    #   langchain-community
+    #   langchain-core
+    #   tradingagents
 lazify==0.4.0
     # via chainlit
 literalai==0.1.201
@@ -542,14 +616,13 @@ oauthlib==3.2.2
     #   requests-oauthlib
 onnxruntime==1.22.0
     # via chromadb
-openai==1.109.1
-    # via
-    #   langchain-openai
-    #   langchain-perplexity
+openai==3.66.0
+    # via langchain-openai
 openpyxl==3.1.5
     # via akshare
 opentelemetry-api==1.45.2
     # via
+    #   anthropic
     #   chromadb
     #   opentelemetry-exporter-http-transport
     #   opentelemetry-exporter-otlp-proto-grpc
@@ -790,7 +863,9 @@ orjson==3.13.0
     #   chromadb
     #   langgraph-sdk
     #   langsmith
-ormsgpack==1.10.0
+ormsgpack==1.12.2 ; python_full_version < '3.11'
+    # via langgraph-checkpoint
+ormsgpack==1.13.1 ; python_full_version >= '3.11'
     # via langgraph-checkpoint
 overrides==7.7.0
     # via chromadb
@@ -826,6 +901,8 @@ paypalrestsdk==1.13.3
     # via tradingagents
 peewee==3.18.1
     # via yfinance
+perplexityai==0.51.0
+    # via langchain-perplexity
 pillow==12.3.0 ; python_full_version < '3.11'
     # via matplotlib
 pillow==13.0.0 ; python_full_version >= '3.11'
@@ -846,29 +923,17 @@ propcache==0.3.2
     # via
     #   aiohttp
     #   yarl
-proto-plus==1.26.1
-    # via
-    #   google-ai-generativelanguage
-    #   google-api-core
 protobuf==5.29.6 ; python_full_version < '3.14'
     # via
-    #   google-ai-generativelanguage
-    #   google-api-core
     #   googleapis-common-protos
-    #   grpcio-status
     #   onnxruntime
     #   opentelemetry-proto
-    #   proto-plus
     #   yfinance
 protobuf==6.33.6 ; python_full_version >= '3.14'
     # via
-    #   google-ai-generativelanguage
-    #   google-api-core
     #   googleapis-common-protos
-    #   grpcio-status
     #   onnxruntime
     #   opentelemetry-proto
-    #   proto-plus
     #   yfinance
 py-mini-racer==0.6.0 ; sys_platform == 'linux'
     # via akshare
@@ -888,8 +953,10 @@ pydantic==2.11.7 ; python_full_version < '3.14'
     #   chainlit
     #   chromadb
     #   fastapi
+    #   google-genai
     #   langchain
     #   langchain-anthropic
+    #   langchain-classic
     #   langchain-core
     #   langchain-google-genai
     #   langgraph
@@ -897,6 +964,7 @@ pydantic==2.11.7 ; python_full_version < '3.14'
     #   literalai
     #   mcp
     #   openai
+    #   perplexityai
     #   pydantic-settings
     #   sec2md
     #   traceloop-sdk
@@ -907,8 +975,10 @@ pydantic==2.14.4 ; python_full_version >= '3.14'
     #   chainlit
     #   chromadb
     #   fastapi
+    #   google-genai
     #   langchain
     #   langchain-anthropic
+    #   langchain-classic
     #   langchain-core
     #   langchain-google-genai
     #   langgraph
@@ -916,6 +986,7 @@ pydantic==2.14.4 ; python_full_version >= '3.14'
     #   literalai
     #   mcp
     #   openai
+    #   perplexityai
     #   pydantic-settings
     #   sec2md
     #   traceloop-sdk
@@ -990,7 +1061,7 @@ pyyaml==6.0.2
     #   chromadb
     #   huggingface-hub
     #   kubernetes
-    #   langchain
+    #   langchain-classic
     #   langchain-community
     #   langchain-core
     #   transformers
@@ -1013,11 +1084,12 @@ requests==2.34.2
     #   akshare
     #   eodhd
     #   finnhub-python
-    #   google-api-core
+    #   google-auth
+    #   google-genai
     #   grip
     #   huggingface-hub
     #   kubernetes
-    #   langchain
+    #   langchain-classic
     #   langchain-community
     #   langsmith
     #   opentelemetry-exporter-http-transport
@@ -1100,12 +1172,15 @@ sniffio==1.3.1
     # via
     #   anthropic
     #   asyncer
+    #   google-genai
+    #   langsmith
     #   openai
+    #   perplexityai
 soupsieve==2.10
     # via beautifulsoup4
 sqlalchemy==2.0.41
     # via
-    #   langchain
+    #   langchain-classic
     #   langchain-community
     #   tradingagents
 sse-starlette==2.3.6
@@ -1135,6 +1210,7 @@ tabulate==0.9.0
 tenacity==9.1.2
     # via
     #   chromadb
+    #   google-genai
     #   langchain-community
     #   langchain-core
     #   traceloop-sdk
@@ -1163,7 +1239,6 @@ tqdm==4.67.1
     #   akshare
     #   chromadb
     #   huggingface-hub
-    #   openai
     #   sentence-transformers
     #   tradingagents
     #   transformers
@@ -1177,6 +1252,10 @@ transformers==4.53.3
     # via sentence-transformers
 triton==3.7.1 ; python_full_version < '3.15' and sys_platform == 'linux'
     # via torch
+truststore==0.10.5 ; sys_platform != 'emscripten'
+    # via
+    #   httpcore2
+    #   httpx2
 tushare==1.4.21
     # via tradingagents
 typer==0.16.0
@@ -1193,8 +1272,12 @@ typing-extensions==4.14.0 ; python_full_version < '3.14'
     #   cryptography
     #   exceptiongroup
     #   fastapi
+    #   google-genai
+    #   httpx2
     #   huggingface-hub
     #   langchain-core
+    #   langchain-protocol
+    #   langsmith
     #   mcp
     #   multidict
     #   openai
@@ -1203,6 +1286,7 @@ typing-extensions==4.14.0 ; python_full_version < '3.14'
     #   opentelemetry-exporter-otlp-proto-http
     #   opentelemetry-sdk
     #   opentelemetry-semantic-conventions
+    #   perplexityai
     #   pydantic
     #   pydantic-core
     #   pyjwt
@@ -1226,9 +1310,12 @@ typing-extensions==4.16.0 ; python_full_version >= '3.14'
     #   beautifulsoup4
     #   chromadb
     #   fastapi
+    #   google-genai
     #   grpcio
     #   huggingface-hub
     #   langchain-core
+    #   langchain-protocol
+    #   langsmith
     #   mcp
     #   openai
     #   opentelemetry-api
@@ -1236,6 +1323,7 @@ typing-extensions==4.16.0 ; python_full_version >= '3.14'
     #   opentelemetry-exporter-otlp-proto-http
     #   opentelemetry-sdk
     #   opentelemetry-semantic-conventions
+    #   perplexityai
     #   pydantic
     #   pydantic-core
     #   sentence-transformers
@@ -1314,6 +1402,8 @@ websocket-client==1.8.0
 websockets==15.0.1
     # via
     #   eodhd
+    #   google-genai
+    #   langgraph-sdk
     #   langsmith
     #   tradingagents
     #   uvicorn

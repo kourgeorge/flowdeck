@@ -98,6 +98,24 @@ def test_concurrent_debits_cannot_overspend_and_replays_do_not_repeat(runtime):
         assert token_service.get_balance_from_ledger(1, db) == 300
 
 
+def _run_tool_node(graph, state, config):
+    """Run the agent's tool_node the way the graph does and return what it returned.
+
+    langgraph 1.x ToolNode needs the Runtime the graph engine injects, so calling
+    graph.nodes['tool_node'].bound.invoke(...) on its own raises "Missing required
+    config key 'N/A' for 'tools'". A one-node graph supplies it, and stream_mode
+    "updates" yields the node's own return value rather than the merged state.
+    """
+    from langgraph.graph import END, START, StateGraph
+    from ai_engine.agent.state import AgentState
+    wrapper = StateGraph(AgentState)
+    wrapper.add_node('tool_node', graph.nodes['tool_node'].bound)
+    wrapper.add_edge(START, 'tool_node')
+    wrapper.add_edge('tool_node', END)
+    (update,) = wrapper.compile().stream(state, config, stream_mode='updates')
+    return update['tool_node']
+
+
 def test_cached_graph_tools_use_each_invocations_user_for_reads_and_writes(runtime, monkeypatch):
     from ai_engine.agent.graph import FlowDeckAgent
     from ai_engine.agent.lc_tools import make_user_lc_tools
@@ -116,7 +134,7 @@ def test_cached_graph_tools_use_each_invocations_user_for_reads_and_writes(runti
         assert graph is agent._get_graph(make_user_lc_tools(2, db, ChatUserStore()))
         for user_id in (1, 2, 1):
             config = {'configurable': {'execution_context': ExecutionContext(user_id=user_id, db=db, max_tool_calls=3)}}
-            graph.nodes['tool_node'].bound.invoke({'messages': [AIMessage(content='', tool_calls=[
+            _run_tool_node(graph, {'messages': [AIMessage(content='', tool_calls=[
                 {'name': 'get_user_context', 'args': {}, 'id': 'read'},
                 {'name': 'update_user_memory', 'args': {'memory_note': f'private-{user_id}'}, 'id': 'write'},
             ])]}, config)
@@ -128,7 +146,7 @@ def test_cached_graph_tools_use_each_invocations_user_for_reads_and_writes(runti
     def overlap(user_id):
         with runtime.sessions() as db:
             ctx = ExecutionContext(user_id=user_id, db=db, max_tool_calls=2)
-            return graph.nodes['tool_node'].bound.invoke({'messages': [AIMessage(content='', tool_calls=[
+            return _run_tool_node(graph, {'messages': [AIMessage(content='', tool_calls=[
                 {'name': 'get_user_context', 'args': {}, 'id': 'read'},
                 {'name': 'update_user_memory', 'args': {'memory_note': f'overlap-{user_id}'}, 'id': 'write'},
             ])]}, {'configurable': {'execution_context': ctx}})
@@ -153,7 +171,7 @@ def test_parallel_tool_calls_share_one_hard_budget(runtime, monkeypatch):
     with runtime.sessions() as db:
         ctx = ExecutionContext(user_id=1, db=db, max_tool_calls=1)
         graph = FlowDeckAgent(None)._get_graph(make_user_lc_tools(1, db, ChatUserStore()))
-        result = graph.nodes['tool_node'].bound.invoke({'messages': [AIMessage(content='', tool_calls=[
+        result = _run_tool_node(graph, {'messages': [AIMessage(content='', tool_calls=[
             {'name': 'get_user_context', 'args': {}, 'id': str(i)} for i in range(3)
         ])]}, {'configurable': {'execution_context': ctx}})
         assert calls.call_count == result['tool_calls_made'] == 1
