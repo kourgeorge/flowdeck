@@ -355,6 +355,8 @@ def search_markets_by_keywords(
     """
     all_markets = []
     seen_ids = set()
+    last_error: Optional[PolymarketAPIError] = None
+    succeeded = 0
 
     # /public-search matching is case-insensitive, so a single query per keyword
     # is sufficient (no need to also search the uppercase variant).
@@ -366,6 +368,7 @@ def search_markets_by_keywords(
                 active=active,
                 limit=limit_per_keyword
             )
+            succeeded += 1
 
             # Deduplicate by market ID
             for market in markets:
@@ -378,8 +381,15 @@ def search_markets_by_keywords(
 
         except PolymarketAPIError as e:
             logger.warning(f"Error searching for keyword '{keyword}': {e}")
+            last_error = e
             continue
-    
+
+    # One bad keyword should not hide the others' results, but if every search
+    # failed this is an outage, not "no relevant markets" (T-225). Returning []
+    # here made callers tell users and the analyst there was simply nothing to show.
+    if last_error is not None and succeeded == 0:
+        raise last_error
+
     logger.info(f"Found {len(all_markets)} unique markets across {len(keywords)} keywords")
     return all_markets
 

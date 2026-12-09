@@ -168,6 +168,11 @@ class PolymarketService:
                 limit_per_keyword=max_per_narrative
             )
             return markets
+        except polymarket_vendor.PolymarketUnavailableError:
+            # An outage must reach the callers: swallowing it here meant the
+            # "temporarily unavailable" branch never ran and every caller
+            # reported "no relevant markets" instead (T-225).
+            raise
         except Exception as e:
             logger.error(f"Error fetching markets: {e}")
             return []
@@ -319,7 +324,9 @@ class PolymarketService:
                 self._format_market_for_response(m)
                 for m in scored_markets[:limit]
             ]
-            
+
+        except polymarket_vendor.PolymarketUnavailableError:
+            raise  # the router answers 503, not an empty list (T-225)
         except Exception as e:
             logger.error(f"Error getting relevant markets for {ticker}: {e}")
             return []
@@ -349,7 +356,9 @@ class PolymarketService:
                 self.vendor.format_market_for_display(m)
                 for m in markets
             ]
-            
+
+        except polymarket_vendor.PolymarketUnavailableError:
+            raise  # the router answers 503, not an empty list (T-225)
         except Exception as e:
             logger.error(f"Error getting trending markets: {e}")
             return []

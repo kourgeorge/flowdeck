@@ -27,6 +27,15 @@ def _format_polymarket_sentiment(ticker: str, data: Optional[dict]) -> str:
     top_markets = data.get("top_markets") or []
     market_count = data.get("market_count", 0)
 
+    # The backend's outage message (polymarket_service). Missing data is not a
+    # neutral signal, so the analyst must not be told to read it as one (T-225).
+    if error and not top_markets and "temporarily unavailable" in str(error).lower():
+        return (
+            f"Polymarket prediction-market data is temporarily unavailable for {ticker.upper()} "
+            "(the Polymarket API could not be reached). No prediction-market signal could be "
+            "read this run; say it was unavailable rather than drawing any conclusion from it."
+        )
+
     if error and not top_markets:
         return (
             f"No relevant Polymarket prediction markets found for {ticker.upper()}: {error}. "
@@ -155,18 +164,19 @@ def get_polymarket_sentiment(
     ticker: Annotated[str, "Ticker symbol"],
 ) -> str:
     """
-    Retrieve aggregated Polymarket prediction-market sentiment for a company/ticker.
+    Retrieve the Polymarket prediction markets relevant to a company/ticker.
 
     Polymarket is a prediction market where people bet real money on future outcomes,
-    so the implied probabilities are a forward-looking, crowd-sourced sentiment signal that
+    so the implied probabilities are a forward-looking, crowd-sourced signal that
     complements social-media discussion. The backend maps the ticker to relevant market
-    narratives (company events, sector/industry, macro factors), scores markets by relevance,
-    and aggregates them into an overall sentiment.
+    narratives (company events, sector/industry, macro factors) and scores markets by relevance.
+    It does not compute an overall sentiment, confidence or trend: an event probability has
+    no stock direction on its own, so read each market separately.
 
     Returns a formatted summary with:
-      - Overall sentiment on a 0 (bearish) .. 0.5 (neutral) .. 1 (bullish) scale
-      - Trend (bullish / neutral / bearish) and confidence (volume-driven; low volume = weak signal)
+      - The number of relevant markets found
       - The most relevant individual markets with implied probability, 24h change, and volume
+      - Or a note that Polymarket was temporarily unavailable (no signal, not a neutral one)
 
     Requires INFO_SERVICE_URL (backend). Agents work only with the backend.
     """

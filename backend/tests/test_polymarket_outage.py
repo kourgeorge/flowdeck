@@ -1,0 +1,118 @@
+"""A Polymarket outage must read as "temporarily unavailable", not "no relevant markets" (T-225).
+
+Every keyword search used to swallow its error and the service turned any exception
+into [], so the outage branch never ran and the UI, the list routes and the social
+analyst all reported an empty result as if Polymarket simply had nothing to show.
+"""
+
+import httpx
+import pytest
+import requests
+from fastapi import FastAPI
+
+from auth import get_current_user_optional
+from backend.data_layer.vendors import polymarket_vendor
+from backend.services.polymarket_service import PolymarketService
+from routers import polymarket as polymarket_router
+from ai_engine.tradingagents.agents.utils.news_data_tools import _format_polymarket_sentiment
+
+
+class _Response:
+    def __init__(self, payload):
+        self.status_code = 200
+        self.headers = {}
+        self._payload = payload
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self._payload
+
+
+class _Session:
+    """Stands in for the vendor's requests session; `handler(params)` decides each answer."""
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def get(self, url, params=None, timeout=None):
+        return self.handler(params or {})
+
+
+def _connection_refused(params):
+    raise requests.exceptions.ConnectionError("connection refused")
+
+
+def _patch_http(monkeypatch, handler):
+    monkeypatch.setattr(polymarket_vendor, "_get_session", lambda: _Session(handler))
+
+
+def _service(monkeypatch):
+    service = PolymarketService()
+    monkeypatch.setattr(
+        service.keyword_generator,
+        "generate_search_keywords",
+        lambda ticker, company_info=None, limit=15: ["Apple", "iPhone"],
+    )
+    return service
+
+
+def test_ticker_sentiment_reports_outage_when_every_keyword_fails(monkeypatch):
+    _patch_http(monkeypatch, _connection_refused)
+    result = _service(monkeypatch).get_ticker_sentiment("AAPL")
+    assert result["error"] == "Polymarket data temporarily unavailable"
+    assert result["top_markets"] == []
+
+
+def _app(monkeypatch, service):
+    async def no_company_info(ticker):
+        return None
+
+    monkeypatch.setattr(polymarket_router, "get_polymarket_service", lambda: service)
+    monkeypatch.setattr(polymarket_router, "_fetch_company_info", no_company_info)
+    app = FastAPI()
+    app.include_router(polymarket_router.router)
+    app.dependency_overrides[get_current_user_optional] = lambda: None
+    return app
+
+
+@pytest.mark.parametrize("path", ["/api/polymarket/markets/relevant/AAPL", "/api/polymarket/markets/trending"])
+def test_list_routes_answer_503_with_retry_after_on_outage(monkeypatch, path):
+    import asyncio
+
+    _patch_http(monkeypatch, _connection_refused)
+    app = _app(monkeypatch, _service(monkeypatch))
+
+    async def call():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            return await client.get(path)
+
+    response = asyncio.run(call())
+    assert response.status_code == 503
+    assert response.headers.get("Retry-After") == "30"
+    assert response.json()["detail"] == "Polymarket data temporarily unavailable"
+
+
+def test_one_failed_keyword_does_not_hide_another_keywords_market(monkeypatch):
+    market = {"id": "m1", "question": "Will Apple ship a foldable iPhone?", "volume": 5000, "liquidity": 5000}
+
+    def handler(params):
+        if params.get("q") == "Apple":
+            raise requests.exceptions.ConnectionError("flaky")
+        return _Response({"events": [{"title": "iPhone", "markets": [dict(market)]}]})
+
+    _patch_http(monkeypatch, handler)
+    markets = polymarket_vendor.search_markets_by_keywords(["Apple", "iPhone"])
+    assert [m["id"] for m in markets] == ["m1"]
+    assert markets[0]["matched_keyword"] == "iPhone"
+
+
+def test_analyst_text_says_unavailable_not_neutral():
+    text = _format_polymarket_sentiment(
+        "AAPL",
+        {"error": "Polymarket data temporarily unavailable", "top_markets": [], "market_count": 0},
+    )
+    assert "unavailable" in text
+    assert "neutral" not in text.lower()

@@ -14,6 +14,8 @@ from auth import get_current_user_optional
 from data_layer import get_data_gateway
 from models.db_models import User
 from services.polymarket_service import get_polymarket_service
+# The service raises the class from the backend.-prefixed module path, so catch that one.
+from backend.data_layer.vendors.polymarket_vendor import PolymarketUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +55,19 @@ async def _fetch_company_info(ticker: str) -> Optional[dict]:
         return None
 
 router = APIRouter(prefix="/api/polymarket", tags=["Prediction Markets"])
+
+POLYMARKET_UNAVAILABLE_DETAIL = "Polymarket data temporarily unavailable"
+POLYMARKET_RETRY_AFTER_SEC = 30
+
+
+def _polymarket_unavailable_error() -> HTTPException:
+    # Same retryable shape as the quote 503: an empty 200 read as "no relevant
+    # markets" when Polymarket was actually down (T-225).
+    return HTTPException(
+        status_code=503,
+        detail=POLYMARKET_UNAVAILABLE_DETAIL,
+        headers={"Retry-After": str(POLYMARKET_RETRY_AFTER_SEC)},
+    )
 
 
 # Response models
@@ -188,7 +203,10 @@ async def get_relevant_markets(
         )
         
         return markets
-        
+
+    except PolymarketUnavailableError as e:
+        logger.warning(f"Polymarket unavailable: {e}")
+        raise _polymarket_unavailable_error()
     except Exception as e:
         logger.error(f"Error fetching relevant markets for {ticker}: {e}")
         raise HTTPException(
@@ -226,7 +244,10 @@ async def get_trending_markets(
         )
         
         return markets
-        
+
+    except PolymarketUnavailableError as e:
+        logger.warning(f"Polymarket unavailable: {e}")
+        raise _polymarket_unavailable_error()
     except Exception as e:
         logger.error(f"Error fetching trending markets: {e}")
         raise HTTPException(

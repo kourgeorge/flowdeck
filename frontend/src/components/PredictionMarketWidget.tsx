@@ -56,6 +56,11 @@ interface PolymarketSentiment {
   error?: string;
 }
 
+// The error string polymarket_service returns when Polymarket is down. An outage
+// is shown as such, not as "no relevant markets" (T-225).
+const POLYMARKET_OUTAGE_ERROR = 'Polymarket data temporarily unavailable';
+const POLYMARKET_OUTAGE_TEXT = 'Prediction markets temporarily unavailable';
+
 // Small reusable list of the keywords used to search Polymarket.
 function SearchKeywords({ keywords }: { keywords?: string[] }) {
   if (!keywords || keywords.length === 0) return null;
@@ -112,7 +117,11 @@ export default function PredictionMarketWidget({ ticker }: PredictionMarketWidge
         }
       } catch (err: any) {
         if (mounted) {
-          setError(err.response?.data?.detail || 'Failed to load prediction market data');
+          setError(
+            err.response?.status === 503
+              ? POLYMARKET_OUTAGE_TEXT
+              : err.response?.data?.detail || 'Failed to load prediction market data'
+          );
         }
       } finally {
         if (mounted) {
@@ -160,7 +169,9 @@ export default function PredictionMarketWidget({ ticker }: PredictionMarketWidge
           <h3 className="text-lg font-semibold text-white">Prediction Markets</h3>
         </div>
         <div className="text-sm text-gray-400">
-          {error || data?.error || 'No prediction market data available'}
+          {error ||
+            (data?.error === POLYMARKET_OUTAGE_ERROR ? POLYMARKET_OUTAGE_TEXT : data?.error) ||
+            'No prediction market data available'}
         </div>
       </div>
     );
