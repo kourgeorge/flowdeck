@@ -92,12 +92,25 @@ def latest_move(ticker: str, history: dict, local_day: date) -> Optional[dict]:
             "price_basis": "adjusted close" if field == "adj_close" else "close"}
 
 
+class HistoryUnavailable(RuntimeError):
+    """No price history for one ticker, e.g. it was delisted or renamed.
+
+    A dedicated class so the per-ticker loop can skip just this case while any
+    other error still fails (and later retries) the user's whole update.
+    """
+
+
+# move_cache marker for a ticker whose history failed, so other users following
+# the same dead ticker don't refetch it during this run.
+_NO_HISTORY = "no_history"
+
+
 def _qualifying_move(gateway: Any, ticker: str, local_day: date) -> Optional[dict]:
     from processing import get_ticker_event_summary
 
     history = gateway.get_historical(ticker, period="1mo", interval="1d") or {}
     if history.get("error") or not history.get("data"):
-        raise RuntimeError(f"Historical data unavailable for {ticker}")
+        raise HistoryUnavailable(f"Historical data unavailable for {ticker}")
     move = latest_move(ticker, history, local_day)
     if move is None:
         return None
@@ -243,7 +256,7 @@ def run_watchlist_updates(db: Session, *, now: Optional[datetime] = None,
     stats = {"checked": 0, "sent": 0, "skipped": 0, "failed": 0}
     candidates = (db.query(User.id).join(Subscription, Subscription.user_id == User.id)
                   .filter(Subscription.email_updates.is_(True)).distinct().all())
-    move_cache: dict[tuple, Optional[dict]] = {}
+    move_cache: dict[tuple, Optional[dict] | str] = {}
     for (user_id,) in candidates:
         row = None
         attempt = None
@@ -268,13 +281,28 @@ def run_watchlist_updates(db: Session, *, now: Optional[datetime] = None,
             ).all()
             seen = {(m["ticker"], m["session_date"]) for (payload,) in past for m in json.loads(payload or "[]")}
             moves = []
+            missing = []
             for ticker in tickers:
                 key = (ticker, local.date())
                 if key not in move_cache:
-                    move_cache[key] = _qualifying_move(gateway, ticker, local.date())
+                    try:
+                        move_cache[key] = _qualifying_move(gateway, ticker, local.date())
+                    except HistoryUnavailable:
+                        logger.warning("No price history for %s; skipping it in watchlist updates", ticker)
+                        move_cache[key] = _NO_HISTORY
                 move = move_cache[key]
+                if move == _NO_HISTORY:
+                    missing.append(ticker)
+                    continue
                 if move and (ticker, move["session_date"]) not in seen:
                     moves.append(move)
+            # Every ticker missing looks like a data outage, not one delisted name:
+            # fail the row so it is retried later.
+            if tickers and len(missing) == len(tickers):
+                raise HistoryUnavailable(f"Historical data unavailable for all tickers: {', '.join(missing)}")
+            if missing:
+                logger.warning("Watchlist update user_id=%s had no price history for: %s",
+                               user_id, ", ".join(missing))
             if not moves:
                 _finish_phase(db, row.id, attempt, {"status": "skipped"})
                 stats["skipped"] += 1

@@ -369,3 +369,63 @@ def test_all_reported_op_cf_and_capex_is_unchanged():
     assert result["dcf"]["base"] == pytest.approx(90.25657389236807)
     assert result["fair_value_base"] == pytest.approx(116.97765231465569)
     assert "FCF reported" in _all_assumptions(result)
+
+
+def _alpha_vantage_statements(operating_cf, capex):
+    # Alpha Vantage (a cash-flow fallback vendor) spells these operatingCashflow /
+    # capitalExpenditures and has no freeCashFlow row.
+    payload = _statements()
+    payload["statements"]["cashflow"]["data"]["annualReports"] = [
+        {"fiscalDateEnding": "2025-12-31", "operatingCashflow": operating_cf,
+         "capitalExpenditures": capex},
+    ]
+    return payload
+
+
+def test_alpha_vantage_cashflow_names_give_reported_fcf():
+    # T-200: the valuation read only the yfinance names, so Alpha Vantage cash
+    # flow fell through to the ProfitMargin estimate (or a refusal).
+    result = vt.calculate_multi_method_valuation_data(
+        ticker="AVCF",
+        current_price=40.0,
+        fundamentals={**_CAPEX_FUNDAMENTALS, "ProfitMargin": 0.04},
+        statements_payload=_alpha_vantage_statements(800_000_000, 300_000_000),
+    )
+
+    assert result["valuation_available"] is True
+    assert result["inputs"]["current_fcf"] == pytest.approx(500_000_000)
+    assert result["inputs"]["fcf_estimated"] is False
+    assert result["inputs"]["operating_cash_flow"] == pytest.approx(800_000_000)
+    assert result["inputs"]["capex"] == pytest.approx(300_000_000)
+    assert "ESTIMATED FCF" not in _all_assumptions(result)
+
+
+@pytest.mark.parametrize("payload, expected_source", [
+    (_statements(operating_cf=800_000_000, capex=-300_000_000), "annual_operating_cf_minus_capex"),
+    (_alpha_vantage_statements(800_000_000, 300_000_000), "annual_operating_cf_minus_capex"),
+    (_statements(fcf=450_000_000, operating_cf=800_000_000, capex=-300_000_000), "annual_freeCashFlow"),
+])
+def test_valuation_and_dcf_inputs_agree_on_current_fcf(monkeypatch, payload, expected_source):
+    valuation = vt.calculate_multi_method_valuation_data(
+        ticker="SAME",
+        current_price=40.0,
+        fundamentals=_CAPEX_FUNDAMENTALS,
+        statements_payload=payload,
+    )
+
+    statements = payload["statements"]
+
+    def fake_statements(ticker, statement_type, freq):
+        key = "annualReports" if freq == "annual" else "quarterlyReports"
+        data = statements.get(statement_type, {}).get("data", {})
+        return {"statements": {statement_type: {"data": {key: data.get(key, [])}}}}
+
+    monkeypatch.setattr(vt, "require_info_service", lambda: None)
+    monkeypatch.setattr(vt, "get_fundamentals_via_service", lambda t: json.dumps(
+        {"ticker": "SAME", "date": "2026-01-02", "fundamentals": _CAPEX_FUNDAMENTALS}))
+    monkeypatch.setattr(vt, "get_financial_statements", fake_statements)
+    dcf = json.loads(vt.get_dcf_inputs.invoke({"ticker": "SAME"}))
+
+    assert valuation["inputs"]["fcf_estimated"] is False
+    assert dcf["dcf_inputs"]["current_fcf"] == pytest.approx(valuation["inputs"]["current_fcf"])
+    assert dcf["data_sources"]["current_fcf"] == [expected_source]
