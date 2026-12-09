@@ -40,7 +40,7 @@ flowdeck/
 
 1. Go to the repository root (the folder that holds `backend/`, `ai_engine/` and `frontend/`).
 
-2. Create a virtual environment and install the Python packages (Python 3.10 or newer):
+2. Install the Python packages (Python 3.11.5 or newer). The easiest way is `uv sync`, which installs the exact versions from `uv.lock` into `.venv`. If you do not use uv, create a virtual environment and use pip instead:
 ```bash
 python -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
