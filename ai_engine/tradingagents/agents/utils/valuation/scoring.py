@@ -357,6 +357,7 @@ def _determine_dynamic_method_weights(
     market_cap: float,
     revenue_ttm: float,
     fcf_estimated: bool = False,
+    dcf_available: bool = True,
 ) -> Dict[str, float]:
     scores = {
         "DCF": 1.0,
@@ -450,6 +451,11 @@ def _determine_dynamic_method_weights(
         # No positive EPS and no forward P/E: the P/E value would be built on a
         # made-up $0.01 EPS (a $40 loss-maker came out at $0.22), so drop it.
         scores["P/E Comps"] = 0.0
+    if not dcf_available:
+        # Projected cash flows do not cover net debt, so the DCF only shows
+        # its $1.00 floor. Blending that at normal weight dragged a $43.20
+        # P/E value down to $36.42 (T-209), so drop it like the comps above.
+        scores["DCF"] = 0.0
     total_score = sum(scores.values()) or 1.0
     normalized = {method: score / total_score for method, score in scores.items()}
 

@@ -25,6 +25,7 @@ from .valuation.statements import (  # noqa: F401
     _cagr,
     _clamp,
     _detect_growth_stage,
+    _dcf_equity_value,
     _discounted_cash_flow_value,
     _first_numeric,
     _json_loads_maybe,
@@ -296,6 +297,17 @@ def calculate_multi_method_valuation_data(
         ),
     }
     
+    # Test the real equity value, not "per-share <= $1": a penny stock can have
+    # a genuine sub-dollar DCF, but when cash flows do not cover net debt the
+    # $1.00 above is only the floor and must not be blended (T-209).
+    dcf_equity_value = _dcf_equity_value(
+        current_fcf_for_valuation, base_growth, wacc_base,
+        terminal_growth["base"], net_debt, projection_years
+    )
+    dcf_available = dcf_equity_value > 0
+    if not dcf_available:
+        dcf = {"bear": None, "base": None, "bull": None}
+
     # Calculate reverse DCF (implied growth rate from current price)
     implied_growth = _reverse_dcf_implied_growth(
         current_price, current_fcf_for_valuation, wacc_base,
@@ -376,9 +388,9 @@ def calculate_multi_method_valuation_data(
     else:
         ev_ebitda = {"bear": None, "base": None, "bull": None}
 
-    # With both comps methods out, DCF is all that is left. If it sits on its
-    # $1.00 floor (equity value not positive) there is no real value to show.
-    if not pe_available and not ebitda_available and dcf["base"] <= 1.0:
+    # With both comps methods out, DCF is all that is left. If it has no
+    # positive equity value (it was dropped above) there is no real value to show.
+    if not pe_available and not ebitda_available and not dcf_available:
         reason = (
             "no positive EPS or forward P/E, no positive EBITDA, and the DCF "
             "has no positive equity value"
@@ -402,6 +414,7 @@ def calculate_multi_method_valuation_data(
         market_cap=market_cap,
         revenue_ttm=revenue_ttm,
         fcf_estimated=fcf_estimated,
+        dcf_available=dcf_available,
     )
 
     valuation_summary = calculate_valuation_summary(
@@ -435,6 +448,8 @@ def calculate_multi_method_valuation_data(
         data_quality_score *= 0.90  # EV/EBITDA dropped, only two methods left
     elif ev_multiple_defaulted:
         data_quality_score *= 0.85  # EV/EBITDA uses the assumed 14x multiple
+    if not dcf_available:
+        data_quality_score *= 0.90  # DCF dropped (no positive equity value)
     if beta_estimated:
         data_quality_score *= 0.90  # Beta not reported, cost of equity uses 1.1
     if debt_estimated:
@@ -456,7 +471,7 @@ def calculate_multi_method_valuation_data(
         )
     
     # Validations for extreme values
-    if any(dcf[k] <= 0 for k in dcf):
+    if any(v is not None and v <= 0 for v in dcf.values()):
         logger.warning(f"{ticker}: Negative or zero DCF values detected - {dcf}")
     if any(v is not None and v > 200 for v in pe_comps.values()):
         logger.warning(f"{ticker}: Extreme P/E multiples (>200) detected - {pe_comps}")
@@ -497,14 +512,21 @@ def calculate_multi_method_valuation_data(
     try:
         # exit_multiple is None when EV/EBITDA is excluded; skip it rather
         # than fall back to the 15% default range.
-        sensitivity_keys = ["fcf_growth_rate", "wacc", "terminal_growth"]
-        if valuation_sensitivity["exit_multiple"] is not None:
-            sensitivity_keys.append("exit_multiple")
+        # The DCF-input rows are None too when DCF is left out (T-209).
+        sensitivity_keys = [
+            key
+            for key in ("fcf_growth_rate", "wacc", "terminal_growth", "exit_multiple")
+            if valuation_sensitivity[key] is not None
+        ]
         sensitivity_values = [
             valuation_sensitivity[key][bound]
             for key in sensitivity_keys
             for bound in ("fair_value_low", "fair_value_high")
         ]
+        if not sensitivity_values:
+            # DCF and EV/EBITDA both left out: no input row moves fair value,
+            # so use the P/E bear/bull spread instead of a default 15%.
+            sensitivity_values = [fair_value_bear, fair_value_bull]
         sensitivity_range_pct = ((max(sensitivity_values) - min(sensitivity_values)) / fair_value_base * 100) if fair_value_base > 0 else 0
     except (KeyError, TypeError, ValueError) as e:
         logger.warning(f"{ticker}: Error calculating sensitivity range: {e}")
@@ -591,6 +613,13 @@ def calculate_multi_method_valuation_data(
         f"FCF growth: bear {bear_growth*100:.1f}%, base {base_growth*100:.1f}%, bull {bull_growth*100:.1f}% (source: {', '.join(growth_data_source)})",
         f"WACC: bear {wacc_bear*100:.1f}%, base {wacc_base*100:.1f}%, bull {wacc_bull*100:.1f}% (from market rates: risk-free {risk_free_rate*100:.2f}%, MRP {market_risk_premium*100:.2f}%)",
         f"Terminal growth: bear {terminal_growth['bear']*100:.1f}%, base {terminal_growth['base']*100:.1f}%, bull {terminal_growth['bull']*100:.1f}% (sector-based: {sector or 'Unknown'})",
+    ]
+    if not dcf_available:
+        key_assumptions.append(
+            "DCF excluded (weight 0%): projected cash flows do not cover net debt "
+            "(no positive equity value)"
+        )
+    key_assumptions += [
         (
             f"Forward EPS used for P/E comps: {forward_eps:.2f}"
             if pe_available

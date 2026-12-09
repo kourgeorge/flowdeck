@@ -19,7 +19,7 @@ def _fixed_market_rates(monkeypatch):
     monkeypatch.setattr(vt_rates, "_fetch_market_rates", lambda: None)
 
 
-def _statements(fcf=None, operating_cf=None, capex=None):
+def _statements(fcf=None, operating_cf=None, capex=None, total_debt=1_000_000_000, cash=500_000_000):
     cashflow = {}
     if fcf is not None:
         cashflow["freeCashFlow"] = fcf
@@ -30,8 +30,8 @@ def _statements(fcf=None, operating_cf=None, capex=None):
     cashflow["fiscalDateEnding"] = "2025-12-31"
     return {"statements": {
         "balance_sheet": {"data": {"annualReports": [
-            {"fiscalDateEnding": "2025-12-31", "totalDebt": 1_000_000_000,
-             "cashAndCashEquivalents": 500_000_000},
+            {"fiscalDateEnding": "2025-12-31", "totalDebt": total_debt,
+             "cashAndCashEquivalents": cash},
         ], "quarterlyReports": []}},
         "cashflow": {"data": {"annualReports": [cashflow], "quarterlyReports": []}},
         "income_statement": {"data": {"annualReports": [
@@ -287,6 +287,68 @@ def test_no_pe_no_ebitda_and_floored_dcf_refuses():
     assert result["valuation_available"] is False
     assert "EPS" in result["valuation_unavailable_reason"]
     assert result["fair_value_base"] is None
+
+
+def test_floored_dcf_gets_no_weight():
+    # T-209, the scout's repro: $20B debt swamps the cash flows, so the DCF has
+    # no positive equity value and sat on its $1.00 floor at a 16% weight,
+    # dragging fair value from the P/E comps $43.20 down to $36.42.
+    result = vt.calculate_multi_method_valuation_data(
+        ticker="DEBT",
+        current_price=40.0,
+        fundamentals={
+            "SharesOutstanding": 100_000_000,
+            "EPS": 2.0,
+            "TrailingPE": 20.0,
+            "RevenueTTM": 10_000_000_000,
+        },
+        statements_payload=_statements(
+            fcf=-200_000_000, total_debt=20_000_000_000, cash=500_000_000
+        ),
+    )
+
+    assert result["valuation_available"] is True
+    weights = result["valuation_summary"]["method_weights"]
+    assert weights["DCF"] == 0.0
+    assert weights["P/E Comps"] == pytest.approx(1.0)
+    assert result["dcf"] == {"bear": None, "base": None, "bull": None}
+    assert result["pe_comps"]["base"] == pytest.approx(43.2)
+    assert result["fair_value_base"] == pytest.approx(result["pe_comps"]["base"])
+    assert "DCF" not in [row["method"] for row in result["valuation_summary"]["rows"]]
+    assert "DCF excluded" in _all_assumptions(result)
+    assert "DCF: n/a" in result["method_scenarios_text"]
+    # Only P/E comps is left, so the T-192 one-method rule applies.
+    assert result["valuation_conviction"] == "low"
+    # DCF inputs no longer move fair value, so their sensitivity rows go.
+    sensitivity = result["valuation_sensitivity"]
+    assert sensitivity["fcf_growth_rate"] is None
+    assert sensitivity["wacc"] is None
+    assert sensitivity["terminal_growth"] is None
+    assert result["valuation_bridge"]["growth_premium"] == 0.0
+
+
+def test_small_positive_dcf_is_kept():
+    # A penny stock with a real (positive) DCF equity value must keep its DCF:
+    # ~$0.8B equity over 1.6B shares is about $0.50 a share, under the $1
+    # floor, but it is a real value, not "no equity left".
+    result = vt.calculate_multi_method_valuation_data(
+        ticker="PENNY",
+        current_price=0.4,
+        fundamentals={
+            "SharesOutstanding": 1_600_000_000,
+            "EPS": 0.02,
+            "TrailingPE": 20.0,
+            "RevenueTTM": 10_000_000_000,
+        },
+        statements_payload=_statements(fcf=50_000_000, total_debt=0, cash=0),
+    )
+
+    assert result["valuation_available"] is True
+    assert result["valuation_summary"]["method_weights"]["DCF"] > 0.0
+    assert all(v is not None for v in result["dcf"].values())
+    assert "DCF" in [row["method"] for row in result["valuation_summary"]["rows"]]
+    assert "DCF excluded" not in _all_assumptions(result)
+    assert result["valuation_sensitivity"]["fcf_growth_rate"] is not None
 
 
 _CAPEX_FUNDAMENTALS = {

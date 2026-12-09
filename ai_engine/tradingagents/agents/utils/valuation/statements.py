@@ -290,6 +290,31 @@ def _discounted_cash_flow_value(
     Returns:
         Fair value per share (minimum $1.00)
     """
+    equity_value = _dcf_equity_value(
+        current_fcf, growth, wacc, terminal_growth, net_debt, projection_years
+    )
+    # Calculate per-share value with a floor of $1.00
+    # This prevents unrealistic valuations below $1 while still showing
+    # when a company is overvalued (negative equity value becomes $1).
+    # Callers that blend DCF must check _dcf_equity_value first: the floor is
+    # not a real value and must not get weight (T-209).
+    per_share_value = equity_value / shares_outstanding
+    return max(per_share_value, 1.0)
+
+
+def _dcf_equity_value(
+    current_fcf: float,
+    growth: float,
+    wacc: float,
+    terminal_growth: float,
+    net_debt: float,
+    projection_years: int = 5,
+) -> float:
+    """Unfloored DCF equity value (enterprise value minus net debt).
+
+    Not positive when the projected cash flows do not cover net debt; the
+    per-share DCF then sits on its $1.00 floor, which is not a real value.
+    """
     fcf = current_fcf
     present_value = 0.0
     
@@ -313,11 +338,5 @@ def _discounted_cash_flow_value(
         # This is appropriate for companies that may not reach profitability
         pass
     
-    # Calculate equity value (enterprise value minus net debt)
-    equity_value = present_value - net_debt
-    
-    # Calculate per-share value with a floor of $1.00
-    # This prevents unrealistic valuations below $1 while still showing
-    # when a company is overvalued (negative equity value becomes $1)
-    per_share_value = equity_value / shares_outstanding
-    return max(per_share_value, 1.0)
+    # Equity value is enterprise value minus net debt
+    return present_value - net_debt
