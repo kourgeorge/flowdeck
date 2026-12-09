@@ -85,12 +85,19 @@ def _get_session() -> requests.Session:
     """
     session = requests.Session()
     
-    # Configure retry strategy
+    # raise_on_status=False: once retries run out, hand back the last 429/5xx
+    # answer instead of raising RetryError, so _make_request sees the status
+    # and Polymarket's own Retry-After (T-227); urllib3's RetryError keeps
+    # neither. respect_retry_after_header=False: otherwise urllib3 sleeps out
+    # a 429's Retry-After before every retry, so a "Retry-After: 120" would
+    # hold one keyword search for ~6 minutes, and we search up to 15.
     retry_strategy = Retry(
         total=3,
         backoff_factor=1,
         status_forcelist=[429, 500, 502, 503, 504],
-        allowed_methods=["GET"]
+        allowed_methods=["GET"],
+        raise_on_status=False,
+        respect_retry_after_header=False,
     )
     
     adapter = HTTPAdapter(max_retries=retry_strategy)
@@ -149,8 +156,9 @@ def _make_request(
         raise
 
     except requests.exceptions.RetryError as e:
-        # The session's Retry gives up on repeated 429/5xx answers with this
-        # error instead of handing back the response, so it is an outage too.
+        # Backup for a session built without raise_on_status=False: its Retry
+        # gives up on repeated 429/5xx answers with this error (no status or
+        # Retry-After kept), and it is an outage too.
         logger.error(f"Polymarket API kept failing after retries: {e}")
         raise PolymarketUnavailableError("Polymarket API kept failing after retries")
 

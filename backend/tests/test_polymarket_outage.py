@@ -227,3 +227,101 @@ def test_one_keyword_answering_503_does_not_hide_another_keywords_market(monkeyp
     _patch_http(monkeypatch, handler)
     markets = polymarket_vendor.search_markets_by_keywords(["Apple", "iPhone"])
     assert [m["id"] for m in markets] == ["m1"]
+
+
+# --- A real local HTTP server, so the real session, adapter and urllib3 Retry run.
+# The fakes above return responses straight from session.get and never touch
+# urllib3, which is where a real 429/5xx is retried and then either handed back
+# or turned into RetryError.
+
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+@pytest.fixture
+def polymarket_server(monkeypatch):
+    """Starts a server answering `state["status"]` (plus `state["headers"]`) to every GET."""
+    state = {"status": 503, "headers": {}, "hits": 0}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            state["hits"] += 1
+            self.send_response(state["status"])
+            for name, value in state["headers"].items():
+                self.send_header(name, value)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+    monkeypatch.setattr(polymarket_vendor, "POLYMARKET_API_BASE_URL", f"http://127.0.0.1:{server.server_port}")
+    # Keep the real Retry, only without the 1-2-4 s backoff, so the test stays fast.
+    real_retry = polymarket_vendor.Retry
+    monkeypatch.setattr(polymarket_vendor, "Retry", lambda **kw: real_retry(**{**kw, "backoff_factor": 0}))
+    yield state
+    server.shutdown()
+    server.server_close()
+
+
+REAL_OUTAGE_ANSWERS = [
+    (503, {}, "30"),
+    (429, {"Retry-After": "120"}, "120"),
+]
+
+
+@pytest.mark.parametrize("status,headers,_expected", REAL_OUTAGE_ANSWERS)
+def test_real_server_outage_reads_as_unavailable_for_ticker(monkeypatch, polymarket_server, status, headers, _expected):
+    polymarket_server.update(status=status, headers=headers)
+    result = _service(monkeypatch).get_ticker_sentiment("AAPL")
+    assert result["error"] == "Polymarket data temporarily unavailable"
+    # The session really retried (1 try + 3 retries per keyword), so urllib3 ran.
+    assert polymarket_server["hits"] >= 4
+
+
+@pytest.mark.parametrize("status,headers,expected_retry_after", REAL_OUTAGE_ANSWERS)
+@pytest.mark.parametrize("path", ["/api/polymarket/markets/relevant/AAPL", "/api/polymarket/markets/trending"])
+def test_real_server_outage_gives_503_on_list_routes(
+    monkeypatch, polymarket_server, path, status, headers, expected_retry_after
+):
+    polymarket_server.update(status=status, headers=headers)
+    response = _get(_app(monkeypatch, _service(monkeypatch)), path)
+    assert response.status_code == 503
+    assert response.headers.get("Retry-After") == expected_retry_after
+    assert response.json()["detail"] == "Polymarket data temporarily unavailable"
+
+
+def test_real_server_400_is_not_an_outage(monkeypatch, polymarket_server):
+    polymarket_server.update(status=400)
+    with pytest.raises(polymarket_vendor.PolymarketAPIError) as info:
+        polymarket_vendor._make_request(f"{polymarket_vendor.POLYMARKET_API_BASE_URL}/markets")
+    assert not isinstance(info.value, polymarket_vendor.PolymarketUnavailableError)
+
+
+@pytest.mark.parametrize("status", [503, 429])
+def test_retry_error_from_the_session_is_an_outage(monkeypatch, polymarket_server, status):
+    # A Retry that raises when it gives up (urllib3's default) surfaces as
+    # requests' RetryError; that must still read as an outage, not an API error.
+    polymarket_server.update(status=status)
+    real_retry = polymarket_vendor.Retry
+    monkeypatch.setattr(polymarket_vendor, "Retry", lambda **kw: real_retry(**{**kw, "raise_on_status": True}))
+    with pytest.raises(polymarket_vendor.PolymarketUnavailableError):
+        polymarket_vendor._make_request(f"{polymarket_vendor.POLYMARKET_API_BASE_URL}/markets")
+
+
+def test_session_does_not_sleep_out_polymarkets_retry_after(monkeypatch, polymarket_server):
+    # Honouring a 429's Retry-After inside the session would block one keyword
+    # search for minutes; we pass it on to our caller instead.
+    import time
+
+    polymarket_server.update(status=429, headers={"Retry-After": "5"})
+    started = time.monotonic()
+    with pytest.raises(polymarket_vendor.PolymarketRateLimitError) as info:
+        polymarket_vendor._make_request(f"{polymarket_vendor.POLYMARKET_API_BASE_URL}/markets")
+    assert time.monotonic() - started < 3
+    assert info.value.retry_after == 5
