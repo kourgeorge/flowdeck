@@ -132,25 +132,10 @@ def calculate_multi_method_valuation_data(
         return _valuation_unavailable(ticker, current_price, reason, resolved_shares=shares_outstanding)
 
     # Extract FCF and its components for negative cash flow analysis
-    current_fcf = _latest_numeric(cashflow_annual, "freeCashFlow")
-    operating_cf = _latest_numeric(cashflow_annual, "operatingCashFlow")
-    capex_raw = _latest_numeric(cashflow_annual, "capitalExpenditure")
+    current_fcf, _ = _derive_current_fcf(cashflow_annual, cashflow_quarterly)
+    operating_cf = _latest_numeric(cashflow_annual, *_OPERATING_CF_KEYS)
+    capex_raw = _latest_numeric(cashflow_annual, *_CAPEX_KEYS)
     capex = abs(capex_raw) if capex_raw is not None else None
-
-    # Only subtract capex when it was actually reported. Treating a missing
-    # capex as 0 made FCF equal all of operating cash flow and inflated the
-    # DCF ~4.5x while still being labelled "FCF reported" (T-199).
-    if current_fcf is None and operating_cf is not None and capex is not None:
-        current_fcf = operating_cf - capex
-    if current_fcf is None:
-        quarterly_fcf = _sum_latest(cashflow_quarterly, "freeCashFlow", count=4)
-        if quarterly_fcf is not None:
-            current_fcf = quarterly_fcf
-    if current_fcf is None:
-        quarterly_op_cf = _sum_latest_any(cashflow_quarterly, _OPERATING_CF_KEYS)
-        quarterly_capex = _sum_latest_any(cashflow_quarterly, _CAPEX_KEYS)
-        if quarterly_op_cf is not None and quarterly_capex is not None:
-            current_fcf = quarterly_op_cf - abs(quarterly_capex)
     revenue_ttm = _first_numeric(fundamentals, "RevenueTTM") or _latest_numeric(income_annual, "totalRevenue") or 0.0
     fcf_estimated = False
     if current_fcf is None:
@@ -1091,6 +1076,47 @@ def _sum_latest_any(reports: list, keys: tuple, count: int = 4) -> Optional[floa
     return None
 
 
+def _derive_current_fcf(annual: list, quarterly: list) -> tuple:
+    """Current FCF from reported cash-flow data only, as (fcf, source).
+
+    calculate_multi_method_valuation_data and get_dcf_inputs used to each carry
+    their own copy of these steps; the valuation copy read only the yfinance
+    spellings, so with Alpha Vantage cash flow (operatingCashflow /
+    capitalExpenditures, no freeCashFlow row) it found no FCF while
+    get_dcf_inputs did, and the analyst saw two different FCFs (T-200).
+    Each caller keeps its own estimate/refusal for when this returns (None, None).
+    """
+    fcf = _latest_numeric(annual, "freeCashFlow")
+    if fcf is not None:
+        return fcf, "annual_fcf"
+    # Only the newest annual report, and only when it has both figures: a
+    # missing capex treated as 0 made FCF equal all of operating cash flow and
+    # inflated the DCF ~4.5x (T-199), and mixing op CF from one year with capex
+    # from another would be a guess.
+    if annual:
+        op_cf = _first_numeric(annual[0], *_OPERATING_CF_KEYS)
+        capex = _first_numeric(annual[0], *_CAPEX_KEYS)
+        if op_cf is not None and capex is not None:
+            return op_cf - abs(capex), "annual_op_cf_minus_capex"
+    fcf = _sum_latest(quarterly, "freeCashFlow", count=4)
+    if fcf is not None:
+        return fcf, "quarterly_fcf_ttm"
+    op_cf = _sum_latest_any(quarterly, _OPERATING_CF_KEYS)
+    capex = _sum_latest_any(quarterly, _CAPEX_KEYS)
+    if op_cf is not None and capex is not None:
+        return op_cf - abs(capex), "quarterly_op_cf_minus_capex_ttm"
+    return None, None
+
+
+# get_dcf_inputs has always reported these names in fcf_data_source.
+_DCF_FCF_SOURCE_NAMES = {
+    "annual_fcf": "annual_freeCashFlow",
+    "annual_op_cf_minus_capex": "annual_operating_cf_minus_capex",
+    "quarterly_fcf_ttm": "quarterly_fcf_ttm",
+    "quarterly_op_cf_minus_capex_ttm": "quarterly_operating_cf_minus_capex_ttm",
+}
+
+
 @tool
 def get_dcf_inputs(
     ticker: Annotated[str, "ticker symbol"],
@@ -1184,36 +1210,10 @@ def get_dcf_inputs(
     historical_fcf = []
     fcf_data_source = []
     
-    # Try 1: Direct FCF from annual reports
-    if cf_reports:
-        current_fcf = _latest_numeric(cf_reports, "freeCashFlow")
-        if current_fcf is not None:
-            fcf_data_source.append("annual_freeCashFlow")
-    
-    # Try 2: Calculate from operating CF and CapEx (annual)
-    if current_fcf is None and cf_reports:
-        latest_cf = cf_reports[0]
-        operating_cf = _first_numeric(latest_cf, *_OPERATING_CF_KEYS)
-        capex = _first_numeric(latest_cf, *_CAPEX_KEYS)
-        
-        if operating_cf is not None and capex is not None:
-            current_fcf = operating_cf - abs(capex)
-            fcf_data_source.append("annual_operating_cf_minus_capex")
-    
-    # Try 3: Sum quarterly FCF (TTM)
-    if current_fcf is None and cf_quarterly_reports:
-        quarterly_fcf = _sum_latest(cf_quarterly_reports, "freeCashFlow", count=4)
-        if quarterly_fcf is not None:
-            current_fcf = quarterly_fcf
-            fcf_data_source.append("quarterly_fcf_ttm")
-    
-    # Try 4: Calculate from quarterly operating CF and CapEx (TTM)
-    if current_fcf is None and cf_quarterly_reports:
-        quarterly_op_cf = _sum_latest_any(cf_quarterly_reports, _OPERATING_CF_KEYS)
-        quarterly_capex = _sum_latest_any(cf_quarterly_reports, _CAPEX_KEYS)
-        if quarterly_op_cf is not None and quarterly_capex is not None:
-            current_fcf = quarterly_op_cf - abs(quarterly_capex)
-            fcf_data_source.append("quarterly_operating_cf_minus_capex_ttm")
+    # Tries 1-4: reported data, shared with calculate_multi_method_valuation_data
+    current_fcf, fcf_source = _derive_current_fcf(cf_reports, cf_quarterly_reports)
+    if fcf_source is not None:
+        fcf_data_source.append(_DCF_FCF_SOURCE_NAMES[fcf_source])
     
     # Try 5: Estimate from revenue and profit margin
     if current_fcf is None:
