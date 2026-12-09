@@ -146,7 +146,9 @@ Environment=PYTHONPATH=/opt/flowdeck
 
 Environment=FLOWDECK_ANALYSIS_WORKERS=5
 Environment=FLOWDECK_ANALYSIS_QUEUE_SIZE=unlimited
-ExecStart=/opt/flowdeck/venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8002 --workers 1
+# If you used the pip fallback, use /opt/flowdeck/venv/bin/python. With conda, use the conda path.
+# scripts/deploy.sh is the easier way: it fills in this path for you.
+ExecStart=/opt/flowdeck/.venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8002 --workers 1
 
 Restart=always
 RestartSec=5
