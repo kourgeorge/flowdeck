@@ -185,6 +185,13 @@ def get_usage_transactions(
     )
 
 
+# A chat turn writes chat_reserve (hold, negative) and later chat_release (the
+# same amount back) around the real chat_cost row. Counting them made one
+# 3-token message show as 23 spent and 1020 earned, and an open hold is not a
+# payment yet, so both are left out of total_spent / total_earned.
+_HOLD_TRANSACTION_TYPES = frozenset({"chat_reserve", "chat_release"})
+
+
 @router.get("/usage-stats", response_model=UsageStatsResponse)
 def get_usage_statistics(
     days: int = Query(30, ge=1, le=365, description="Number of days to analyze"),
@@ -205,9 +212,16 @@ def get_usage_statistics(
         Usage.created_at >= cutoff_date
     ).all()
     
-    # Calculate statistics
-    total_spent = sum(abs(tx.amount) for tx in transactions if tx.amount < 0)
-    total_earned = sum(tx.amount for tx in transactions if tx.amount > 0)
+    # Calculate statistics. "Spent" means what the user really paid, so chat
+    # holds are left out and refunds give spending back rather than counting
+    # as earnings.
+    counted = [tx for tx in transactions if tx.transaction_type not in _HOLD_TRANSACTION_TYPES]
+    refunded = sum(tx.amount for tx in counted if tx.transaction_type == "refund")
+    gross_spent = sum(abs(tx.amount) for tx in counted
+                      if tx.amount < 0 and tx.transaction_type != "refund")
+    total_spent = max(0, gross_spent - refunded)
+    total_earned = sum(tx.amount for tx in counted
+                       if tx.amount > 0 and tx.transaction_type != "refund")
     net_balance_change = sum(tx.amount for tx in transactions)
     
     # Group by transaction type
