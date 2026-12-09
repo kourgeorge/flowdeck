@@ -1069,6 +1069,22 @@ def get_wacc_inputs(
     return json.dumps(result, indent=2)
 
 
+# yfinance (backend/data_layer/vendors/y_finance.py) spells these
+# "operatingCashFlow" / "capitalExpenditure". get_dcf_inputs used to read only the
+# Alpha Vantage spellings, so with yfinance data it silently lost op CF, capex and
+# the whole FCF history. The old spellings stay as a second choice.
+_OPERATING_CF_KEYS = ("operatingCashFlow", "operatingCashflow")
+_CAPEX_KEYS = ("capitalExpenditure", "capitalExpenditures")
+
+
+def _sum_latest_any(reports: list, keys: tuple, count: int = 4) -> Optional[float]:
+    for key in keys:
+        total = _sum_latest(reports, key, count=count)
+        if total is not None:
+            return total
+    return None
+
+
 @tool
 def get_dcf_inputs(
     ticker: Annotated[str, "ticker symbol"],
@@ -1171,8 +1187,8 @@ def get_dcf_inputs(
     # Try 2: Calculate from operating CF and CapEx (annual)
     if current_fcf is None and cf_reports:
         latest_cf = cf_reports[0]
-        operating_cf = _safe_float(latest_cf.get("operatingCashflow"))
-        capex = _safe_float(latest_cf.get("capitalExpenditures"))
+        operating_cf = _first_numeric(latest_cf, *_OPERATING_CF_KEYS)
+        capex = _first_numeric(latest_cf, *_CAPEX_KEYS)
         
         if operating_cf is not None and capex is not None:
             current_fcf = operating_cf - abs(capex)
@@ -1187,8 +1203,8 @@ def get_dcf_inputs(
     
     # Try 4: Calculate from quarterly operating CF and CapEx (TTM)
     if current_fcf is None and cf_quarterly_reports:
-        quarterly_op_cf = _sum_latest(cf_quarterly_reports, "operatingCashflow", count=4)
-        quarterly_capex = _sum_latest(cf_quarterly_reports, "capitalExpenditures", count=4)
+        quarterly_op_cf = _sum_latest_any(cf_quarterly_reports, _OPERATING_CF_KEYS)
+        quarterly_capex = _sum_latest_any(cf_quarterly_reports, _CAPEX_KEYS)
         if quarterly_op_cf is not None and quarterly_capex is not None:
             current_fcf = quarterly_op_cf - abs(quarterly_capex)
             fcf_data_source.append("quarterly_operating_cf_minus_capex_ttm")
@@ -1203,15 +1219,15 @@ def get_dcf_inputs(
     
     # Extract operating CF and CapEx for analysis (if not already set)
     if operating_cf is None and cf_reports:
-        operating_cf = _safe_float(cf_reports[0].get("operatingCashflow"))
+        operating_cf = _first_numeric(cf_reports[0], *_OPERATING_CF_KEYS)
     if capex is None and cf_reports:
-        capex = _safe_float(cf_reports[0].get("capitalExpenditures"))
+        capex = _first_numeric(cf_reports[0], *_CAPEX_KEYS)
     
     # Calculate historical FCF for last 3-5 years
     if cf_reports:
         for report in cf_reports[:5]:
-            op_cf = _safe_float(report.get("operatingCashflow"))
-            cx = _safe_float(report.get("capitalExpenditures"))
+            op_cf = _first_numeric(report, *_OPERATING_CF_KEYS)
+            cx = _first_numeric(report, *_CAPEX_KEYS)
             if op_cf is not None and cx is not None:
                 fcf = op_cf - abs(cx)
                 historical_fcf.append({

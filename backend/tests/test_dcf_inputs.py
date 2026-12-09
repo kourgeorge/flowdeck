@@ -28,8 +28,8 @@ def _install_fake_service(monkeypatch, shares, cashflow_years, revenues, balance
     cashflow = [
         {
             "fiscalDateEnding": f"{2025 - i}-12-31",
-            "operatingCashflow": str(op),
-            "capitalExpenditures": str(cx),
+            "operatingCashFlow": str(op),
+            "capitalExpenditure": str(cx),
         }
         for i, (op, cx) in enumerate(cashflow_years)
     ]
@@ -189,4 +189,19 @@ def test_real_fcf_cagr_is_labelled_historical(monkeypatch):
     )
     result = _run()
     assert abs(result["dcf_inputs"]["fcf_growth_rate"] - 0.1) < 1e-9
+    assert result["data_sources"]["fcf_growth_rate"] == ["historical_fcf_cagr"]
+
+
+def test_reads_yfinance_cashflow_keys(monkeypatch):
+    # yfinance spells these "operatingCashFlow" / "capitalExpenditure"; reading the
+    # Alpha Vantage spellings left historical_fcf empty and FCF growth always fell
+    # back to revenue CAGR.
+    _install_fake_service(
+        monkeypatch, "1000000",
+        [(143.1, 10), (131, 10), (120, 10), (110, 10)],
+        [500, 400, 300, 200],
+    )
+    result = _run()
+    assert len(result["historical_fcf"]) == 4
+    assert result["fcf_analysis"]["operating_cashflow"] is not None
     assert result["data_sources"]["fcf_growth_rate"] == ["historical_fcf_cagr"]
