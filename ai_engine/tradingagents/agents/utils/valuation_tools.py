@@ -133,18 +133,24 @@ def calculate_multi_method_valuation_data(
 
     # Extract FCF and its components for negative cash flow analysis
     current_fcf = _latest_numeric(cashflow_annual, "freeCashFlow")
-    operating_cf_raw = _latest_numeric(cashflow_annual, "operatingCashFlow")
-    operating_cf = operating_cf_raw if operating_cf_raw is not None else 0.0
+    operating_cf = _latest_numeric(cashflow_annual, "operatingCashFlow")
     capex_raw = _latest_numeric(cashflow_annual, "capitalExpenditure")
-    capex = abs(capex_raw) if capex_raw is not None else 0.0
-    
-    if current_fcf is None:
-        if operating_cf_raw is not None:
-            current_fcf = operating_cf - capex
+    capex = abs(capex_raw) if capex_raw is not None else None
+
+    # Only subtract capex when it was actually reported. Treating a missing
+    # capex as 0 made FCF equal all of operating cash flow and inflated the
+    # DCF ~4.5x while still being labelled "FCF reported" (T-199).
+    if current_fcf is None and operating_cf is not None and capex is not None:
+        current_fcf = operating_cf - capex
     if current_fcf is None:
         quarterly_fcf = _sum_latest(cashflow_quarterly, "freeCashFlow", count=4)
         if quarterly_fcf is not None:
             current_fcf = quarterly_fcf
+    if current_fcf is None:
+        quarterly_op_cf = _sum_latest_any(cashflow_quarterly, _OPERATING_CF_KEYS)
+        quarterly_capex = _sum_latest_any(cashflow_quarterly, _CAPEX_KEYS)
+        if quarterly_op_cf is not None and quarterly_capex is not None:
+            current_fcf = quarterly_op_cf - abs(quarterly_capex)
     revenue_ttm = _first_numeric(fundamentals, "RevenueTTM") or _latest_numeric(income_annual, "totalRevenue") or 0.0
     fcf_estimated = False
     if current_fcf is None:
@@ -154,8 +160,8 @@ def calculate_multi_method_valuation_data(
         profit_margin = _first_numeric(fundamentals, "ProfitMargin")
         if profit_margin is None or revenue_ttm <= 0:
             reason = (
-                "no cash-flow statements and no reported ProfitMargin/RevenueTTM "
-                "to estimate free cash flow from"
+                "no reported free cash flow (or operating cash flow and capex) and "
+                "no reported ProfitMargin/RevenueTTM to estimate free cash flow from"
             )
             logger.warning("[%s] %s — refusing to compute valuation", ticker, reason)
             return _valuation_unavailable(ticker, current_price, reason, resolved_shares=shares_outstanding)
@@ -626,7 +632,7 @@ def calculate_multi_method_valuation_data(
     
     if fcf_estimated:
         key_assumptions.insert(1, (
-            "⚠️ ESTIMATED FCF: no cash-flow statements available; FCF estimated as "
+            "⚠️ ESTIMATED FCF: no reported FCF (or operating cash flow and capex); FCF estimated as "
             "RevenueTTM x reported ProfitMargin x 0.9. DCF weight reduced."
         ))
     if pe_available and pe_multiple_defaulted:

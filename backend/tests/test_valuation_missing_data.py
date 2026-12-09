@@ -287,3 +287,85 @@ def test_no_pe_no_ebitda_and_floored_dcf_refuses():
     assert result["valuation_available"] is False
     assert "EPS" in result["valuation_unavailable_reason"]
     assert result["fair_value_base"] is None
+
+
+_CAPEX_FUNDAMENTALS = {
+    "SharesOutstanding": 100_000_000,
+    "EPS": 2.0,
+    "TrailingPE": 20.0,
+    "RevenueTTM": 10_000_000_000,
+    "EBITDA": 1_500_000_000,
+}
+
+
+def test_missing_capex_is_not_treated_as_zero():
+    # T-199: op CF reported, no capex and no FCF row. Before the fix FCF became
+    # all 800M of op CF (DCF base 147.41 for a $40 stock, labelled "reported").
+    with_margin = vt.calculate_multi_method_valuation_data(
+        ticker="NOCAPEX",
+        current_price=40.0,
+        fundamentals={**_CAPEX_FUNDAMENTALS, "ProfitMargin": 0.04},
+        statements_payload=_statements(operating_cf=800_000_000),
+    )
+
+    assert with_margin["valuation_available"] is True
+    inputs = with_margin["inputs"]
+    assert inputs["current_fcf"] != pytest.approx(800_000_000)
+    assert inputs["current_fcf"] == pytest.approx(10_000_000_000 * 0.04 * 0.9)
+    assert inputs["fcf_estimated"] is True
+    assert inputs["capex"] is None
+    assert inputs["operating_cash_flow"] == pytest.approx(800_000_000)
+    text = _all_assumptions(with_margin)
+    assert "ESTIMATED FCF" in text
+    assert "FCF estimated" in text
+    assert "FCF reported" not in text
+
+    no_margin = vt.calculate_multi_method_valuation_data(
+        ticker="NOCAPEX",
+        current_price=40.0,
+        fundamentals=_CAPEX_FUNDAMENTALS,
+        statements_payload=_statements(operating_cf=800_000_000),
+    )
+
+    assert no_margin["valuation_available"] is False
+    assert no_margin["fair_value_base"] is None
+
+
+def test_missing_capex_uses_quarterly_op_cf_minus_capex():
+    payload = _statements(operating_cf=800_000_000)
+    payload["statements"]["cashflow"]["data"]["quarterlyReports"] = [
+        {"fiscalDateEnding": f"2025-{m:02d}-28", "operatingCashFlow": 200_000_000,
+         "capitalExpenditure": -75_000_000}
+        for m in (12, 9, 6, 3)
+    ]
+
+    result = vt.calculate_multi_method_valuation_data(
+        ticker="QCAPEX",
+        current_price=40.0,
+        fundamentals=_CAPEX_FUNDAMENTALS,
+        statements_payload=payload,
+    )
+
+    assert result["valuation_available"] is True
+    assert result["inputs"]["current_fcf"] == pytest.approx(500_000_000)
+    assert result["inputs"]["fcf_estimated"] is False
+    assert result["inputs"]["capex"] is None
+
+
+def test_all_reported_op_cf_and_capex_is_unchanged():
+    # Values pinned from the code before T-199, so the fix can't shift the
+    # normal case where both op CF and capex are reported.
+    result = vt.calculate_multi_method_valuation_data(
+        ticker="FULL",
+        current_price=40.0,
+        fundamentals=_CAPEX_FUNDAMENTALS,
+        statements_payload=_statements(operating_cf=800_000_000, capex=-300_000_000),
+    )
+
+    assert result["valuation_available"] is True
+    assert result["inputs"]["current_fcf"] == pytest.approx(500_000_000)
+    assert result["inputs"]["capex"] == pytest.approx(300_000_000)
+    assert result["inputs"]["fcf_estimated"] is False
+    assert result["dcf"]["base"] == pytest.approx(90.25657389236807)
+    assert result["fair_value_base"] == pytest.approx(116.97765231465569)
+    assert "FCF reported" in _all_assumptions(result)

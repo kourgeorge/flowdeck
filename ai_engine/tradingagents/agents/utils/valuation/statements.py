@@ -126,8 +126,8 @@ def _net_debt(
 
 def _normalize_fcf_for_growth_stage(
     current_fcf: float,
-    operating_cf: float,
-    capex: float,
+    operating_cf: Optional[float],
+    capex: Optional[float],
     revenue: float,
     is_high_growth: bool = False,
 ) -> tuple[float, str]:
@@ -142,15 +142,16 @@ def _normalize_fcf_for_growth_stage(
         return current_fcf, "FCF is positive, no normalization needed"
     
     # Case 1: Negative FCF due to high CapEx (growth investments)
-    if operating_cf > 0 and capex > operating_cf:
+    if operating_cf is not None and capex is not None and operating_cf > 0 and capex > operating_cf:
         # Use operating cash flow as proxy, assuming normalized CapEx
         normalized_capex = operating_cf * 0.15  # Assume 15% maintenance CapEx
         normalized_fcf = operating_cf - normalized_capex
         explanation = f"Normalized negative FCF (${current_fcf:,.0f}) by using operating CF (${operating_cf:,.0f}) with normalized CapEx (15% of OpCF)"
         return max(normalized_fcf, revenue * 0.05), explanation
     
-    # Case 2: Negative operating cash flow (more concerning)
-    if operating_cf <= 0:
+    # Case 2: Negative operating cash flow (more concerning). An unreported
+    # operating CF is not evidence of a negative one, so it skips this case.
+    if operating_cf is not None and operating_cf <= 0:
         # For high-growth companies, estimate based on revenue
         if is_high_growth and revenue > 0:
             normalized_fcf = revenue * 0.08  # Assume 8% FCF margin at maturity
@@ -176,7 +177,7 @@ def _detect_growth_stage(
     revenue_growth: Optional[float],
     revenue_cagr: Optional[float],
     current_fcf: float,
-    operating_cf: float,
+    operating_cf: Optional[float],
 ) -> tuple[bool, int]:
     """
     Detect if company is in high-growth stage and determine appropriate projection period.
@@ -190,7 +191,7 @@ def _detect_growth_stage(
     
     is_high_growth = (
         avg_growth > 0.20 or  # 20%+ growth
-        (current_fcf < 0 and operating_cf > 0 and avg_growth > 0.15)  # Negative FCF but growing fast
+        (current_fcf < 0 and operating_cf is not None and operating_cf > 0 and avg_growth > 0.15)  # Negative FCF but growing fast
     )
     
     # Determine projection period
