@@ -7,6 +7,7 @@ import secrets
 from typing import Optional, Tuple
 from urllib.parse import urlencode
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from auth import (
@@ -60,16 +61,26 @@ def register(email: str, password: str, db: Session) -> Tuple[str, int, str]:
         hashed_password=hash_password(password),
         token_balance=DEFAULT_TOKEN_BALANCE,
     )
-    db.add(user)
-    db.flush()
-    ensure_profile_exists(db, user.id)
-    subscribe_many(
-        db,
-        user.id,
-        DEFAULT_SIGNUP_TICKERS,
-        email_updates=False,
-    )
-    db.commit()
+    try:
+        db.add(user)
+        db.flush()
+        ensure_profile_exists(db, user.id)
+        subscribe_many(
+            db,
+            user.id,
+            DEFAULT_SIGNUP_TICKERS,
+            email_updates=False,
+        )
+        db.commit()
+    except IntegrityError:
+        # A double-clicked "Sign up" (or a browser retry) sends two requests
+        # that both pass the existence check above, since bcrypt takes ~0.2 s
+        # in between. The loser then hits the unique users.email constraint.
+        # The rollback drops this request's user, profile and default
+        # subscriptions together (nothing above commits on its own), and the
+        # caller gets the same answer as a normal duplicate instead of a 500.
+        db.rollback()
+        raise AuthError(409, "Email already registered")
     db.refresh(user)
     try:
         send_welcome_email(user.email)
@@ -105,6 +116,16 @@ def delete_account(user: User, password: Optional[str], db: Session) -> None:
             raise AuthError(401, "Invalid password")
     db.delete(user)
     db.commit()
+
+
+def _link_existing_google_user(user: User, google_user_id: str, db: Session) -> None:
+    """Check and, if needed, attach the Google identity to an existing account."""
+    if user.google_id and user.google_id != google_user_id:
+        raise AuthError(409, "Google identity does not match this account")
+    if not user.google_id:
+        user.google_id = google_user_id
+        db.commit()
+        db.refresh(user)
 
 
 def get_google_auth_url(client_id: str, redirect_uri: str, state: Optional[str] = None) -> str:
@@ -175,12 +196,7 @@ def google_callback(
     user = db.query(User).filter(User.email == email).first()
     is_new_user = False
     if user:
-        if user.google_id and user.google_id != google_user_id:
-            raise AuthError(409, "Google identity does not match this account")
-        if not user.google_id:
-            user.google_id = google_user_id
-            db.commit()
-            db.refresh(user)
+        _link_existing_google_user(user, google_user_id, db)
     else:
         is_new_user = True
         user = User(
@@ -190,21 +206,39 @@ def google_callback(
             hashed_password=None,
             token_balance=DEFAULT_TOKEN_BALANCE,
         )
-        db.add(user)
-        db.flush()
-        ensure_profile_exists(db, user.id)
-        subscribe_many(
-            db,
-            user.id,
-            DEFAULT_SIGNUP_TICKERS,
-            email_updates=False,
-        )
-        db.commit()
-        db.refresh(user)
         try:
-            send_welcome_email(email)
-        except Exception:
-            pass
+            db.add(user)
+            db.flush()
+            ensure_profile_exists(db, user.id)
+            subscribe_many(
+                db,
+                user.id,
+                DEFAULT_SIGNUP_TICKERS,
+                email_updates=False,
+            )
+            db.commit()
+        except IntegrityError:
+            # Two callbacks for the same first Google sign-in (double-click,
+            # browser retry, or a password sign-up landing at the same moment)
+            # can both miss the lookup above; the loser hits the unique email
+            # or google_id constraint. Roll back this request's half-written
+            # user, profile and subscriptions, then treat the winner's row as
+            # an existing user so this request still logs in.
+            db.rollback()
+            user = db.query(User).filter(User.email == email).first()
+            if user is None:
+                # The clash was on google_id under a different email (the
+                # Google account's email changed). Guessing which account to
+                # log into would be wrong, so fail like any other bad login.
+                raise AuthError(409, "Google identity does not match this account")
+            is_new_user = False
+            _link_existing_google_user(user, google_user_id, db)
+        else:
+            db.refresh(user)
+            try:
+                send_welcome_email(email)
+            except Exception:
+                pass
 
     token = create_access_token(user.auth_subject)
     return user, token, is_new_user

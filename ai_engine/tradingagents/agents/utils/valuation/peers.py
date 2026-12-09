@@ -5,6 +5,7 @@ import json
 import logging
 from pathlib import Path
 from statistics import pstdev
+import requests
 from langchain_core.tools import tool
 from ....datasources.info_service_client import (
     get_fundamentals as get_fundamentals_via_service,
@@ -32,7 +33,25 @@ from .scoring import (
 logger = logging.getLogger(__name__)
 
 
-_STOCKS_JSON_PATH = Path(__file__).resolve().parents[4] / "frontend" / "public" / "stocks.json"
+_STOCKS_JSON_RELATIVE = Path("frontend") / "public" / "stocks.json"
+
+
+def _find_stocks_json_path() -> Path:
+    # T-162 moved this module one folder deeper and a fixed parents[N] silently
+    # pointed into ai_engine/, leaving every valuation with no peers. Walk up
+    # instead: first a folder that holds the stocks list, then the repo root
+    # (pyproject.toml; the backend image copies it to /app next to ai_engine/).
+    here = Path(__file__).resolve()
+    for folder in here.parents:
+        if (folder / _STOCKS_JSON_RELATIVE).is_file():
+            return folder / _STOCKS_JSON_RELATIVE
+    for folder in here.parents:
+        if (folder / "pyproject.toml").is_file():
+            return folder / _STOCKS_JSON_RELATIVE
+    return here.parents[-1] / _STOCKS_JSON_RELATIVE
+
+
+_STOCKS_JSON_PATH = _find_stocks_json_path()
 _EXCLUDED_TICKER_SUFFIXES = (
     "-USD",
     "-USDT",
@@ -73,11 +92,17 @@ _INDEX_ETF_NAME_KEYWORDS = (
 
 
 def _load_stocks_universe() -> list[Dict[str, Any]]:
+    # Loud on failure: a missing list used to look exactly like "no peers in
+    # this industry", which hid the T-162 path bug for days.
     try:
         payload = json.loads(_STOCKS_JSON_PATH.read_text(encoding="utf-8"))
-        return payload if isinstance(payload, list) else []
-    except Exception:
+    except Exception as exc:
+        logger.warning("Peer universe unavailable: cannot read %s (%s)", _STOCKS_JSON_PATH, exc)
         return []
+    if not isinstance(payload, list) or not payload:
+        logger.warning("Peer universe unavailable: %s is empty or not a list", _STOCKS_JSON_PATH)
+        return []
+    return payload
 
 
 def _normalize_text(value: Any) -> str:
@@ -444,6 +469,21 @@ def _build_index_etf_valuation(
     }
 
 
+def _selection_note(universe_loaded: bool, selected_count: int, skipped_count: int) -> str:
+    if not universe_loaded:
+        return (
+            "Peer universe unavailable (stocks list could not be loaded); "
+            "no peer comparison was possible."
+        )
+    if selected_count < 3:
+        note = "Fewer than 3 valid peers were found; report should state the peer set is limited."
+    else:
+        note = "Peer set satisfied the minimum target."
+    if skipped_count:
+        note += f" Peer set cut short by a data outage ({skipped_count} candidate(s) skipped)."
+    return note
+
+
 @tool
 def get_peer_comparables(
     ticker: Annotated[str, "ticker symbol"],
@@ -501,12 +541,22 @@ def get_peer_comparables(
     target_country = fundamentals.get("Country") or fundamentals.get("country")
     
     ranked_candidates = []
+    skipped_peer_count = 0
     for item in candidate_universe:
         candidate_ticker = _normalize_upper(item.get("ticker"))
         candidate_name = _normalize_text(item.get("name"))
         candidate_sector = _normalize_text(item.get("sector"))
         candidate_industry = _normalize_text(item.get("industry"))
-        candidate_payload = _json_loads_maybe(get_fundamentals_via_service(candidate_ticker))
+        # Since T-203/T-211 a rate-limited provider answers 503, and a delisted
+        # ticker still in stocks.json answers 404; either raises here. One bad
+        # candidate must not throw away every other peer, so skip it. The
+        # target's own call above stays unguarded: without it we refuse.
+        try:
+            candidate_payload = _json_loads_maybe(get_fundamentals_via_service(candidate_ticker))
+        except requests.RequestException as exc:
+            skipped_peer_count += 1
+            logger.warning("Skipping peer %s for %s: fundamentals fetch failed (%s)", candidate_ticker, ticker_upper, exc)
+            continue
         candidate_fundamentals = candidate_payload.get("fundamentals") or {}
         candidate_profile = _extract_company_profile(candidate_payload)
         
@@ -583,11 +633,8 @@ def get_peer_comparables(
             "peer_target_count": 3,
             "selected_peer_count": len(selected_peers),
             "selection_policy": "same_industry_first_then_same_sector",
-            "note": (
-                "Fewer than 3 valid peers were found; report should state the peer set is limited."
-                if len(selected_peers) < 3
-                else "Peer set satisfied the minimum target."
-            ),
+            "skipped_peer_count": skipped_peer_count,
+            "note": _selection_note(bool(universe), len(selected_peers), skipped_peer_count),
         },
         "peers": selected_peers,
         "peer_averages": {

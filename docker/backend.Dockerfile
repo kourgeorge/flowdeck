@@ -22,6 +22,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy AI engine (dependency for backend)
 COPY ai_engine/ ./ai_engine/
 
+# Peer valuation reads the shared ticker list from <root>/frontend/public/;
+# without it every valuation silently ran with no peers.
+COPY frontend/public/stocks.json ./frontend/public/stocks.json
+
 # Copy all backend files to /app/backend
 COPY backend/*.py ./backend/
 COPY backend/*.json ./backend/
