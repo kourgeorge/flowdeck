@@ -48,7 +48,7 @@ conda activate tradingagents
 
 **Note**: The environment uses Python 3.11 for compatibility. If you're using Python 3.13, you may encounter issues with pydantic-core. The conda environment will automatically use Python 3.11.
 
-Alternatively, if you prefer pip (use Python 3.10-3.12), from the **repository root**:
+Alternatively, if you prefer pip (use Python 3.11+, 3.11.5 or newer), from the **repository root**:
 ```bash
 python -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate

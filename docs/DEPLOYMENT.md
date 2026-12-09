@@ -11,7 +11,7 @@ This guide covers deploying Flowdeck (backend + frontend) on a Linux server. For
 | **Backend** | Python FastAPI app (port 8002). Serves API + WebSockets, runs TradingAgents analysis. |
 | **Frontend** | Static React build. Served by Nginx; no Node process in production. |
 
-**Requirements:** Python 3.10–3.12 (3.11 recommended), Node.js 18+ (for build only), 4 GB RAM minimum (8 GB for heavy analysis).
+**Requirements:** Python 3.11+ (3.11.5 or newer; 3.11 recommended), Node.js 18+ (for build only), 4 GB RAM minimum (8 GB for heavy analysis).
 
 ---
 
@@ -101,6 +101,8 @@ It does, in order:
 2. `uv sync`, then `npm ci` and `npm run build` in `frontend/`. If any of these fails, the script stops and the running site is left as it was.
 3. Writes `flowdeck-backend.service` (uvicorn, port 8002) and `flowdeck-frontend.service` (`npm run preview -- --host`, port 4173) to `/etc/systemd/system/`, filled in from the templates in `scripts/` with your user, the repo path, `.venv/bin/python` and the `npm` it finds for your user (nvm works). The first time it also runs `scripts/stop_flowdeck.sh` so old hand-started processes free the ports.
 4. `systemctl daemon-reload`, `enable` and `restart` both services, then checks that ports 8002 and 4173 answer. It exits with an error and the `journalctl` command to run if one does not.
+
+The project needs Python 3.11.5 or newer (`.python-version` says `3.11`). If an older `.venv` was built on Python 3.10, the `uv sync` in step 2 deletes it and builds a new one on Python 3.11 by itself (uv downloads 3.11 if it is missing), so the first deploy after the move to 3.11 takes a few minutes longer. Nothing needs to be deleted by hand.
 
 Both services are enabled, so they start by themselves when the machine boots, and systemd restarts them if they stop (`Restart=always`). The script is safe to run again and again.
 

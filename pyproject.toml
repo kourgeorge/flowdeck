@@ -3,7 +3,7 @@ name = "tradingagents"
 version = "0.1.0"
 description = "Multi-Agents LLM Financial Trading Framework (Python backend + agents)"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11.5"
 dependencies = [
     # Stock-dashboard backend (FastAPI)
     "APScheduler>=3.10.0",

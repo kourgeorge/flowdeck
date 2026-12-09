@@ -9,12 +9,8 @@ network, no uv.
 """
 
 import re
+import tomllib
 from pathlib import Path
-
-try:
-    import tomllib
-except ModuleNotFoundError:  # Python 3.10 (still allowed by requires-python); tomli is in the lock there
-    import tomli as tomllib
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LOCK_PATH = REPO_ROOT / "uv.lock"

@@ -24,7 +24,7 @@ So: **clarify (optional) → research brief → supervisor (delegate) → resear
 
 ## Requirements
 
-- Python 3.10+
+- Python 3.11+ (3.11.5 or newer)
 - `langgraph`, `langchain-core`, and a chat model (e.g. `langchain-openai`).
 - `duckduckgo-search` for web search (default), or `tavily-python` + `TAVILY_API_KEY` for Tavily.
 - Optional: Flowdeck backend running and `INFO_SERVICE_URL` for SEC EDGAR.
