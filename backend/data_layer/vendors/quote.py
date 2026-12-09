@@ -123,6 +123,15 @@ def _close_series_from_block(block: Any, *, prefer: str = "Close") -> Optional[A
     return None
 
 
+def _download_column(data: Any, ticker: str, field: str) -> Optional[Any]:
+    # Pick by column shape, not ticker count: yf.download(group_by="ticker")
+    # keeps two-level columns (ticker, field) even for a single ticker unless
+    # multi_level_index=False, so a plain `field in data.columns` misses it.
+    if isinstance(data.columns, pd.MultiIndex):
+        return data[(ticker, field)] if (ticker, field) in data.columns else None
+    return data[field] if field in data.columns else None
+
+
 def get_quote(ticker: str) -> Optional[Dict[str, Any]]:
     """Get current quote for a ticker. Uses yfinance with yahooquery fallback."""
     q = _get_quote_yfinance(ticker)
@@ -380,11 +389,8 @@ def _get_quotes_batch_yfinance(tickers: List[str]) -> Dict[str, Optional[TickerQ
                     prev = current
                 daily_change = current - prev
                 daily_change_percent = (daily_change / prev * 100) if prev and prev > 0 else 0.0
-                vol = None
-                if len(tickers) == 1:
-                    vol = _safe_int(data["Volume"].iloc[-1]) if "Volume" in data.columns else None
-                elif (t, "Volume") in data.columns:
-                    vol = _safe_int(data[(t, "Volume")].iloc[-1])
+                vol_series = _download_column(data, t, "Volume")
+                vol = _safe_int(vol_series.iloc[-1]) if vol_series is not None else None
                 results[t] = TickerQuote(
                     ticker=t,
                     current_price=round(current, 2),
@@ -480,13 +486,12 @@ def _get_quotes_batch_with_range_yfinance(
                 continue
             for t in chunk:
                 try:
-                    if len(chunk) == 1:
-                        close_series = data["Close"] if "Close" in data.columns else data.get("close")
+                    if not isinstance(data.columns, pd.MultiIndex):
+                        close_series = _close_series_from_block(data)
                     else:
                         if t not in data.columns.get_level_values(0):
                             continue
-                        t_block = data[t]
-                        close_series = t_block["Close"] if "Close" in t_block.columns else t_block.get("close")
+                        close_series = _close_series_from_block(data[t])
                     if close_series is None:
                         continue
                     valid = close_series.dropna()
@@ -512,11 +517,7 @@ def _get_quotes_batch_with_range_yfinance(
                         prev = current
                     change = current - prev
                     change_pct = (change / prev * 100.0) if prev and prev > 0 else 0.0
-                    vol_series = None
-                    if len(chunk) == 1 and "Volume" in data.columns:
-                        vol_series = data["Volume"]
-                    elif len(chunk) > 1 and (t, "Volume") in data.columns:
-                        vol_series = data[(t, "Volume")]
+                    vol_series = _download_column(data, t, "Volume")
                     vol = _safe_int(vol_series.iloc[-1]) if vol_series is not None else None
                     results[t] = TickerQuote(
                         ticker=t,
