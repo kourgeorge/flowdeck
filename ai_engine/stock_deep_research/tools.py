@@ -102,8 +102,9 @@ def _get_edgar_client():
         params = {}
         if form:
             params["form"] = form
-        if max_filings:
-            params["max_filings"] = max_filings
+        # The endpoint only reads `limit` (1-5); it silently ignored `max_filings`,
+        # so this tool always got a single filing whatever was asked for.
+        params["limit"] = max(1, min(max_filings or 1, 5))
         try:
             async with aiohttp.ClientSession() as session:
                 async with session.get(url, params=params or None, timeout=60) as resp:

@@ -285,10 +285,31 @@ def get_edgar_filing_content(
     filings = data.get("filings") or []
     if not filings:
         return f"No EDGAR filing content available for {ticker.upper()}."
+    # The backend sets extraction_error when the LLM section extraction failed (T-202).
+    # Its sections are then empty, and writing "(none extracted)" would tell the analyst
+    # the filing has no risk factors or MD&A, which is not true.
+    failed = [f for f in filings if f.get("extraction_error")]
+    if len(failed) == len(filings):
+        # "Underlying error:" is one of resource_extraction._ERROR_MARKERS; the
+        # "Unable to load" prefix alone is not matched there, and without the marker
+        # this message would be cited as an SEC source.
+        return (
+            f"Unable to load SEC filing content for {ticker.upper()}: sections could not be "
+            f"extracted from any filing (temporary failure). Underlying error: {failed[0]['extraction_error']}"
+        )
     parts = []
     for f in filings:
         form_type = f.get("form", "")
         filing_date = f.get("filing_date", "")
+        if f.get("extraction_error"):
+            # The analyst prompt only warns "don't conclude absent" for foreign filings,
+            # but this failure hits US 10-Ks too, so the line carries the warning itself.
+            parts.append(
+                f"## {form_type} filed {filing_date}: Section extraction failed for this filing (temporary); "
+                "do NOT conclude the disclosures (risk factors, MD&A, competition) are absent. "
+                "Use read_sec_section / grep_sec_filing if available, or say the filing was unavailable."
+            )
+            continue
         sections = f.get("sections") or {}
         parts.append(f"## {form_type} filed {filing_date}")
         parts.append("\n### Risk Factors\n" + (sections.get("risk_factors") or "(none extracted)"))

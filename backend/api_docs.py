@@ -274,6 +274,37 @@ ERR_504_SECTION: Dict[str, Any] = {
 }
 
 
+# Hand-written 200 examples for cases a real capture rarely hits. They sit here, not in
+# the generated api_docs_examples.py, so a re-capture doesn't wipe them out.
+EXTRA_200_EXAMPLES: Dict[str, Dict[str, Dict[str, Any]]] = {
+    # Since T-202 a filing whose LLM section extraction failed comes back with empty
+    # sections plus extraction_error, and is not cached. Callers must not read the
+    # empty sections as "this filing has no risk factors".
+    "edgar_filing_content": {
+        "extraction_failed": {
+            "summary": "Section extraction failed for a filing",
+            "description": (
+                "When the LLM section extraction fails for a filing, that filing has empty "
+                "`sections` and an `extraction_error` string. This is a temporary failure, "
+                "not a filing with no content: retry later. The failed result is not cached."
+            ),
+            "value": {
+                "filings": [
+                    {
+                        "form": "10-Q",
+                        "filing_date": "2026-07-31",
+                        "accession_number": "0000320193-26-000020",
+                        "sections": {},
+                        "extraction_error": "Section extraction failed; try again later",
+                    }
+                ],
+                "error": None,
+            },
+        }
+    },
+}
+
+
 def data_responses(
     example_key: str,
     *,
@@ -297,7 +328,12 @@ def data_responses(
 
     responses: Dict[Union[int, str], Dict[str, Any]] = {}
     example = EXAMPLES.get(example_key)
-    if example is not None:
+    extra_200 = EXTRA_200_EXAMPLES.get(example_key)
+    if example is not None and extra_200:
+        named = {"captured": {"summary": "Typical response", "value": example}}
+        named.update(extra_200)
+        responses[200] = {"content": {"application/json": {"examples": named}}}
+    elif example is not None:
         responses[200] = {"content": {"application/json": {"example": example}}}
     if ticker_404:
         responses[404] = {"content": {"application/json": {"example": ERR_404_TICKER}}}
