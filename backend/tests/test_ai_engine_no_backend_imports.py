@@ -41,14 +41,14 @@ def _imported_modules(tree: ast.AST):
 # "models.db_models" is backend code even though it does not say "backend".
 _BACKEND_PACKAGES = ("services", "backend", "models", "database", "routers", "config", "auth", "data_layer", "processing")
 
-# The only allowed exceptions: chat tools that read the data gateway the backend sets up
-# at startup (init_data_gateway in backend/main.py). Each one catches ImportError and
-# RuntimeError and falls back to the public HTTP API (or reports an error), so ai_engine
-# still works without the backend. Each is covered by a test below.
+# The only allowed exception: the shared helper the chat tools (user_context,
+# platform_reports, events) use to read the data gateway the backend sets up at startup
+# (init_data_gateway in backend/main.py). Each tool catches ImportError and RuntimeError
+# and falls back to the public HTTP API (or reports an error), so ai_engine still works
+# without the backend. Each tool is covered by a test below. T-210 moved the three
+# copies of this import into the helper.
 _ALLOWED = {
-    ("ai_engine/agent/tools/user_context.py", "data_layer"),  # get_user_context
-    ("ai_engine/agent/tools/platform_reports.py", "data_layer"),  # reports and report dates
-    ("ai_engine/agent/tools/events.py", "data_layer"),  # event summary
+    ("ai_engine/agent/tools/_backend_gateway.py", "data_layer"),  # backend_gateway()
 }
 
 
@@ -196,6 +196,22 @@ def test_user_context_uses_gateway_and_has_no_services_fallback(monkeypatch):
     monkeypatch.setattr(data_layer, "get_data_gateway", missing)
     with pytest.raises(RuntimeError):
         user_context._get_user_context(5, None)
+
+
+def test_user_context_does_not_grow_sys_path(monkeypatch):
+    # It used to check the raw (un-cleaned) backend path but insert the abspath one, so
+    # the check never matched and every call added another sys.path entry (T-210).
+    import data_layer
+    from ai_engine.agent.tools import user_context
+
+    gw = SimpleNamespace(get_user_context=lambda uid, db: f"ctx-{uid}")
+    monkeypatch.setattr(data_layer, "get_data_gateway", lambda: gw)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    user_context._get_user_context(5, None)  # may add backend/ once
+    before = len(sys.path)
+    user_context._get_user_context(5, None)
+    user_context._get_user_context(6, None)
+    assert len(sys.path) == before
 
 
 def test_platform_report_dates_read_the_gateway(monkeypatch):

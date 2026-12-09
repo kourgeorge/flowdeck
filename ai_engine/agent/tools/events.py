@@ -2,26 +2,16 @@
 
 from __future__ import annotations
 
-import os
-import sys
 from datetime import datetime, timezone
 from typing import Any
 
 from ai_engine.agent.tool import BaseTool, ExecutionContext, ToolResult, ToolSpec
+from ai_engine.agent.tools._backend_gateway import backend_gateway
 
 # The chat agent and the trading agents must render events identically, so the
 # formatter lives once in the trading-agents tools. Imported at module level
 # because backend/tests/test_agent_event_tools.py imports it from here.
 from ai_engine.tradingagents.agents.utils.events_tools import _format_events_payload
-
-
-def _ensure_backend_importable() -> None:
-    """Add the backend directory to sys.path so `data_layer` can be imported."""
-    backend_dir = os.path.abspath(
-        os.path.join(os.path.dirname(__file__), "..", "..", "..", "backend")
-    )
-    if backend_dir not in sys.path:
-        sys.path.insert(0, backend_dir)
 
 
 _EVENTS_SPEC = ToolSpec(
@@ -67,17 +57,17 @@ def _fetch_events(ticker: str) -> str:
     ticker_upper = ticker.strip().upper()
     payload: dict[str, Any] | None = None
 
-    _ensure_backend_importable()
     try:
-        # data_layer imports backend.processing, which plugs the backend cache into
-        # ai_engine.processing (configure_event_cache), so summaries here stay cached.
-        from data_layer import get_data_gateway
+        # Importing data_layer (inside backend_gateway) imports backend.processing, which
+        # plugs the backend cache into ai_engine.processing (configure_event_cache), so
+        # summaries here stay cached. So the gateway comes first.
+        gw = backend_gateway()
 
         from ai_engine.processing import get_ticker_event_summary
 
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         summary = get_ticker_event_summary(
-            get_data_gateway(),
+            gw,
             ticker_upper,
             as_of_date=today,
         )

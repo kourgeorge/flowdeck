@@ -26,7 +26,7 @@ from models.schemas import (
     HistoricalAnalysis,
 )
 from ai_engine.report_meta import pick_recommendation_meta
-from api_docs import QUOTE_PROVIDER_UNAVAILABLE_DETAIL
+from api_docs import quote_provider_unavailable_error
 from data_layer import get_data_gateway
 from data_layer.vendors.quote import QuoteProviderUnavailable
 from services import token_service
@@ -458,9 +458,7 @@ def _get_ticker_page_sync(ticker: str, include_cost: bool = False) -> TickerPage
         quote_data = gw.get_quote(ticker)
     except QuoteProviderUnavailable:
         # Provider down: say so instead of 404, which reads as "this ticker doesn't exist" (T-203).
-        raise HTTPException(
-            status_code=503, detail=QUOTE_PROVIDER_UNAVAILABLE_DETAIL, headers={"Retry-After": "30"}
-        )
+        raise quote_provider_unavailable_error()
     if not quote_data or not isinstance(quote_data, dict):
         raise HTTPException(
             status_code=404,
