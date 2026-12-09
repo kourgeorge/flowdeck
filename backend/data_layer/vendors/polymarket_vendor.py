@@ -393,8 +393,9 @@ def search_markets_by_keywords(
     keywords: List[str],
     category: Optional[str] = None,
     active: bool = True,
-    limit_per_keyword: int = 20
-) -> List[Dict]:
+    limit_per_keyword: int = 20,
+    report_partial: bool = False,
+):
     """
     Search for markets matching any of the provided keywords.
     
@@ -403,9 +404,12 @@ def search_markets_by_keywords(
         category: Optional category filter
         active: Only return active markets
         limit_per_keyword: Max results per keyword
+        report_partial: If True, return ``(markets, outage)`` where ``outage`` is
+            the PolymarketUnavailableError that cut the search short, or None
+            when every keyword was searched.
         
     Returns:
-        Deduplicated list of markets sorted by relevance
+        Deduplicated list of markets sorted by relevance (or the tuple above)
     """
     all_markets = []
     seen_ids = set()
@@ -444,7 +448,10 @@ def search_markets_by_keywords(
                     f"Polymarket unavailable at keyword '{keyword}' ({e}); "
                     f"returning {len(all_markets)} markets from earlier keywords"
                 )
-                return all_markets
+                # The caller must know these are only part of the results:
+                # without the flag a single off-topic hit read as "no markets
+                # met relevance threshold" instead of an outage (T-235).
+                return (all_markets, e) if report_partial else all_markets
             raise
 
         except PolymarketAPIError as e:
@@ -461,7 +468,7 @@ def search_markets_by_keywords(
         raise last_error
 
     logger.info(f"Found {len(all_markets)} unique markets across {len(keywords)} keywords")
-    return all_markets
+    return (all_markets, None) if report_partial else all_markets
 
 
 def get_market_history(
