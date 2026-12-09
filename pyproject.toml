@@ -81,3 +81,8 @@ dependencies = [
 dev = [
     "pytest>=9.1.1",
 ]
+
+[tool.pytest.ini_options]
+# Keep a bare `pytest` from the repo root off the manual scripts in scripts/ and
+# the root test_*.py tools: they hit live services and assert nothing.
+testpaths = ["backend/tests"]
