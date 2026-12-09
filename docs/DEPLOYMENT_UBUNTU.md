@@ -135,7 +135,14 @@ conda activate flowdeck
 
 ### Install Python dependencies
 
-All backend, TradingAgents, and EDGAR dependencies are in the repo root:
+All backend, TradingAgents, and EDGAR dependencies are in the repo root. Recommended: `uv sync`, which installs the exact versions in `uv.lock` into `.venv` (this is what `scripts/deploy.sh` runs):
+
+```bash
+uv sync
+source .venv/bin/activate
+```
+
+Fallback without `uv` (inside the venv or conda env above): `requirements.txt` is generated from `uv.lock` and pins the same versions, so plain pip works too:
 
 ```bash
 pip install --upgrade pip
@@ -550,8 +557,8 @@ Run `sudo ./scripts/deploy.sh` from the repo (section 6, Deploy); run any databa
 ```bash
 cd /opt/flowdeck
 git pull origin main
-source venv/bin/activate   # or: conda activate flowdeck
-pip install -r requirements.txt
+uv sync && source .venv/bin/activate
+# without uv: source venv/bin/activate (or: conda activate flowdeck) && pip install -r requirements.txt   (pinned from uv.lock)
 python backend/scripts/migrate_token_economy.py   # run if new DB schema (e.g. token economy) was added
 cd frontend && npm ci && npm run build
 sudo systemctl restart stock-dashboard-backend stock-dashboard-frontend

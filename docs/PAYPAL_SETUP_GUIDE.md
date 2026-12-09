@@ -14,10 +14,10 @@
 
 ### Step 2: Configure Backend (3 min)
 
-1. Install PayPal SDK:
+1. Install PayPal SDK (it is part of the normal dependencies), from the repo root:
 ```bash
-cd backend
-pip install -r requirements.txt
+uv sync
+# without uv: pip install -r requirements.txt   (pinned from uv.lock)
 ```
 
 2. Create or update `backend/.env`:
