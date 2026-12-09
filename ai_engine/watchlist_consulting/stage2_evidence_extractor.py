@@ -7,6 +7,7 @@ Uses LLM structured extraction; fallback to heuristic when LLM unavailable.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, Optional
 
 from pipeline_schemas import ActionCandidate, EvidencePacket, ScenarioRange, normalize_recommendation, NO_PLATFORM_REPORT_TEXT
@@ -15,6 +16,8 @@ try:
     from report_agent import _get_llm
 except ImportError:
     _get_llm = None
+
+logger = logging.getLogger(__name__)
 
 
 def _entry_to_text(entry: Dict[str, Any]) -> str:
@@ -72,7 +75,19 @@ def _extract_one_llm(llm: Any, entry: Dict[str, Any]) -> EvidencePacket:
     elif isinstance(out, dict):
         packet = EvidencePacket(ticker=ticker, **{k: v for k, v in out.items() if k != "ticker"})
     else:
-        packet = EvidencePacket(ticker=ticker)
+        # structured_output() forces a function call, but GPT-6 on LiteLLM
+        # sometimes answers in plain text instead; the parser then returns None.
+        # An empty packet here used to drop the ticker's thesis, risks and
+        # BUY/SELL action from stage 7, even though the payload has them.
+        logger.warning("Evidence extractor: LLM gave no structured answer for %s; using heuristic", ticker)
+        return _extract_one_heuristic(entry)
+    if not packet.thesis_bullets and not packet.key_risks:
+        # A packet with no thesis and no risks is the same failure in another
+        # shape (tool called with empty arguments). Prefer the payload's own data.
+        fallback = _extract_one_heuristic(entry)
+        if fallback.thesis_bullets or fallback.key_risks:
+            logger.warning("Evidence extractor: LLM packet for %s was empty; using heuristic", ticker)
+            return fallback
     if normalize_recommendation(entry.get("recommendation")) is None:
         # The prompt forces buy/hold/sell/watch, so the LLM will invent one even
         # when the platform never analysed the stock. Drop it rather than show a
