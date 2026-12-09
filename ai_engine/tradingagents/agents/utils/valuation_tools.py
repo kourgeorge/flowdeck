@@ -459,8 +459,8 @@ def calculate_multi_method_valuation_data(
     fair_value_base = valuation_summary["weighted_avg"]["base"]
     fair_value_bull = valuation_summary["weighted_avg"]["bull"]
     current_discount_pct = ((fair_value_base - current_price) / fair_value_base * 100.0) if fair_value_base > 0 else 0.0
-    # A bear or bull fair value is None when no method has a real value in
-    # that scenario (T-231). The scenario-based extras below need all three.
+    # A bear or bull fair value is None when a weighted method has no real
+    # value in that scenario (T-231). The scenario-based extras need all three.
     all_scenarios_valued = fair_value_bear is not None and fair_value_bull is not None
     
     # Calculate method dispersion
@@ -593,7 +593,8 @@ def calculate_multi_method_valuation_data(
     
     # Calculate probability distribution (P10/P50/P90)
     # Without a bear or bull fair value there is no honest distribution or
-    # scenario reading; leave them empty rather than invent the missing end.
+    # scenario reading; leave them empty ({} like _valuation_unavailable())
+    # rather than invent the missing end.
     if not all_scenarios_valued:
         probability_distribution = {}
         scenario_interpretation = {}
@@ -685,21 +686,17 @@ def calculate_multi_method_valuation_data(
         f"FCF {'estimated' if fcf_estimated else 'normalized' if fcf_normalization_note else 'reported'}, "
         f"{debt_ratio_text})",
     ]
-    for scenario in dcf_excluded_scenarios:
-        key_assumptions.append(
-            f"{scenario.capitalize()} DCF excluded: cash flows do not cover net debt "
-            f"in the {scenario} case"
-        )
-    for scenario in ev_ebitda_excluded_scenarios:
-        key_assumptions.append(
-            f"{scenario.capitalize()} EV/EBITDA excluded: EBITDA x multiple does not "
-            f"cover net debt in the {scenario} case"
-        )
     for scenario, value in (("bear", fair_value_bear), ("bull", fair_value_bull)):
-        if value is None:
-            key_assumptions.append(
-                f"No {scenario} fair value: no method has a positive {scenario}-case value"
-            )
+        if value is not None:
+            continue
+        reasons = []
+        if scenario in dcf_excluded_scenarios:
+            reasons.append(f"DCF {scenario} cash flows do not cover net debt")
+        if scenario in ev_ebitda_excluded_scenarios:
+            reasons.append(f"EV/EBITDA {scenario} EBITDA x multiple does not cover net debt")
+        if not reasons:
+            reasons.append(f"a weighted method has no {scenario}-case value")
+        key_assumptions.append(f"{scenario.capitalize()} case n/a: {'; '.join(reasons)}")
     
     # Add negative FCF context if applicable
     if fcf_normalization_note:
@@ -813,11 +810,13 @@ def calculate_valuation_summary(
             continue
 
         # A single scenario can be None (T-231: a bear DCF that does not cover
-        # net debt); weight the implied value over the scenarios that exist.
-        implied_value = sum(values[s] * float(scenario_weights[s]) for s in present)
-        if len(present) < len(scenario_names):
-            present_weight = sum(float(scenario_weights[s]) for s in present)
-            implied_value = implied_value / present_weight if present_weight > 0 else None
+        # net debt). Re-weighting the other scenarios would pass a partial
+        # blend off as the full one, so the implied value needs all three.
+        implied_value = (
+            sum(values[s] * float(scenario_weights[s]) for s in scenario_names)
+            if len(present) == len(scenario_names)
+            else None
+        )
         rows.append({
             "method": method_name,
             **values,
@@ -828,18 +827,15 @@ def calculate_valuation_summary(
     total_weight = sum(row["weight"] for row in rows)
 
     def _blend(key: str) -> Optional[float]:
-        # Blend only methods with a real value for this scenario and spread
-        # the missing methods' weight over them, instead of blending a floor
-        # (DCF $1.00, EV/EBITDA $0.01) as if it were a value. With every
-        # method present this is exactly the plain weighted sum.
-        valued = [row for row in rows if row[key] is not None]
-        blended = sum(row[key] * row["weight"] for row in valued)
-        if len(valued) == len(rows):
-            return blended
-        valued_weight = sum(row["weight"] for row in valued)
-        if not valued or valued_weight <= 0:
+        # A scenario is blended only when every weighted method has a real
+        # value in it. Blending the floor (DCF $1.00, EV/EBITDA $0.01) faked
+        # a value; re-weighting over the rest could put the bear above the
+        # base (P/E alone vs P/E + a low EV/EBITDA). So it is n/a instead.
+        # Methods dropped for the base case already have weight 0 here.
+        weighted = [row for row in rows if row["weight"] > 0]
+        if any(row[key] is None for row in weighted):
             return None
-        return blended * total_weight / valued_weight
+        return sum(row[key] * row["weight"] for row in weighted)
 
     weighted_avg = {
         "bear": _blend("bear"),
