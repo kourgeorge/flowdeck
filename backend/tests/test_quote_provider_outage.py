@@ -126,3 +126,82 @@ def test_ticker_page_gives_503_during_outage(monkeypatch):
     with pytest.raises(Exception) as exc:
         tickers_module._get_ticker_page_sync("AAPL")
     assert getattr(exc.value, "status_code", None) == 503
+
+
+# --- T-206: every provider-down 503 says when to retry, and agents are told about it ---
+
+def test_quote_503_carries_retry_after(client, monkeypatch):
+    _providers(monkeypatch, _raise(ConnectionError("down")), _raise(ConnectionError("down")))
+    resp = client.get("/api/data/quote/AAPL")
+    assert resp.status_code == 503
+    assert resp.headers["Retry-After"] == "30"
+
+
+def test_ticker_page_503_carries_retry_after(monkeypatch):
+    gw = MagicMock()
+    gw.get_quote.side_effect = quote_vendor.QuoteProviderUnavailable("down")
+    monkeypatch.setattr(tickers_module, "get_data_gateway", lambda: gw)
+    with pytest.raises(Exception) as exc:
+        tickers_module._get_ticker_page_sync("AAPL")
+    assert exc.value.headers == {"Retry-After": "30"}
+
+
+def _start_client(monkeypatch, quote_effect):
+    from types import SimpleNamespace
+
+    import app_services
+    import database
+    from auth import get_current_user
+    from routers import analyses
+
+    service = MagicMock()
+    service.get_running_analysis_run_id.return_value = None
+    gateway = MagicMock()
+    gateway.get_quote.side_effect = quote_effect
+    deduct = MagicMock(return_value=(True, 1))
+    monkeypatch.setattr(app_services, "get_analysis_service", lambda: service)
+    monkeypatch.setattr(analyses, "get_data_gateway", lambda: gateway)
+    monkeypatch.setattr(analyses.token_service, "deduct_for_analysis", deduct)
+    start_app = FastAPI()
+    start_app.include_router(analyses.router)
+    start_app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=1, email="t@example.com")
+    start_app.dependency_overrides[database.get_db] = lambda: None
+    return TestClient(start_app), service, deduct
+
+
+def test_start_during_outage_is_503_with_retry_after_and_charges_nothing(monkeypatch):
+    client, service, deduct = _start_client(
+        monkeypatch, quote_vendor.QuoteProviderUnavailable("down")
+    )
+    resp = client.post("/api/analyses/start", json={"ticker": "AAPL"})
+    assert resp.status_code == 503, resp.text
+    assert resp.json() == {"detail": UNAVAILABLE}
+    assert resp.headers["Retry-After"] == "30"
+    deduct.assert_not_called()
+    service.start_analysis.assert_not_called()
+
+
+def test_start_unknown_ticker_is_404_and_charges_nothing(monkeypatch):
+    client, service, deduct = _start_client(monkeypatch, lambda _t: None)
+    resp = client.post("/api/analyses/start", json={"ticker": "ZZZZ"})
+    assert resp.status_code == 404, resp.text
+    assert "Retry-After" not in resp.headers
+    deduct.assert_not_called()
+    service.start_analysis.assert_not_called()
+
+
+def test_openapi_start_503_mentions_provider(monkeypatch):
+    client, _, _ = _start_client(monkeypatch, lambda _t: None)
+    schema = client.app.openapi()
+    description = schema["paths"]["/api/analyses/start"]["post"]["responses"]["503"]["description"]
+    assert "provider" in description
+    assert "queue" in description
+
+
+def test_skill_md_tells_agents_about_provider_503():
+    from pathlib import Path
+
+    from api_docs import QUOTE_PROVIDER_UNAVAILABLE_DETAIL
+
+    skill = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text()
+    assert QUOTE_PROVIDER_UNAVAILABLE_DETAIL in skill

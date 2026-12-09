@@ -159,9 +159,17 @@ Includes quote/company data plus `report_run_id`, `report_days_ago`, `historical
 own `analysis_run_id`), `is_generating`, `generation_analysis_run_id`, `report_view_count`,
 `report_earned_tokens`, and `share_url`.
 
+If the market data provider is down, this answers **503**
+`{"detail": "Market data provider unavailable, try again shortly"}` with `Retry-After: 30` instead of 404: the
+ticker may well exist, so retry later.
+
 ### Data API (market & fundamentals)
 
 All under `/api/data/`. Most endpoints are public; auth-required endpoints are marked.
+
+Any endpoint that looks up a ticker can answer **503**
+`{"detail": "Market data provider unavailable, try again shortly"}` with `Retry-After: 30` when the market data
+provider is down. That is not "ticker not found" (that is a 404); wait and retry.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -636,6 +644,8 @@ Errors:
 - **404** if the ticker is unknown (`Ticker 'ZZZZ' not found. Check the symbol and try again.`), or if
   no run matches `date`:
   `{"detail": "No report found for AAPL matching '2026-01-01'. See /api/data/reports/AAPL/dates for available runs."}`
+- **503** if the market data provider is down, so the ticker can't be checked:
+  `{"detail": "Market data provider unavailable, try again shortly"}`, with `Retry-After: 30`. Retry later.
 
 ### Get reports for a specific historical run
 
@@ -777,6 +787,10 @@ Errors:
 - **400** – Missing ticker or invalid JSON
 - **402** – `"Insufficient token balance. Need 200 tokens to create a report."`
 - **404** – `"Ticker '{ticker}' not found. Check the symbol and try again."`
+- **503** – Try again later; you are not charged. Two causes, both with a `Retry-After` header:
+  - the market data provider is down, so the ticker can't be checked:
+    `"Market data provider unavailable, try again shortly"`, `Retry-After: 30`. Nothing is charged and no run starts.
+  - the analysis queue is full: `Retry-After: 60`. The charge is refunded.
 - **500** – Pipeline failed to start
 
 The **initiator** (the user whose token was spent) is emailed when the report is ready. Subscribers of the
@@ -1156,6 +1170,9 @@ curl -s "https://flowdeck.biz/api/data/reports/AAPL" -H "Authorization: Bearer $
   while debugging.
 - **Handle 402 explicitly** — it always means balance, never a bad request. Check
   `GET /api/tokens/usage-breakdown?days=30` to see what drained it.
+- **Treat 503 as "retry later", never as "ticker doesn't exist".**
+  `"Market data provider unavailable, try again shortly"` means the market data provider is down; wait the
+  `Retry-After` seconds and try again. Only a 404 means the symbol is unknown.
 - **Expect honest gaps.** Flowdeck omits fields it cannot compute rather than filling them with plausible
   values; treat a missing field as unknown, not as zero.
 - Store credentials securely and only send them to your Flowdeck API base URL.

@@ -70,7 +70,11 @@ async def _get_quote_or_503(ticker: str):
     try:
         return await asyncio.to_thread(_gateway().get_quote, ticker)
     except QuoteProviderUnavailable:
-        raise HTTPException(status_code=503, detail=QUOTE_PROVIDER_UNAVAILABLE_DETAIL)
+        # Retry-After so every 503 says when to come back; outages usually clear faster
+        # than a full analysis queue (60s), hence 30 (T-206).
+        raise HTTPException(
+            status_code=503, detail=QUOTE_PROVIDER_UNAVAILABLE_DETAIL, headers={"Retry-After": "30"}
+        )
 
 
 async def _ensure_ticker_exists(ticker: str) -> None:
