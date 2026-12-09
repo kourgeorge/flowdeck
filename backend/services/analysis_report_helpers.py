@@ -67,6 +67,21 @@ REPORT_TO_STATE_TAKEAWAYS_KEY = {
 }
 
 
+def apply_llm_usage(meta: Dict[str, Any], usage: Optional[Dict[str, Any]]) -> None:
+    """Copy one report's LLM usage into its metadata, in place.
+
+    per_call must come along: cost_facts splits cost by model from it. The standalone
+    runner's hand copy used to skip it, so standalone runs lost the per-model split.
+    """
+    if not usage:
+        return
+    meta["input_tokens"] = usage.get("input_tokens")
+    meta["output_tokens"] = usage.get("output_tokens")
+    meta["total_tokens"] = usage.get("total_tokens")
+    meta["cost_usd"] = usage.get("cost_usd")
+    meta["per_call"] = usage.get("per_call", [])
+
+
 def build_report_json(
     content,
     score,
