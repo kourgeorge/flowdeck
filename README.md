@@ -9,8 +9,8 @@
 | Feature | Description |
 |---------|-------------|
 | **Live Market Data** | Real-time prices, volume, bid/ask, 52-week range, and today's range for any ticker |
-| **Multi-Agent AI Analysis** | A committee of specialized AI agents (market, news, fundamentals, technical, sentiment) collaborates to produce a BUY / SELL / HOLD recommendation with full reasoning |
-| **Transparent Reports** | Six report tabs per stock — Market, News, Fundamentals, Technical, Sentiment, Investment Plan — so you can read the full AI reasoning, not just the final label |
+| **Multi-Agent AI Analysis** | A committee of specialized AI agents (market, news & sentiment, fundamentals, technical, SEC, valuation) collaborates to produce a BUY / SELL / HOLD recommendation with full reasoning |
+| **Transparent Reports** | Eight report tabs per stock — Market, News & Sentiment, Fundamentals, Technical, SEC, Valuation, Research, Trader — so you can read the full AI reasoning, not just the final label |
 | **Trader Copilot** | A side-by-side workspace: stock detail panel on the left, AI chat on the right. Ask follow-up questions about any stock while viewing its live data and reports |
 | **AI Analyst Agent** | Standalone conversational AI with live access to prices, fundamentals, news, technical indicators, insider activity, and your saved reports. Responses stream in real-time |
 | **On-Demand Reports** | Generate fresh AI analysis for any stock, any time — using your token balance |
@@ -149,7 +149,7 @@ print(decision)
 
 **Analysis flow:**
 
-1. **Specialized analysts** — Market, News, Fundamentals, Technical, and Sentiment analysts each produce a focused report and score
+1. **Specialized analysts** — Market, News & Sentiment, Fundamentals, Technical, SEC, and Valuation analysts each produce a focused report and score
 2. **Bull, Bear and Neutral debate** — Three AI researchers (one optimistic, one cautious, one balanced) argue the case across multiple rounds, stress-testing the investment case
 3. **Research Manager decides** — Weighs the debate, writes the investment plan, and issues the BUY / SELL / HOLD call
 4. **Trader** — Turns the plan into an actionable trade stance. This is the last step; there is no separate risk debate
