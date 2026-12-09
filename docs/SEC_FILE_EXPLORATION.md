@@ -9,7 +9,7 @@ The SEC agent now has file exploration capabilities, allowing it to intelligentl
 ### Three-Phase Implementation
 
 #### Phase 1: Backend Support (Completed)
-- Added `truncate` parameter to `_fetch_document_text()` in `edgar_service.py`
+- Added `truncate` parameter to `_html_to_text()` in `edgar_service.py`
 - Added `raw` parameter to `get_filing_content()` method
 - Added `raw` parameter to `/api/data/edgar-filing-content/{ticker}` endpoint
 - Updated gateway to pass `raw` parameter through
