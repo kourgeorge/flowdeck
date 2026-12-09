@@ -232,6 +232,50 @@ class TestWatchlistUpdates(unittest.TestCase):
         self.assertEqual(self.gateway.get_historical.call_count, 27)
         self.assertEqual(self.sender.call_args.args[2][0]["ticker"], "T25")
 
+    def _with_dead_ticker(self, test_history=None):
+        """Add GONE (a delisted name whose history comes back as an error) next to TEST."""
+        self.db.add(Subscription(user_id=1, ticker="GONE", email_updates=True))
+        self.db.commit()
+        test_history = test_history or history()
+        self.gateway.get_historical.side_effect = (
+            lambda ticker, **_: {"error": "No data found, symbol may be delisted"} if ticker == "GONE" else test_history)
+
+    def test_one_ticker_without_history_does_not_block_others(self):
+        self._with_dead_ticker()
+        result = self.run_updates()
+        self.assertEqual(result["sent"], 1)
+        self.assertEqual([m["ticker"] for m in self.sender.call_args.args[2]], ["TEST"])
+        self.assertEqual(self.db.query(WatchlistUpdate).one().status, "sent")
+
+    def test_all_tickers_without_history_still_retries(self):
+        self.db.add(Subscription(user_id=1, ticker="GONE", email_updates=True))
+        self.db.commit()
+        self.gateway.get_historical.side_effect = None
+        self.gateway.get_historical.return_value = {"error": "upstream down"}
+        result = self.run_updates()
+        self.assertEqual(result["failed"], 1)
+        self.assertEqual(self.db.query(WatchlistUpdate).one().status, "failed")
+        self.researcher.assert_not_called()
+        self.sender.assert_not_called()
+
+    def test_dead_ticker_and_no_move_is_skipped(self):
+        self._with_dead_ticker(history(1))
+        result = self.run_updates()
+        self.assertEqual(result["skipped"], 1)
+        self.assertEqual(self.db.query(WatchlistUpdate).one().status, "skipped")
+        self.researcher.assert_not_called()
+        self.sender.assert_not_called()
+
+    def test_dead_ticker_history_is_fetched_once_for_all_followers(self):
+        self._with_dead_ticker()
+        self.db.add_all([Subscription(user_id=2, ticker="GONE", email_updates=True),
+                         Subscription(user_id=2, ticker="TEST", email_updates=True)])
+        self.db.commit()
+        result = self.run_updates()
+        self.assertEqual(result["sent"], 2)
+        gone_calls = [c for c in self.gateway.get_historical.call_args_list if c.args[0] == "GONE"]
+        self.assertEqual(len(gone_calls), 1)
+
 
 class TestResearchAndEmail(unittest.TestCase):
     def test_two_pass_analysis_reads_articles_and_keeps_verified_sources(self):
