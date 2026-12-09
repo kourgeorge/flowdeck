@@ -395,3 +395,122 @@ def test_quote_two_bars_gives_real_change(monkeypatch) -> None:
         "AAPL", {"regularMarketPrice": 102.0, "regularMarketPreviousClose": 100.0}, {}
     )
     assert (q.previous_close, q.daily_change, q.daily_change_percent) == (100.0, 2.0, 2.0)
+
+
+def _range_bars(n_last_year: int, n_this_year: int):
+    """Daily closes that straddle New Year, so "ytd" must skip last year's bars."""
+    import pandas as pd
+    from datetime import datetime
+
+    yr = datetime.now().year
+    days = list(pd.date_range(end=f"{yr - 1}-12-31", periods=n_last_year, freq="D")) + list(
+        pd.date_range(start=f"{yr}-01-02", periods=n_this_year, freq="D")
+    )
+    closes = [100.0 + 3.0 * i for i in range(len(days))]
+    volumes = [1000 * (i + 1) for i in range(len(days))]
+    return pd.DatetimeIndex(days), closes, volumes
+
+
+def _patch_range_vendors(monkeypatch, ticker: str, idx, closes, volumes) -> None:
+    import pandas as pd
+    import yahooquery
+    from data_layer.vendors import quote
+
+    yf_frame = pd.DataFrame({"Close": closes, "Volume": volumes}, index=idx)
+    yf_frame.columns = pd.MultiIndex.from_product([[ticker], yf_frame.columns])
+    monkeypatch.setattr(quote.yf, "download", lambda *a, **k: yf_frame)
+
+    # yahooquery's history() is indexed by (symbol, date) with lowercase columns.
+    yq_frame = pd.DataFrame(
+        {"close": closes, "volume": volumes},
+        index=pd.MultiIndex.from_arrays([[ticker.lower()] * len(idx), idx], names=["symbol", "date"]),
+    )
+
+    class _FakeYQ:
+        def __init__(self, *a, **k):
+            pass
+
+        def history(self, *a, **k):
+            return yq_frame
+
+    monkeypatch.setattr(yahooquery, "Ticker", _FakeYQ)
+
+
+def test_range_yahooquery_matches_yfinance(monkeypatch) -> None:
+    from data_layer.vendors import quote
+
+    def both(range_):
+        a = quote._get_quotes_batch_with_range_yfinance(["AAPL"], range_)["AAPL"]
+        b = quote._get_quotes_batch_with_range_yahooquery(["AAPL"], range_)["AAPL"]
+        assert a is not None and b is not None
+        for field in ("current_price", "previous_close", "daily_change", "daily_change_percent", "volume"):
+            assert getattr(a, field) == getattr(b, field), (range_, field)
+        return a
+
+    # 3 bars last year + 5 this year: closes 100, 103, ..., 121.
+    idx, closes, volumes = _range_bars(3, 5)
+    _patch_range_vendors(monkeypatch, "AAPL", idx, closes, volumes)
+    q = both("1w")
+    assert q.current_price == 121.0
+    assert q.previous_close == closes[-6]  # offset 6 bars back
+    assert q.volume == volumes[-1]
+    q = both("ytd")
+    assert q.previous_close == closes[3]  # first close of this year, not the first bar
+    q = both("1mo")
+    assert q.previous_close == closes[0]  # fewer bars than the offset: the first bar
+    assert q.daily_change_percent == round((121.0 - 100.0) / 100.0 * 100, 2)
+
+    # No bar from this year: "ytd" falls back to the first bar.
+    idx, closes, volumes = _range_bars(4, 0)
+    _patch_range_vendors(monkeypatch, "AAPL", idx, closes, volumes)
+    assert both("ytd").previous_close == closes[0]
+
+    # One bar: nothing to compare with, so no change at all (T-186).
+    idx, closes, volumes = _range_bars(0, 1)
+    _patch_range_vendors(monkeypatch, "AAPL", idx, closes, volumes)
+    for range_ in ("1w", "ytd"):
+        q = both(range_)
+        assert q.current_price == closes[0]
+        assert (q.previous_close, q.daily_change, q.daily_change_percent) == (None, None, None)
+
+
+_MARKET_STATES = [
+    ("REGULAR", "OPEN"),
+    ("regular", "OPEN"),
+    ("PRE", "PRE_MARKET"),
+    ("POST", "AFTER_HOURS"),
+    ("CLOSED", "CLOSED"),
+    ("PREPRE", "UNKNOWN"),
+    (None, "UNKNOWN"),
+]
+
+
+def test_market_status_from_market_state(monkeypatch) -> None:
+    import pandas as pd
+    from data_layer.vendors import quote
+
+    hist = pd.DataFrame({"Close": [99.0, 100.0]}, index=pd.date_range("2025-01-01", periods=2))
+
+    class _FakeTicker:
+        def __init__(self, ticker, info):
+            self.info = info
+            self.fast_info = {"lastPrice": 101.0}
+
+        def history(self, *a, **k):
+            return hist
+
+    for state, expected in _MARKET_STATES:
+        info = {"marketState": state}
+        monkeypatch.setattr(quote.yf, "Ticker", lambda t, _i=info, **k: _FakeTicker(t, _i))
+        q = quote._get_quote_yfinance("AAPL")
+        assert q is not None and q.market_status == expected, ("yfinance", state)
+
+        price = {"regularMarketPrice": 101.0, "marketState": state}
+        q = quote._ticker_quote_from_yahooquery("AAPL", price, {})
+        assert q.market_status == expected, ("yahooquery", state)
+
+    # yahooquery sometimes wraps the state as {"raw": ...}.
+    q = quote._ticker_quote_from_yahooquery(
+        "AAPL", {"regularMarketPrice": 101.0, "marketState": {"raw": "post"}}, {}
+    )
+    assert q.market_status == "AFTER_HOURS"
