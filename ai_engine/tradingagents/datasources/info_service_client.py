@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin
@@ -154,12 +156,38 @@ def get_stock_data(ticker: str, start_date: str, end_date: str, base_url: Option
     return get_ticker_data(ticker=ticker, start_date=start_date, end_date=end_date, base_url=base_url)
 
 
-def get_fundamentals(ticker: str, base_url: Optional[str] = None) -> str:
-    """Fetch fundamentals from info service. Returns JSON string."""
+_DEFAULT_FUNDAMENTALS_TIMEOUT_SECONDS = 90
+_fundamentals_timeout: ContextVar[Optional[float]] = ContextVar("fundamentals_timeout", default=None)
+
+
+@contextmanager
+def fundamentals_timeout(seconds: float):
+    """Use a shorter fundamentals timeout for calls made inside this block.
+
+    Valuation peer search fetches up to ~20 stocks in a row; at 90 s each a slow
+    data service could hold a paid run for half an hour. Callers whose code
+    (or test fakes) call get_fundamentals(ticker) with one argument still get
+    the shorter timeout this way.
+    """
+    token = _fundamentals_timeout.set(seconds)
+    try:
+        yield
+    finally:
+        _fundamentals_timeout.reset(token)
+
+
+def get_fundamentals(ticker: str, base_url: Optional[str] = None, timeout: Optional[float] = None) -> str:
+    """Fetch fundamentals from info service. Returns JSON string.
+
+    timeout: seconds; when not given, the fundamentals_timeout() block value
+    is used, else 90 s.
+    """
     base_url = base_url or _get_info_service_base_url()
     if not base_url:
         raise ValueError("Info service URL not configured (set INFO_SERVICE_URL or config info_service_url)")
-    data = _get(None, base_url, f"/api/data/fundamentals/{ticker.upper()}", timeout=90)
+    if timeout is None:
+        timeout = _fundamentals_timeout.get() or _DEFAULT_FUNDAMENTALS_TIMEOUT_SECONDS
+    data = _get(None, base_url, f"/api/data/fundamentals/{ticker.upper()}", timeout=timeout)
     if isinstance(data, dict):
         return json.dumps(data)
     return data
