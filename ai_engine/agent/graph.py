@@ -724,7 +724,11 @@ def build_graph(tools: list) -> Any:
     Returns:
         A compiled LangGraph graph (CompiledStateGraph).
     """
-    raw_tool_node = ToolNode(tools)
+    # handle_tool_errors=True restores langgraph-prebuilt 0.2.x's default: any tool
+    # error (not just bad arguments, as in 1.x) goes back to the model as an error
+    # ToolMessage instead of ending the chat turn. Most tools already catch errors in
+    # ToolExecutor; this covers whatever is raised outside it.
+    raw_tool_node = ToolNode(tools, handle_tool_errors=True)
 
     def tool_node(state: AgentState, config: RunnableConfig):
         result = raw_tool_node.invoke(state, config)

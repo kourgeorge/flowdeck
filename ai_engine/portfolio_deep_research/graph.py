@@ -16,6 +16,7 @@ from typing import Any, Dict, Optional
 logger = logging.getLogger(__name__)
 
 from langchain.agents import create_agent
+from langchain.agents.middleware import ToolErrorMiddleware
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
@@ -252,6 +253,15 @@ def _sources_from_agent_messages(messages: list) -> tuple[list, list]:
     return sources, search_queries_run
 
 
+def _tool_error_as_message(exc: Exception, request: Any) -> str:
+    # langgraph-prebuilt 0.2.x defaulted to handle_tool_errors=True, so a tool that
+    # raised (get_latest_reports with INFO_SERVICE_URL unset, a SerpAPI timeout) went
+    # back to the model as an error ToolMessage and the research run carried on.
+    # 1.x only catches bad tool arguments by default and re-raises the rest, which
+    # would fail the whole research node; keep the old behaviour and wording.
+    return f"Error: {exc!r}\n Please fix your mistakes."
+
+
 async def research(state: ResearchState, config: RunnableConfig) -> Dict[str, Any]:
     """Run LangChain create_agent research agent with tools to answer plan questions."""
     plan_list = state.get("plan") or []
@@ -275,6 +285,7 @@ async def research(state: ResearchState, config: RunnableConfig) -> Dict[str, An
         model,
         tools=tools,
         system_prompt=RESEARCH_AGENT_SYSTEM,
+        middleware=[ToolErrorMiddleware(_tool_error_as_message)],
     )
     input_messages = [HumanMessage(content=user_content)]
     if hasattr(research_agent, "ainvoke"):

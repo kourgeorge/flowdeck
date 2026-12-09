@@ -3,6 +3,7 @@
 No network: models are built against a dead local URL and graphs are only compiled.
 """
 
+import asyncio
 import importlib
 
 import pytest
@@ -80,7 +81,9 @@ def test_module_level_graphs_compile(module, attr):
 def test_chat_agent_graph_compiles():
     from langgraph.graph.state import CompiledStateGraph
 
-    from ai_engine.agent.graph import build_graph
+    from langgraph.graph import END, START, StateGraph
+
+    from ai_engine.agent.graph import AgentState, build_graph
 
     assert isinstance(build_graph([]), CompiledStateGraph)
 
@@ -199,3 +202,86 @@ def test_gpt6_tool_calls_stay_on_chat_completions(monkeypatch, fake_openai_serve
     assert llm.bind_tools([lookup]).invoke("hi").tool_calls
     assert len(paths) == 2
     assert all(p.endswith("/chat/completions") for p in paths), paths
+
+
+def _fake_tool_calling_model(tool_name, args):
+    # First turn calls the tool, second turn answers: enough to see whether the
+    # agent survives a raising tool.
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.messages import AIMessage
+
+    class _Model(GenericFakeChatModel):
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+    return _Model(
+        messages=iter(
+            [
+                AIMessage(content="", tool_calls=[{"name": tool_name, "args": args, "id": "call-1"}]),
+                AIMessage(content="done"),
+            ]
+        )
+    )
+
+
+def test_portfolio_research_turns_tool_errors_into_tool_messages(monkeypatch):
+    # langgraph-prebuilt 0.2.x sent any tool error back to the model; 1.x re-raises
+    # all but bad-argument errors. get_latest_reports raises ValueError without
+    # INFO_SERVICE_URL, which must not fail the research node.
+    from langchain_core.messages import ToolMessage
+
+    import ai_engine.portfolio_deep_research.graph as pdr
+
+    monkeypatch.delenv("INFO_SERVICE_URL", raising=False)
+    monkeypatch.setattr(pdr, "get_all_tools", lambda cfg: [pdr.get_latest_reports])
+    monkeypatch.setattr(
+        pdr, "_get_llm", lambda role, config=None: _fake_tool_calling_model("get_latest_reports", {"tickers": "AAPL"})
+    )
+    seen = {}
+    orig = pdr._sources_from_agent_messages
+
+    def _spy(messages):
+        seen["messages"] = messages
+        return orig(messages)
+
+    monkeypatch.setattr(pdr, "_sources_from_agent_messages", _spy)
+
+    out = asyncio.run(pdr.research({"plan": ["p"], "user_query": "q", "tickers": ["AAPL"]}, {"configurable": {}}))
+
+    tool_msgs = [m for m in seen["messages"] if isinstance(m, ToolMessage)]
+    assert len(tool_msgs) == 1
+    assert tool_msgs[0].status == "error"
+    assert "INFO_SERVICE_URL is not set" in tool_msgs[0].content
+    assert seen["messages"][-1].content == "done"
+    assert "sources" in out
+
+
+def test_chat_agent_tool_node_turns_tool_errors_into_tool_messages():
+    from types import SimpleNamespace
+
+    from langchain_core.messages import AIMessage
+    from langchain_core.tools import tool
+
+    from langgraph.graph import END, START, StateGraph
+
+    from ai_engine.agent.graph import AgentState, build_graph
+
+    @tool
+    def boom(x: str) -> str:
+        """Always fails."""
+        raise RuntimeError("upstream down")
+
+    # ToolNode needs a langgraph runtime, so run the real tool_node in a one-node graph.
+    node = build_graph([boom]).builder.nodes["tool_node"].runnable
+    g = StateGraph(AgentState)
+    g.add_node("tool_node", node)
+    g.add_edge(START, "tool_node")
+    g.add_edge("tool_node", END)
+    state = {"messages": [AIMessage(content="", tool_calls=[{"name": "boom", "args": {"x": "a"}, "id": "c1"}])]}
+    config = {"configurable": {"execution_context": SimpleNamespace(budget=SimpleNamespace(used=1))}}
+
+    result = g.compile().invoke(state, config)
+
+    msg = result["messages"][-1]
+    assert msg.status == "error" and "upstream down" in msg.content
+    assert result["tool_calls_made"] == 1
