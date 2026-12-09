@@ -7,6 +7,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
+from ai_engine.processing.numbers import to_positive_price
 from data_layer.market import MarketDataLayer, _valid_price, _quote_to_item
 from services import data_cache
 from services.data_cache import clear_cache
@@ -77,6 +78,22 @@ class TestValidPrice(unittest.TestCase):
         self.assertFalse(_valid_price(None))
         self.assertFalse(_valid_price(0))
         self.assertFalse(_valid_price(float("nan")))
+
+    def test_valid_price_rejects_infinity_and_bool(self) -> None:
+        # The old market.py copy only checked > 0 and not NaN, so inf passed.
+        self.assertFalse(_valid_price(float("inf")))
+        self.assertFalse(_valid_price(True))
+
+
+def test_to_positive_price() -> None:
+    assert to_positive_price(None) is None
+    assert to_positive_price("") is None
+    assert to_positive_price("12.5") == 12.5
+    assert to_positive_price(0) is None
+    assert to_positive_price(-1) is None
+    assert to_positive_price(float("nan")) is None
+    assert to_positive_price(float("inf")) is None
+    assert to_positive_price(True) is None
 
 
 class TestQuoteToItem(unittest.TestCase):

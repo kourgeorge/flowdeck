@@ -10,6 +10,7 @@ from typing import Any, Optional
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from ai_engine.processing.numbers import to_positive_price
 from data_layer import get_data_gateway
 from models.db_models import AnalysisJob, Execution, Report, ReportView, Subscription, Usage, User
 from services.data_cache import get_cached_batch
@@ -533,14 +534,8 @@ def _normalize_recommendation(value: Any) -> Optional[str]:
 
 
 def _coerce_price(value: Any) -> Optional[float]:
-    try:
-        price = float(value)
-        import math
-        if not math.isfinite(price) or price <= 0:
-            return None
-        return round(price, 4)
-    except (TypeError, ValueError):
-        return None
+    price = to_positive_price(value)
+    return None if price is None else round(price, 4)
 
 
 def _extract_accuracy_inputs(report_rows: list[tuple[str, Optional[str]]]) -> tuple[Optional[str], Optional[float]]:
