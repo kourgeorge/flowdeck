@@ -5,14 +5,11 @@ Main service layer that orchestrates Polymarket data fetching, market relevance 
 and sentiment aggregation. This is the primary interface for other parts of the application.
 """
 
-import math
 import logging
-from typing import Dict, List, Optional, Tuple
-from datetime import datetime, timedelta
-from functools import lru_cache
+from typing import Dict, List, Optional
+from datetime import datetime
 
 from backend.data_layer.vendors import polymarket_vendor
-from backend.services import polymarket_narrative_mapper
 from backend.services import polymarket_relevance_scorer
 from backend.services import polymarket_keyword_generator
 
@@ -26,7 +23,6 @@ class PolymarketService:
     
     def __init__(self):
         self.vendor = polymarket_vendor
-        self.mapper = polymarket_narrative_mapper
         self.scorer = polymarket_relevance_scorer
         self.keyword_generator = polymarket_keyword_generator
     
@@ -195,81 +191,6 @@ class PolymarketService:
         # Event probability has no stock-return direction without an explicit
         # outcome/exposure model. Preserve each market; do not invent an aggregate.
         return {"overall_sentiment": None, "confidence": None, "trend": "unknown", "narratives": {}}
-    
-    def _group_by_narrative(
-        self,
-        markets: List[Dict],
-        narratives: List[str]
-    ) -> Dict[str, Dict]:
-        """
-        Group markets by narrative category and calculate per-narrative sentiment.
-        
-        Args:
-            markets: List of markets
-            narratives: List of narrative queries
-            
-        Returns:
-            Dict mapping narrative category to sentiment data
-        """
-        narrative_groups: Dict[str, List[Dict]] = {}
-        
-        for market in markets:
-            category = self.scorer.get_market_narrative_category(market, narratives)
-            if category not in narrative_groups:
-                narrative_groups[category] = []
-            narrative_groups[category].append(market)
-        
-        # Calculate sentiment for each narrative (without recursive breakdown)
-        result = {}
-        for category, category_markets in narrative_groups.items():
-            category_sentiment = self._aggregate_sentiment(
-                category_markets,
-                narratives,
-                include_narrative_breakdown=False
-            )
-            result[category] = {
-                "sentiment": category_sentiment["overall_sentiment"],
-                "confidence": category_sentiment["confidence"],
-                "market_count": len(category_markets),
-                "trend": category_sentiment["trend"]
-            }
-        
-        return result
-    
-    def _time_decay_factor(self, end_date: Optional[str]) -> float:
-        """
-        Calculate time decay factor for market weight.
-        
-        Args:
-            end_date: Market end date (ISO format)
-            
-        Returns:
-            Decay factor (0-1)
-        """
-        if not end_date:
-            return 0.5
-        
-        try:
-            if 'T' in end_date:
-                end = datetime.fromisoformat(end_date.replace('Z', '+00:00'))
-            else:
-                end = datetime.strptime(end_date, '%Y-%m-%d')
-            
-            now = datetime.now(end.tzinfo) if end.tzinfo else datetime.now()
-            days_until = (end - now).days
-            
-            if days_until <= 0:
-                return 0.1  # Resolved markets
-            elif days_until <= 30:
-                return 1.0  # Near-term
-            elif days_until <= 90:
-                return 0.8  # Medium-term
-            elif days_until <= 180:
-                return 0.6  # Long-term
-            else:
-                return 0.4  # Very long-term
-        except Exception:
-            return 0.5
     
     def _format_market_for_response(self, market: Dict) -> Dict:
         """
