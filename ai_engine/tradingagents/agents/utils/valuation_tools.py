@@ -451,11 +451,18 @@ def calculate_multi_method_valuation_data(
     
     # Adjust dispersion for data quality
     adjusted_dispersion = dispersion / data_quality_score
-    valuation_conviction = (
-        "high" if adjusted_dispersion < 0.15
-        else "medium" if adjusted_dispersion < 0.30
-        else "low"
-    )
+    if len(base_values) < 2:
+        # One method cannot establish cross-method confidence. Dispersion is 0
+        # here only because there is nothing to compare against, which would
+        # otherwise read as perfect agreement and give a loss-maker valued by
+        # DCF alone "high" conviction (same rule as the ETF path in peers.py).
+        valuation_conviction = "low"
+    else:
+        valuation_conviction = (
+            "high" if adjusted_dispersion < 0.15
+            else "medium" if adjusted_dispersion < 0.30
+            else "low"
+        )
     
     # Validations for extreme values
     if any(dcf[k] <= 0 for k in dcf):
@@ -522,6 +529,7 @@ def calculate_multi_method_valuation_data(
             data_quality_score=data_quality_score,
             sector=sector,
             peer_deviation=None,  # TODO: Add peer deviation calculation if peer data available
+            method_count=len(base_values),
         )
     except Exception as e:
         logger.warning(f"{ticker}: Error calculating score breakdown: {e}")

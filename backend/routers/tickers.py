@@ -260,8 +260,11 @@ def _get_ticker_widgets_sync(
                 ticker=ticker,
                 name=company_name,
                 current_price=0.0,
-                daily_change=0.0,
-                daily_change_percent=0.0,
+                # No quote means the change is unknown, not a flat day: a 0.0 here
+                # was counted by Portfolio Pulse's average move and could show up
+                # as "best performer +0.00%".
+                daily_change=None,
+                daily_change_percent=None,
                 recommendation=recommendation if latest_date else None,
                 confidence=confidence,
                 report_date=latest_date,

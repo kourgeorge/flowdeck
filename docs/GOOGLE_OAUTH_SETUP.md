@@ -80,7 +80,7 @@ The Google OAuth implementation requires the `google-auth` package:
 
 ```bash
 cd /path/to/flowdeck
-source venv/bin/activate  # or: conda activate flowdeck
+source .venv/bin/activate  # or: conda activate flowdeck
 pip install google-auth google-auth-oauthlib google-auth-httplib2
 ```
 

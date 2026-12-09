@@ -7,7 +7,7 @@ It tests various authenticated and public endpoints.
 
 Usage:
     1. Create an API key via the FlowDeck UI (Profile → API Keys)
-    2. Set the API_KEY variable below or pass as environment variable
+    2. Export it as FLOWDECK_API_KEY (required; there is no default)
     3. Run: python scripts/test_api_key.py
 """
 
@@ -18,8 +18,9 @@ from typing import Dict, Any
 
 # Configuration
 BASE_URL = os.environ.get("FLOWDECK_API_URL", "https://flowdeck.biz")
-API_KEY = os.environ.get("FLOWDECK_API_KEY", "fd_live_NatyzYD7BEZC-aeRffc7GNJFEVNFASJ3B3DnGWLzk5M")  # Set your API key here or via env var
-API_KEY = os.environ.get("FLOWDECK_API_KEY", "fd_live_OxIEUmwK3eJHSAo-cRTuoJpZWz8emQaFrorQksWC8cA")  # Set your API key here or via env var
+# No fallback: a hard-coded key here once leaked to GitHub. The key must come
+# from the environment only.
+API_KEY = os.environ.get("FLOWDECK_API_KEY")
 
 # ANSI color codes for terminal output
 GREEN = "\033[92m"
@@ -216,19 +217,22 @@ def test_api_key_management(headers: Dict[str, str]):
 
 def main():
     """Run all tests."""
+    # Check before any output or request so a missing key never falls
+    # through to network calls.
+    if not API_KEY:
+        print(
+            "FLOWDECK_API_KEY is not set. Create a key via the FlowDeck UI "
+            "(Profile -> API Keys), then run:\n"
+            "  FLOWDECK_API_KEY=<your key> python scripts/test_api_key.py",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+
     print_header("FlowDeck API Key Test Suite")
     print(f"Base URL: {BASE_URL}")
-    
-    # Check if API key is set
-    if not API_KEY:
-        print_error("API_KEY not set!")
-        print_info("Please set your API key:")
-        print_info("  1. Create a key via FlowDeck UI (Profile → API Keys)")
-        print_info("  2. Set FLOWDECK_API_KEY environment variable, or")
-        print_info("  3. Edit this script and set the API_KEY variable")
-        sys.exit(1)
-    
-    print_info(f"Using API Key: {API_KEY[:16]}...")
+
+    # Only the fixed prefix length, so the secret part is not echoed.
+    print_info(f"Using API Key: {API_KEY[:12]}...")
     
     # Prepare headers
     headers = {
