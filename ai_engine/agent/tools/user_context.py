@@ -27,6 +27,7 @@ from typing import Any, Optional
 
 from ai_engine.report_meta import pick_recommendation_meta
 from ai_engine.agent.tool import BaseTool, ExecutionContext, ToolResult, ToolSpec
+from ai_engine.agent.tools._backend_gateway import backend_gateway
 
 logger = logging.getLogger(__name__)
 
@@ -78,28 +79,11 @@ def _require_user_store(user_store: Any) -> Any:
 
 
 def _get_user_context(user_id: int, db: Any) -> str:
-    import sys
-    import os
-    _backend_dir = os.path.join(os.path.dirname(__file__), "..", "..", "..", "backend")
-    if _backend_dir not in sys.path:
-        sys.path.insert(0, os.path.abspath(_backend_dir))
-
-    return _backend_gateway().get_user_context(user_id, db)
-
-
-def _backend_gateway() -> Any:
-    """The data gateway the backend sets up at startup (init_data_gateway in backend/main.py).
-
-    These tools run inside the backend process (ChatService, the brief), so the gateway
-    is how the backend hands them its report and profile services. There used to be a
-    fallback that imported backend services directly when the gateway was missing; it
-    was removed because ai_engine may not import backend services (backend -> ai_engine
-    only). Without the gateway get_data_gateway() raises, and the tool reports an error
-    instead of guessing.
-    """
-    from data_layer import get_data_gateway  # type: ignore[import]
-
-    return get_data_gateway()
+    # There used to be a fallback that imported backend services directly when the
+    # gateway was missing; it was removed because ai_engine may not import backend
+    # services (backend -> ai_engine only). Without the gateway backend_gateway() raises,
+    # and the tool reports an error instead of guessing.
+    return backend_gateway().get_user_context(user_id, db)
 
 
 # ---------------------------------------------------------------------------
@@ -202,7 +186,7 @@ def _get_portfolio_overview(user_id: int, db: Any, user_store: Any = None) -> st
     store = _require_user_store(user_store)
     from ai_engine.tradingagents.agents.utils.core_stock_tools import get_ticker_quote
 
-    report_svc = _backend_gateway()
+    report_svc = backend_gateway()
 
     subs = store.subscriptions_by_ticker(user_id, db)
     if not subs:

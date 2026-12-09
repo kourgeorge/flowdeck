@@ -146,6 +146,16 @@ def test_ticker_page_503_carries_retry_after(monkeypatch):
     assert exc.value.headers == {"Retry-After": "30"}
 
 
+def test_quote_provider_unavailable_error_is_503_with_retry_after():
+    # The one builder data_api, tickers and analyses all raise (T-210).
+    from api_docs import QUOTE_PROVIDER_UNAVAILABLE_DETAIL, quote_provider_unavailable_error
+
+    err = quote_provider_unavailable_error()
+    assert err.status_code == 503
+    assert err.detail == QUOTE_PROVIDER_UNAVAILABLE_DETAIL
+    assert err.headers == {"Retry-After": "30"}
+
+
 def _start_client(monkeypatch, quote_effect):
     from types import SimpleNamespace
 

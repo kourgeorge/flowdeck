@@ -10,7 +10,7 @@ frontend docs page, and ``docs/API_KEY_AUTHENTICATION.md`` had.
 
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
 
@@ -262,6 +262,20 @@ ERR_404_TICKER: Dict[str, Any] = {
 # outage every symbol, AAPL included, used to come back "not found" and callers gave up (T-203).
 QUOTE_PROVIDER_UNAVAILABLE_DETAIL = "Market data provider unavailable, try again shortly"
 ERR_503_PROVIDER: Dict[str, Any] = {"detail": QUOTE_PROVIDER_UNAVAILABLE_DETAIL}
+# Retry-After so every 503 says when to come back; a provider blip usually clears faster
+# than a full analysis queue (60s), hence 30 (T-206).
+QUOTE_PROVIDER_RETRY_AFTER_SEC = 30
+
+
+def quote_provider_unavailable_error() -> HTTPException:
+    """The 503 every endpoint raises when the quote provider is down (T-203, T-206)."""
+    return HTTPException(
+        status_code=503,
+        detail=QUOTE_PROVIDER_UNAVAILABLE_DETAIL,
+        headers={"Retry-After": str(QUOTE_PROVIDER_RETRY_AFTER_SEC)},
+    )
+
+
 ERR_400_REPORT_DATE: Dict[str, Any] = {
     "detail": "Invalid date '2026-13-45'. Use YYYY-MM-DD or a numeric analysis_run_id."
 }

@@ -25,8 +25,8 @@ from api_docs import (
     ERR_404_REPORT_RUN,
     ERR_404_TICKER,
     ERR_504_SECTION,
-    QUOTE_PROVIDER_UNAVAILABLE_DETAIL,
     data_responses,
+    quote_provider_unavailable_error,
 )
 from api_docs_examples import EXAMPLES as _EVENTS_EXAMPLES
 from auth import get_current_user
@@ -70,11 +70,7 @@ async def _get_quote_or_503(ticker: str):
     try:
         return await asyncio.to_thread(_gateway().get_quote, ticker)
     except QuoteProviderUnavailable:
-        # Retry-After so every 503 says when to come back; outages usually clear faster
-        # than a full analysis queue (60s), hence 30 (T-206).
-        raise HTTPException(
-            status_code=503, detail=QUOTE_PROVIDER_UNAVAILABLE_DETAIL, headers={"Retry-After": "30"}
-        )
+        raise quote_provider_unavailable_error()
 
 
 async def _ensure_ticker_exists(ticker: str) -> None:

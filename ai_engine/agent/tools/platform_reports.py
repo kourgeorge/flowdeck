@@ -5,20 +5,9 @@ HistoricalReportDatesTool — list available historical report dates for a ticke
 
 from __future__ import annotations
 
-import os
-import sys
-
 from ai_engine.report_meta import pick_recommendation_meta
 from ai_engine.agent.tool import BaseTool, ExecutionContext, ToolResult, ToolSpec
-
-
-def _ensure_backend_importable() -> None:
-    """Add the backend directory to sys.path if it isn't already there."""
-    backend_dir = os.path.abspath(
-        os.path.join(os.path.dirname(__file__), "..", "..", "..", "backend")
-    )
-    if backend_dir not in sys.path:
-        sys.path.insert(0, backend_dir)
+from ai_engine.agent.tools._backend_gateway import backend_gateway
 
 # ---------------------------------------------------------------------------
 # Canonical report keys and aliases (mirrors chat_service.py)
@@ -169,10 +158,8 @@ def _fetch_platform_reports(
     reports_with_scores: dict = {}
     date_display = ""
 
-    _ensure_backend_importable()
     try:
-        from data_layer import get_data_gateway
-        gw = get_data_gateway()
+        gw = backend_gateway()
         analysis_run_id: int | None = None
         if date:
             date = date.strip()
@@ -364,10 +351,8 @@ def _fetch_historical_dates(ticker: str) -> str:
     ticker = ticker.strip().upper()
     dates: list = []
 
-    _ensure_backend_importable()
     try:
-        from data_layer import get_data_gateway
-        gw = get_data_gateway()
+        gw = backend_gateway()
         dates = gw.list_report_dates(ticker)
     except (ImportError, RuntimeError):
         if is_configured():
