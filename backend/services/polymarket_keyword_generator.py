@@ -10,17 +10,17 @@ so the feature never returns zero keywords.
 """
 
 import logging
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 # Backend-internal deps: both `services.*` (backend dir on path) and
 # `backend.services.*` (project root on path) are valid entry points in this
 # repo, so import defensively to work under either — see backend/run.py.
 try:
-    from services.data_cache import get_cached
+    from services.data_cache import _get_store
     from services import polymarket_narrative_mapper
     from config import DATA_CACHE_TTL_COMPANY
 except ImportError:  # pragma: no cover - depends on which root is on sys.path
-    from backend.services.data_cache import get_cached
+    from backend.services.data_cache import _get_store
     from backend.services import polymarket_narrative_mapper
     from backend.config import DATA_CACHE_TTL_COMPANY
 
@@ -29,6 +29,11 @@ logger = logging.getLogger(__name__)
 # Keywords are as stable as the company profile itself, so reuse the company
 # info TTL (24h).  ~1 LLM call per ticker per day on the live endpoint.
 _KEYWORD_CACHE_TTL = DATA_CACHE_TTL_COMPANY
+
+# The fallback list is weaker, so keep it only briefly: long enough that an LLM
+# outage doesn't trigger an LLM call on every request, short enough that the
+# good list comes back soon after the LLM does.
+_FALLBACK_CACHE_TTL = 300
 
 # Cap on how much of the (often very long) business summary we feed the model.
 _MAX_SUMMARY_CHARS = 1500
@@ -62,18 +67,49 @@ def generate_search_keywords(
 
     cache_key = f"polymarket_keywords:{ticker_upper}"
 
-    def _build() -> List[str]:
-        return _generate(ticker_upper, company_info, limit)
-
+    # Get-then-set instead of get_cached(): the TTL depends on how the list was
+    # made, which is only known after generating it.  Storing the fallback list
+    # (or a nameless list from a failed company lookup) for 24h meant one LLM
+    # hiccup left the ticker with weak or no Polymarket matches all day.
     try:
-        return get_cached(cache_key, _KEYWORD_CACHE_TTL, _build)
+        store = _get_store() if _cache_enabled() else None
+        cached = store.get(cache_key) if store is not None else None
     except Exception as e:  # cache layer failure must not break the endpoint
-        logger.warning(f"Keyword cache failed for {ticker_upper}: {e}; generating uncached")
-        return _build()
+        logger.warning(f"Keyword cache read failed for {ticker_upper}: {e}; generating uncached")
+        store, cached = None, None
+    if cached is not None:
+        return cached
+
+    keywords, from_llm = _generate(ticker_upper, company_info, limit)
+
+    if store is None or not company_info:
+        # No company info means the lookup failed upstream; the key ignores
+        # company_info, so caching here would pin a nameless list on the ticker.
+        return keywords
+    ttl = _KEYWORD_CACHE_TTL if from_llm else _FALLBACK_CACHE_TTL
+    try:
+        store.set(cache_key, keywords, ttl)
+    except Exception as e:  # cache layer failure must not break the endpoint
+        logger.warning(f"Keyword cache write failed for {ticker_upper}: {e}")
+    return keywords
 
 
-def _generate(ticker_upper: str, company_info: Optional[Dict], limit: int) -> List[str]:
-    """Core generation (uncached): LLM + guaranteed core, else deterministic fallback."""
+def _cache_enabled() -> bool:
+    try:
+        from config import DATA_CACHE_ENABLED
+    except ImportError:  # pragma: no cover - depends on which root is on sys.path
+        from backend.config import DATA_CACHE_ENABLED
+    return bool(DATA_CACHE_ENABLED)
+
+
+def _generate(
+    ticker_upper: str, company_info: Optional[Dict], limit: int
+) -> Tuple[List[str], bool]:
+    """Core generation (uncached): LLM + guaranteed core, else deterministic fallback.
+
+    Returns (keywords, from_llm) so the caller can cache the weaker fallback
+    list only briefly.
+    """
     llm_keywords: List[str] = []
     try:
         llm_keywords = _generate_via_llm(ticker_upper, company_info, limit)
@@ -88,12 +124,12 @@ def _generate(ticker_upper: str, company_info: Optional[Dict], limit: int) -> Li
             core.append(name)
         merged = _dedupe(core + llm_keywords)
         logger.info(f"Generated {len(merged)} LLM keywords for {ticker_upper}")
-        return merged[:limit]
+        return merged[:limit], True
 
     # Fallback: existing deterministic rules.
     logger.info(f"Falling back to deterministic narrative mapper for {ticker_upper}")
     fallback = polymarket_narrative_mapper.map_ticker_to_narratives(ticker_upper, company_info)
-    return _dedupe(fallback)[:limit]
+    return _dedupe(fallback)[:limit], False
 
 
 def _dedupe(terms: List[str]) -> List[str]:

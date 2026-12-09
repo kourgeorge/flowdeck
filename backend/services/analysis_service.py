@@ -811,12 +811,7 @@ class AnalysisService:
                     data = _build_report_json(content, score, label, takeaways, **extra)
                     meta = data.get("metadata", {})
                     meta.update({k: v for k, v in data.items() if k not in ("metadata", "content")})
-                    if llm_usage:
-                        meta["input_tokens"] = llm_usage.get("input_tokens")
-                        meta["output_tokens"] = llm_usage.get("output_tokens")
-                        meta["total_tokens"] = llm_usage.get("total_tokens")
-                        meta["cost_usd"] = llm_usage.get("cost_usd")
-                        meta["per_call"] = llm_usage.get("per_call", [])
+                    report_helpers.apply_llm_usage(meta, llm_usage)
                     if resources is not None:
                         meta["resources"] = resources
                     report_agent_steps = _get_report_agent_steps(chunk, key)
@@ -1103,13 +1098,9 @@ class AnalysisService:
                         currency=analysis_quote_meta.get("currency"))
                     data = {**meta, "bull_viewpoint": bull, "bear_viewpoint": bear, "neutral_viewpoint": neutral}
                     inner = meta.get("metadata", meta)
-                    usage = (chunk.get("report_usage") or {}).get("investment_plan")
-                    if usage:
-                        inner["input_tokens"] = usage.get("input_tokens")
-                        inner["output_tokens"] = usage.get("output_tokens")
-                        inner["total_tokens"] = usage.get("total_tokens")
-                        inner["cost_usd"] = usage.get("cost_usd")
-                        inner["per_call"] = usage.get("per_call", [])
+                    report_helpers.apply_llm_usage(
+                        inner, (chunk.get("report_usage") or {}).get("investment_plan")
+                    )
                     inner["resources"] = _get_report_resources(chunk, "investment_plan")
                     inner["agent_steps"] = _get_report_agent_steps(chunk, "investment_plan")
                     _written_reports.add("investment_plan")
