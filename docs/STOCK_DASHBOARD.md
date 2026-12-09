@@ -50,8 +50,8 @@ conda activate tradingagents
 
 Alternatively, if you prefer pip (use Python 3.10-3.12), from the **repository root**:
 ```bash
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+python -m venv .venv
+source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 pip install -r requirements.txt   # root requirements.txt includes backend deps
 ```
 
