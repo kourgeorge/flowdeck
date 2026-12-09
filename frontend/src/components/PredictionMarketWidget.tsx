@@ -54,12 +54,17 @@ interface PolymarketSentiment {
   market_count: number;
   search_keywords?: string[];
   error?: string;
+  // Set when Polymarket went down part-way through the keyword search: the
+  // markets shown are real but the list may be missing some (T-235).
+  partial?: boolean;
+  note?: string | null;
 }
 
 // The error string polymarket_service returns when Polymarket is down. An outage
 // is shown as such, not as "no relevant markets" (T-225).
 const POLYMARKET_OUTAGE_ERROR = 'Polymarket data temporarily unavailable';
 const POLYMARKET_OUTAGE_TEXT = 'Prediction markets temporarily unavailable';
+const POLYMARKET_PARTIAL_TEXT = 'Polymarket became unavailable mid-search; results may be incomplete';
 
 // Small reusable list of the keywords used to search Polymarket.
 function SearchKeywords({ keywords }: { keywords?: string[] }) {
@@ -229,6 +234,9 @@ export default function PredictionMarketWidget({ ticker }: PredictionMarketWidge
 
       {/* Top Markets - Grouped by Event */}
       <div className="space-y-4">
+        {data.partial && (
+          <p className="text-xs text-gray-400">{data.note || POLYMARKET_PARTIAL_TEXT}</p>
+        )}
         <h4 className="text-sm font-medium text-gray-300 mb-3">
           Top Relevant Markets ({data.top_markets.length})
         </h4>

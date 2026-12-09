@@ -11,7 +11,7 @@ import json
 import os
 import time
 import logging
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Tuple
 from datetime import datetime, timedelta
 import requests
 from requests.adapters import HTTPAdapter
@@ -394,8 +394,7 @@ def search_markets_by_keywords(
     category: Optional[str] = None,
     active: bool = True,
     limit_per_keyword: int = 20,
-    report_partial: bool = False,
-):
+) -> Tuple[List[Dict], Optional[PolymarketUnavailableError]]:
     """
     Search for markets matching any of the provided keywords.
     
@@ -404,12 +403,12 @@ def search_markets_by_keywords(
         category: Optional category filter
         active: Only return active markets
         limit_per_keyword: Max results per keyword
-        report_partial: If True, return ``(markets, outage)`` where ``outage`` is
-            the PolymarketUnavailableError that cut the search short, or None
-            when every keyword was searched.
         
     Returns:
-        Deduplicated list of markets sorted by relevance (or the tuple above)
+        ``(markets, outage)``: the deduplicated markets, and the
+        PolymarketUnavailableError that cut the search short, or None when
+        every keyword was searched. Raises instead when the outage hit before
+        any market was found, or when every keyword failed.
     """
     all_markets = []
     seen_ids = set()
@@ -449,9 +448,9 @@ def search_markets_by_keywords(
                     f"returning {len(all_markets)} markets from earlier keywords"
                 )
                 # The caller must know these are only part of the results:
-                # without the flag a single off-topic hit read as "no markets
+                # without the outage a single off-topic hit read as "no markets
                 # met relevance threshold" instead of an outage (T-235).
-                return (all_markets, e) if report_partial else all_markets
+                return all_markets, e
             raise
 
         except PolymarketAPIError as e:
@@ -468,7 +467,7 @@ def search_markets_by_keywords(
         raise last_error
 
     logger.info(f"Found {len(all_markets)} unique markets across {len(keywords)} keywords")
-    return (all_markets, None) if report_partial else all_markets
+    return all_markets, None
 
 
 def get_market_history(

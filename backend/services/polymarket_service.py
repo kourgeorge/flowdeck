@@ -177,7 +177,6 @@ class PolymarketService:
                 category=None,  # Don't filter by category - too restrictive
                 active=True,
                 limit_per_keyword=max_per_narrative,
-                report_partial=True,
             )
         except polymarket_vendor.PolymarketUnavailableError:
             # An outage must reach the callers: swallowing it here meant the

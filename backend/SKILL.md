@@ -918,6 +918,12 @@ If Polymarket itself is down, the answer means "try later", not "no markets":
 empty `top_markets`. Only an empty list without that error means no markets matched, and on the two
 `/market/{market_id}` routes only a **404** means the market ID is unknown.
 
+Polymarket can also go down part-way through the keyword search. Then `/ticker/{ticker}` returns 200 with
+the real `top_markets` found so far, plus `"partial": true` and a `note` (e.g. "Polymarket became unavailable
+mid-search; results may be incomplete"). Those markets are real, but the list may be incomplete: retry later
+for the full list. In the same case `/markets/relevant/{ticker}` returns a shorter list with no flag (its
+answer is a plain list, so the cut is only logged on our side).
+
 ---
 
 ## Token economy

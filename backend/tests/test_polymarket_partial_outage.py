@@ -106,14 +106,25 @@ def _get(monkeypatch, service, path):
     return asyncio.run(call())
 
 
-def test_vendor_reports_the_outage_when_asked_and_keeps_plain_list_otherwise(monkeypatch):
+def test_vendor_reports_the_outage_that_cut_the_search_short(monkeypatch):
     _service(monkeypatch, RELEVANT)
-    markets, outage = polymarket_vendor.search_markets_by_keywords(KEYWORDS, report_partial=True)
+    markets, outage = polymarket_vendor.search_markets_by_keywords(KEYWORDS)
     assert [m["id"] for m in markets] == ["nvda"]
     assert isinstance(outage, polymarket_vendor.PolymarketUnavailableError)
 
-    plain = polymarket_vendor.search_markets_by_keywords(KEYWORDS)
-    assert [m["id"] for m in plain] == ["nvda"]
+
+def test_vendor_reports_no_outage_when_every_keyword_was_searched(monkeypatch):
+    session = _Session(RELEVANT)
+    # Later keywords answer an empty search instead of 503.
+    session.get = lambda url, params=None, timeout=None: (
+        _Response(200, {"events": [{"title": "E", "markets": [dict(RELEVANT)]}]})
+        if (params or {}).get("q") == KEYWORDS[0]
+        else _Response(200, {"events": []})
+    )
+    monkeypatch.setattr(polymarket_vendor, "_get_session", lambda: session)
+    markets, outage = polymarket_vendor.search_markets_by_keywords(KEYWORDS)
+    assert [m["id"] for m in markets] == ["nvda"]
+    assert outage is None
 
 
 def test_off_topic_hit_then_outage_reads_as_unavailable(monkeypatch):
@@ -157,6 +168,8 @@ def test_ticker_route_keeps_the_partial_flag(monkeypatch):
     body = response.json()
     assert body["partial"] is True
     assert body["note"] == PARTIAL_SEARCH_NOTE
+    assert body["note"]
+    assert [m["id"] for m in body["top_markets"]] == ["nvda"]
 
 
 def test_relevant_route_keeps_list_shape_on_partial_result(monkeypatch):
@@ -164,3 +177,10 @@ def test_relevant_route_keeps_list_shape_on_partial_result(monkeypatch):
     response = _get(monkeypatch, service, "/api/polymarket/markets/relevant/NVDA")
     assert response.status_code == 200
     assert [m["id"] for m in response.json()] == ["nvda"]
+
+
+def test_skill_doc_describes_the_partial_ticker_answer():
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text()
+    assert '"partial": true' in text

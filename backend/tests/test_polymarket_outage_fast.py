@@ -93,10 +93,11 @@ def test_outage_after_a_hit_returns_partial_result(monkeypatch):
         _FakeSession({"kw1": [_market("m1")], "kw2": 503, "kw3": [_market("m3")]}),
     )
 
-    result = pv.search_markets_by_keywords(KEYWORDS)
+    result, outage = pv.search_markets_by_keywords(KEYWORDS)
 
     assert [m["id"] for m in result] == ["m1"]
     assert result[0]["matched_keyword"] == "kw1"
+    assert isinstance(outage, pv.PolymarketUnavailableError)
     assert session.requested == ["kw1", "kw2"]
 
 
@@ -108,9 +109,11 @@ def test_plain_400_on_one_keyword_still_tries_the_next(monkeypatch):
     # Keywords past kw2 answer an empty search, not an outage.
     session.answers.update({k: [] for k in KEYWORDS[2:]})
 
-    result = pv.search_markets_by_keywords(KEYWORDS)
+    result, outage = pv.search_markets_by_keywords(KEYWORDS)
 
     assert [m["id"] for m in result] == ["m2"]
+    # A plain 400 is not an outage, so the search is not reported as cut short.
+    assert outage is None
     assert session.requested[:2] == ["kw1", "kw2"]
 
 
