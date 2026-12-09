@@ -83,6 +83,8 @@ Or use the convenience scripts:
 ./scripts/stop_flowdeck.sh    # stop both
 ```
 
+These are for local development. On the production server, run `sudo ./scripts/deploy.sh` after every change; it pulls, builds, restarts and makes both services start on boot (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#deploy-recommended)).
+
 ---
 
 ## The Trader Copilot

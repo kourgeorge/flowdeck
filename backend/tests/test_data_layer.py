@@ -302,3 +302,48 @@ class TestMarketDataLayerRedditCompanySocial(unittest.TestCase):
             call_args[0],
             "reddit_company_social:AAPL:2025-01-01:2025-01-15:AAPL,Apple",
         )
+
+
+def _fake_download_frame(ticker: str, multi_level: bool):
+    """Inline frame shaped like yf.download(group_by="ticker") for one ticker."""
+    import pandas as pd
+
+    idx = pd.date_range("2025-01-01", periods=3, freq="D")
+    fields = {
+        "Open": [100.0, 101.0, 102.0],
+        "High": [101.0, 102.0, 103.0],
+        "Low": [99.0, 100.0, 101.0],
+        "Close": [100.5, 101.5, 102.5],
+        "Adj Close": [100.5, 101.5, 102.5],
+        "Volume": [1000, 2000, 3000],
+    }
+    df = pd.DataFrame(fields, index=idx)
+    if multi_level:
+        df.columns = pd.MultiIndex.from_product([[ticker], df.columns])
+    return df
+
+
+def test_batch_quote_single_ticker_keeps_volume(monkeypatch) -> None:
+    from data_layer.vendors import quote
+
+    for multi_level in (True, False):
+        frame = _fake_download_frame("AAPL", multi_level)
+        monkeypatch.setattr(quote.yf, "download", lambda *a, _f=frame, **k: _f)
+        result = quote._get_quotes_batch_yfinance(["AAPL"])
+        q = result["AAPL"]
+        assert q is not None, f"multi_level={multi_level}"
+        assert q.current_price == 102.5
+        assert q.volume == 3000, f"multi_level={multi_level}"
+
+
+def test_batch_quote_with_range_single_ticker_keeps_volume(monkeypatch) -> None:
+    from data_layer.vendors import quote
+
+    for multi_level in (True, False):
+        frame = _fake_download_frame("AAPL", multi_level)
+        monkeypatch.setattr(quote.yf, "download", lambda *a, _f=frame, **k: _f)
+        result = quote._get_quotes_batch_with_range_yfinance(["AAPL"], "1w")
+        q = result["AAPL"]
+        assert q is not None, f"multi_level={multi_level}"
+        assert q.current_price == 102.5
+        assert q.volume == 3000, f"multi_level={multi_level}"

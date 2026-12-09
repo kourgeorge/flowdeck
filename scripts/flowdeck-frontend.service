@@ -1,0 +1,31 @@
+# Installed by: sudo ./scripts/deploy.sh (fills in User, the repo path and the
+# npm path, then enables this unit so it starts on boot).
+# To copy it by hand instead, replace User, WorkingDirectory, PATH and ExecStart
+# with this deployment's paths. Build the frontend first (npm run build), since
+# "npm run preview" only serves frontend/dist.
+[Unit]
+Description=Flowdeck Frontend (Vite preview)
+After=network-online.target flowdeck-backend.service
+# Wants, not Requires: the site's static pages should stay up while the backend
+# restarts or crashes, instead of systemd stopping the frontend with it.
+Wants=network-online.target flowdeck-backend.service
+
+[Service]
+Type=simple
+User=george
+WorkingDirectory=/home/george/repositories/flowdeck/frontend
+# systemd does not read ~/.bashrc, so an nvm-installed node is not on its PATH.
+# npm starts with "#!/usr/bin/env node", so npm's own folder must come first or
+# it fails with "node: No such file or directory".
+Environment=PATH=/usr/bin:/usr/local/bin:/bin
+ExecStart=/usr/bin/npm run preview -- --host
+# always, not on-failure: vite preview exiting cleanly should not leave the site down.
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillMode=control-group
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

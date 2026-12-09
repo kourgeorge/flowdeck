@@ -77,6 +77,46 @@ Output is in `frontend/dist/`. Nginx will serve this directory.
 
 ---
 
+## Deploy (recommended)
+
+On the server, from the repo folder, run this the first time **and after every change** made in development:
+
+```bash
+cd ~/repositories/flowdeck
+sudo ./scripts/deploy.sh
+```
+
+It does, in order:
+
+1. `git pull --ff-only` as your user. It stops if tracked files have uncommitted changes (it never stashes or resets them). Use `--no-pull` to deploy what is already checked out.
+2. `uv sync`, then `npm ci` and `npm run build` in `frontend/`. If any of these fails, the script stops and the running site is left as it was.
+3. Writes `flowdeck-backend.service` (uvicorn, port 8002) and `flowdeck-frontend.service` (`npm run preview -- --host`, port 4173) to `/etc/systemd/system/`, filled in from the templates in `scripts/` with your user, the repo path, `.venv/bin/python` and the `npm` it finds for your user (nvm works). The first time it also runs `scripts/stop_flowdeck.sh` so old hand-started processes free the ports.
+4. `systemctl daemon-reload`, `enable` and `restart` both services, then checks that ports 8002 and 4173 answer. It exits with an error and the `journalctl` command to run if one does not.
+
+Both services are enabled, so they start by themselves when the machine boots, and systemd restarts them if they stop (`Restart=always`). The script is safe to run again and again.
+
+- See what it would do without changing anything (no root needed): `./scripts/deploy.sh --dry-run`
+- Run the services as another account: `sudo ./scripts/deploy.sh --user NAME`
+- Logs: `journalctl -u flowdeck-backend -f` and `journalctl -u flowdeck-frontend -f`
+
+**Check that boot start works:**
+
+```bash
+systemctl is-enabled flowdeck-backend flowdeck-frontend   # both print "enabled"
+sudo reboot
+# after the machine is back up:
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8002/health
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:4173/
+```
+
+Both should print `200`. `scripts/start_flowdeck.sh` is now only for local development; do not use it on the server, or it will fight the services over the ports.
+
+To change a unit setting (for example `FORWARDED_ALLOW_IPS`), edit the template in `scripts/`, commit it, and run `deploy.sh` again; edits made directly in `/etc/systemd/system/` are overwritten on the next deploy.
+
+The sections below explain the same steps by hand.
+
+---
+
 ## 4. Run backend with systemd
 
 Create `/etc/systemd/system/flowdeck-backend.service` (or keep `stock-dashboard-backend` for compatibility):
@@ -276,6 +316,8 @@ Certbot will adjust the Nginx config for HTTPS and renewal.
 ---
 
 ## 10. Upgrades
+
+With the home-directory deployment, run `sudo ./scripts/deploy.sh` (see [Deploy](#deploy-recommended)); run any database migration first. By hand:
 
 ```bash
 cd /opt/flowdeck
