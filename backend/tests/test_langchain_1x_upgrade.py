@@ -119,3 +119,83 @@ def test_anthropic_timeout_is_a_client_setting_not_a_request_field(monkeypatch):
     llm = get_llm("quick", {"llm_provider": "anthropic", "quick_think_llm": "claude-x"}, request_timeout=42)
     assert llm.default_request_timeout == 42
     assert "request_timeout" not in llm.model_kwargs
+
+
+@pytest.fixture
+def fake_openai_server():
+    """Local OpenAI-style server that records request paths.
+
+    Answers /chat/completions with a tool call (so structured_output parses) and
+    /responses with a 400, so a call routed to the Responses API fails loudly.
+    """
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    paths = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def _send(self, status, payload):
+            data = json.dumps(payload).encode()
+            self.send_response(status)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
+            path = self.path.split("?", 1)[0]  # Azure appends ?api-version=...
+            paths.append(path)
+            if not path.endswith("/chat/completions"):
+                self._send(400, {"error": {"message": "only chat/completions here"}})
+                return
+            msg = {"role": "assistant", "content": "hello"}
+            if body.get("tools"):
+                name = body["tools"][0]["function"]["name"]
+                msg = {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [{"id": "c1", "type": "function",
+                                    "function": {"name": name, "arguments": json.dumps({"answer": "42"})}}],
+                }
+            self._send(200, {
+                "id": "x", "object": "chat.completion", "created": 1, "model": body.get("model"),
+                "choices": [{"index": 0, "message": msg, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            })
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}/v1", paths
+    finally:
+        server.shutdown()
+
+
+@pytest.mark.parametrize("provider", ["openai", "azure", "cerebras"])
+def test_gpt6_tool_calls_stay_on_chat_completions(monkeypatch, fake_openai_server, provider):
+    # langchain-openai 1.x sends gpt-6* requests with tools to /responses unless told
+    # not to; the LiteLLM chatgpt/ route is only known to work on /chat/completions.
+    from langchain_core.tools import tool
+
+    url, paths = fake_openai_server
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", url.removesuffix("/v1"))
+    monkeypatch.setenv("AZURE_OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("CEREBRAS_API_KEY", "test-key")
+    monkeypatch.setenv("CEREBRAS_API_BASE", url)
+    llm = get_llm("quick", {"llm_provider": provider, "quick_think_llm": "gpt-6-luna", "backend_url": url})
+
+    @tool
+    def lookup(q: str) -> str:
+        """Look something up."""
+        return q
+
+    assert structured_output(llm, _Out).invoke("hi") == _Out(answer="42")
+    assert llm.bind_tools([lookup]).invoke("hi").tool_calls
+    assert len(paths) == 2
+    assert all(p.endswith("/chat/completions") for p in paths), paths

@@ -241,6 +241,11 @@ def get_llm(
         # stream_options.include_usage and the provider (OpenAI, LiteLLM, OpenRouter,
         # Ollama) never reports token counts; chat billing then had nothing to bill from.
         kwargs["stream_usage"] = True
+        # langchain-openai 1.x moves any "gpt-6*" request that carries tools (so every
+        # structured_output() and bind_tools/agent call) to POST /responses. The LiteLLM
+        # chatgpt/ route is only known to honour forced tool calls on /chat/completions,
+        # and Ollama/OpenRouter have no /responses at all, so pin Chat Completions.
+        kwargs["use_responses_api"] = False
         return ChatOpenAI(**kwargs)
     if provider == "anthropic":
         from langchain_anthropic import ChatAnthropic
@@ -295,6 +300,8 @@ def get_llm(
             kwargs["http_client"] = http_client
         # Same as ChatOpenAI above: without this, streamed turns report no usage.
         kwargs["stream_usage"] = True
+        # Same gpt-6 /responses switch as ChatOpenAI above; keep Chat Completions.
+        kwargs["use_responses_api"] = False
         return AzureChatOpenAI(**kwargs)
     if provider == "cerebras":
         # Not langchain-cerebras: no release of it supports both Python 3.10 (this
@@ -322,6 +329,8 @@ def get_llm(
             kwargs["reasoning_effort"] = reasoning
         if http_client is not None:
             kwargs["http_client"] = http_client
+        # Cerebras serves only Chat Completions; don't let a model-name rule pick /responses.
+        kwargs["use_responses_api"] = False
         return ChatOpenAI(**kwargs)
     raise ValueError(f"Unsupported LLM provider: {config.get(CONFIG_LLM_PROVIDER)}")
 
