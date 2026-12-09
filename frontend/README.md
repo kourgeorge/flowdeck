@@ -8,7 +8,7 @@ A modern, investor-focused stock analysis website featuring real-time market dat
 - **Individual Stock Pages**: Comprehensive analysis pages with:
   - Real-time market data (price, bid/ask, volume, 52-week range, today's range)
   - AI-powered recommendations (BUY/SELL/HOLD)
-  - Detailed analysis reports (market, news, fundamentals, technical, sentiment, investment plan)
+  - Detailed analysis reports (market, news & sentiment, fundamentals, technical, SEC (US only), valuation, investment plan)
   - Historical reports archive
 - **Stock Search**: Search for any ticker and generate reports on-demand
 - **Real-time Updates**: Live price updates and WebSocket support for report generation
@@ -158,6 +158,23 @@ Add these to your `.env` or environment before starting the backend.
 ### Results Directory
 
 Reports are saved in the database (`backend/flowdeck.db` by default; change it with `DATABASE_URL`). The `results/` folder at the repository root only gets markdown copies of reports if you set `WRITE_AI_REPORTS_TO_RESULTS=true`. Its path comes from `RESULTS_DIR` in `backend/config.py` (default `results`).
+
+## How analysis works
+
+When you **Generate Report** for a ticker, the backend runs the agents in `ai_engine/tradingagents/`:
+
+1. **Analysts** - Six analysts run by default (the list is `ALL_ANALYSTS` in `backend/config.py`). Each can call data tools:
+   - **Market** - Price action and indicators.
+   - **News & Sentiment** (called `social` in the code) - News, catalysts and crowd sentiment.
+   - **Fundamentals** - Financials, ratios, cash flow.
+   - **Technical** - Chart-based signals.
+   - **SEC (US tickers only)** - Reads 10-K/10-Q filings from SEC.gov (risk factors, MD&A, competition) and writes a regulatory report with a score. Other tickers skip it.
+   - **Valuation** - Fair value estimate.
+2. **Bull vs Bear debate** - Researchers argue both sides using all the reports.
+3. **Research Manager, then Trader** - One investment plan and one trading plan.
+4. **Risk debate** - Risky, Safe and Neutral analysts debate, then the Risk Judge decides **BUY**, **SELL** or **HOLD**.
+
+The **SEC Filings** tab on a US stock page lists the raw 10-K/10-Q filings with links to SEC.gov. For graph details, see [AI_ANALYSIS_FLOW.md](../docs/AI_ANALYSIS_FLOW.md).
 
 ## Usage
 
