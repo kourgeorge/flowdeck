@@ -69,8 +69,8 @@ For quick local use only, you can skip `JWT_SECRET` by setting `FLOWDECK_ENV=dev
 **3. Run backend and frontend**
 
 ```bash
-# Terminal 1 — API server (http://localhost:8002)
-cd backend && python main.py
+# Terminal 1 — API server (http://localhost:8002), run from the repo root
+python backend/run.py
 
 # Terminal 2 — Frontend dev server (http://localhost:3003)
 cd frontend && npm install && npm run dev
