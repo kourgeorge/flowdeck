@@ -347,3 +347,51 @@ def test_batch_quote_with_range_single_ticker_keeps_volume(monkeypatch) -> None:
         assert q is not None, f"multi_level={multi_level}"
         assert q.current_price == 102.5
         assert q.volume == 3000, f"multi_level={multi_level}"
+
+
+def test_quote_one_bar_has_no_previous_close(monkeypatch) -> None:
+    """One daily bar (or no regularMarketPreviousClose) must leave the day's change empty,
+    not report a fake 0.00% flat day (T-186)."""
+    from data_layer.vendors import quote
+
+    one_bar = _fake_download_frame("NEWCO", multi_level=True).iloc[-1:]
+    monkeypatch.setattr(quote.yf, "download", lambda *a, **k: one_bar)
+    for q in (
+        quote._get_quotes_batch_yfinance(["NEWCO"])["NEWCO"],
+        quote._get_quotes_batch_with_range_yfinance(["NEWCO"], "1d")["NEWCO"],
+    ):
+        assert q is not None
+        assert q.current_price == 102.5
+        assert q.previous_close is None
+        assert q.daily_change is None
+        assert q.daily_change_percent is None
+
+    q = quote._ticker_quote_from_yahooquery(
+        "NEWCO", {"regularMarketPrice": 50.0, "regularMarketChangePercent": 0.0}, {}
+    )
+    assert q is not None
+    assert q.current_price == 50.0
+    assert q.previous_close is None
+    assert q.daily_change is None
+    assert q.daily_change_percent is None
+
+    # A previous close alone is not a current price: no quote at all.
+    assert quote._ticker_quote_from_yahooquery("NEWCO", {"regularMarketPreviousClose": 50.0}, {}) is None
+
+
+def test_quote_two_bars_gives_real_change(monkeypatch) -> None:
+    from data_layer.vendors import quote
+
+    two_bars = _fake_download_frame("AAPL", multi_level=True).iloc[-2:]
+    monkeypatch.setattr(quote.yf, "download", lambda *a, **k: two_bars)
+    q = quote._get_quotes_batch_yfinance(["AAPL"])["AAPL"]
+    assert q is not None
+    assert q.current_price == 102.5
+    assert q.previous_close == 101.5
+    assert q.daily_change == 1.0
+    assert q.daily_change_percent == round(1.0 / 101.5 * 100, 2)
+
+    q = quote._ticker_quote_from_yahooquery(
+        "AAPL", {"regularMarketPrice": 102.0, "regularMarketPreviousClose": 100.0}, {}
+    )
+    assert (q.previous_close, q.daily_change, q.daily_change_percent) == (100.0, 2.0, 2.0)

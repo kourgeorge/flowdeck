@@ -40,8 +40,10 @@ class TickerQuote(BaseModel):
     """Real-time market quote data."""
     ticker: str
     current_price: float
-    daily_change: float
-    daily_change_percent: float
+    # None when the real previous close is unknown (e.g. a ticker with a single daily bar):
+    # a guessed 0.00% reads as a real flat day to users and agents (T-186).
+    daily_change: Optional[float] = None
+    daily_change_percent: Optional[float] = None
     bid_price: Optional[float] = None
     ask_price: Optional[float] = None
     bid_size: Optional[int] = None
@@ -57,7 +59,7 @@ class TickerQuote(BaseModel):
     currency: Optional[str] = None  # e.g. "USD", "ILS", "ILA" for display
 
     @field_validator(
-        'bid_price', 'ask_price', 'previous_close',
+        'bid_price', 'ask_price', 'previous_close', 'daily_change', 'daily_change_percent',
         'day_high', 'day_low', 'fifty_two_week_high', 'fifty_two_week_low',
         mode='before',
     )
@@ -66,7 +68,7 @@ class TickerQuote(BaseModel):
         """Replace NaN/Inf with None for optional float fields."""
         return _sanitize_float(v)
 
-    @field_validator('current_price', 'daily_change', 'daily_change_percent', mode='before')
+    @field_validator('current_price', mode='before')
     @classmethod
     def sanitize_required_floats(cls, v):
         """Replace NaN/Inf with 0.0 for required float fields."""
@@ -93,8 +95,9 @@ class TickerWidget(BaseModel):
     ticker: str
     name: Optional[str] = None  # Company full name (e.g. "JFrog Ltd.")
     current_price: float
-    daily_change: float
-    daily_change_percent: float
+    # Mirrors TickerQuote: None means the day's change is unknown, not flat.
+    daily_change: Optional[float] = None
+    daily_change_percent: Optional[float] = None
     recommendation: Optional[str] = None  # "BUY", "SELL", "HOLD"
     confidence: Optional[float] = None  # 0-1 from AI (score/5)
     report_date: Optional[str] = None
@@ -112,12 +115,12 @@ class TickerWidget(BaseModel):
     events_available: Optional[bool] = None
     events_error: Optional[str] = None
 
-    @field_validator('confidence', mode='before')
+    @field_validator('confidence', 'daily_change', 'daily_change_percent', mode='before')
     @classmethod
     def sanitize_optional_floats(cls, v):
         return _sanitize_float(v)
 
-    @field_validator('current_price', 'daily_change', 'daily_change_percent', mode='before')
+    @field_validator('current_price', mode='before')
     @classmethod
     def sanitize_required_floats(cls, v):
         result = _sanitize_float(v)

@@ -14,6 +14,7 @@ import {
 import { tickerApi } from '../services/api';
 import type { TickerWidget as StockWidgetType } from '../services/types';
 import { formatPrice } from '../utils/currency';
+import { CHANGE_NA, hasChange, withKnownChange } from '../utils/dailyChange';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -171,7 +172,10 @@ function StatCard({ label, value, sub, color }: { label: string; value: string |
   );
 }
 
-function ChangeChip({ pct }: { pct: number }) {
+function ChangeChip({ pct }: { pct: number | null }) {
+  if (!hasChange(pct)) {
+    return <span className="text-xs font-semibold px-1.5 py-0.5 rounded bg-gray-500/20 text-gray-400">{CHANGE_NA}</span>;
+  }
   const up = pct >= 0;
   return (
     <span className={`text-xs font-semibold tabular-nums px-1.5 py-0.5 rounded ${up ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}`}>
@@ -233,7 +237,7 @@ export function SubscribedChangeColumnsChart({ widgets }: SubscribedChangeColumn
 
     let cancelled = false;
     const fallbackMap: Record<string, number> = Object.fromEntries(
-      widgets.map((w) => [w.ticker, w.daily_change_percent])
+      withKnownChange(widgets).map((w) => [w.ticker, w.daily_change_percent])
     );
 
     const fetchPeriodChanges = async () => {
@@ -291,6 +295,8 @@ export function SubscribedChangeColumnsChart({ widgets }: SubscribedChangeColumn
             ? w.daily_change_percent
             : (periodChangeMap[w.ticker] ?? w.daily_change_percent),
       }))
+      // Unknown daily change (no real previous close) gets no bar rather than a fake 0.
+      .filter((row): row is { ticker: string; changePct: number } => hasChange(row.changePct))
       .sort((a, b) => b.changePct - a.changePct);
   }, [widgets, periodChangeMap, selectedPeriod]);
 
@@ -437,7 +443,7 @@ function MarketGroupCard({ group, tickerToName }: { group: MarketGroup; tickerTo
   const navigate = useNavigate();
   const { tickers } = group;
 
-  const withPrice = tickers.filter((w) => w.current_price > 0);
+  const withPrice = withKnownChange(tickers.filter((w) => w.current_price > 0));
   const gainers = withPrice.filter((w) => w.daily_change_percent > 0);
   const losers = withPrice.filter((w) => w.daily_change_percent < 0);
   const flat = withPrice.filter((w) => w.daily_change_percent === 0);
@@ -648,7 +654,7 @@ export default function OverviewStatsPanel({ widgets, tickerToName, hideByMarket
   }, [widgets, tickerInfoMap]);
 
   // Overall portfolio stats
-  const withPrice = widgets.filter((w) => w.current_price > 0);
+  const withPrice = withKnownChange(widgets.filter((w) => w.current_price > 0));
   const gainers = withPrice.filter((w) => w.daily_change_percent > 0).length;
   const losers = withPrice.filter((w) => w.daily_change_percent < 0).length;
   const avgChange =

@@ -4,6 +4,7 @@ import { tickerApi } from '../services/api';
 import type { DetectedEvent, TickerWidget } from '../services/types';
 import { EventIcon, formatDominantEventLabel } from './EventsPanel';
 import { formatPrice } from '../utils/currency';
+import { changeTone, formatChangePercent } from '../utils/dailyChange';
 
 type Strength = 'low' | 'medium' | 'high';
 type Domain = 'price_technical' | 'news_information' | 'fundamental';
@@ -21,7 +22,7 @@ type EventBundle = {
   ticker: string;
   name: string;
   currentPrice: number;
-  dailyChangePercent: number;
+  dailyChangePercent: number | null;
   currency?: string | null;
   eventScore: number;
   eventCount: number;
@@ -568,7 +569,7 @@ export default function DashboardEventsView({
             {visibleFeed.map(({ bundle, event }, index) => {
               const metricValue = formatMetricValue(event.metric_value, event.event_type);
               const thresholdValue = formatMetricValue(event.threshold_value, event.event_type);
-              const priceChangeColor = bundle.dailyChangePercent >= 0 ? 'text-emerald-300' : 'text-rose-300';
+              const priceChangeColor = changeTone(bundle.dailyChangePercent, 'text-emerald-300', 'text-rose-300', 'text-gray-400');
               const metadataEntries = Object.entries(event.metadata ?? {});
               const domainMeta = DOMAIN_META[event.domain];
               const eventKey = `${bundle.ticker}-${event.event_type}-${event.detected_on ?? 'recent'}-${event.window_start ?? 'na'}-${event.window_end ?? 'na'}`;
@@ -602,8 +603,7 @@ export default function DashboardEventsView({
                           {bundle.currentPrice > 0 ? formatPrice(bundle.currentPrice, bundle.currency) : '—'}
                         </span>
                         <span className={`font-mono ${priceChangeColor}`}>
-                          {bundle.dailyChangePercent >= 0 ? '+' : ''}
-                          {bundle.dailyChangePercent.toFixed(2)}%
+                          {formatChangePercent(bundle.dailyChangePercent)}
                         </span>
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-2">

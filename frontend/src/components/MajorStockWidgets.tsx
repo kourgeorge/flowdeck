@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import type { TickerWidget as TickerWidgetType } from '../services/types';
 import { parseReportDate } from '../utils/date';
 import { formatPrice } from '../utils/currency';
+import { changeTone, formatChangeWithPercent } from '../utils/dailyChange';
 import AspectSpiderChart, { getAnalysisScoreEntries, getScoreColor, formatReportKey } from './AspectSpiderChart';
 import { EventIcon, formatDominantEventLabel } from './EventsPanel';
 
@@ -102,9 +103,9 @@ export default function MajorStockWidgets({ widgets, tickerToName }: MajorStockW
         const name = widget.name || tickerToName[widget.ticker] || widget.ticker;
         const scoreEntries = getAnalysisScoreEntries(widget.report_scores);
         const averageScore = getAverageScore(scoreEntries);
-        const isPositive = widget.daily_change_percent >= 0;
+        const changeColor = changeTone(widget.daily_change_percent, 'text-green-400', 'text-red-400', 'text-slate-400');
         const priceChangeLabel = widget.current_price > 0
-          ? `${formatPrice(widget.daily_change, widget.currency)} (${isPositive ? '+' : ''}${widget.daily_change_percent.toFixed(2)}%)`
+          ? formatChangeWithPercent(widget.daily_change, widget.daily_change_percent, widget.currency)
           : 'Price unavailable';
 
         return (
@@ -125,7 +126,7 @@ export default function MajorStockWidgets({ widgets, tickerToName }: MajorStockW
                     <div className="text-xl font-semibold tracking-[-0.03em] text-white">
                       {widget.current_price > 0 ? formatPrice(widget.current_price, widget.currency) : '—'}
                     </div>
-                    <div className={`mt-0.5 text-sm font-medium ${isPositive ? 'text-green-400' : 'text-red-400'}`}>
+                    <div className={`mt-0.5 text-sm font-medium ${changeColor}`}>
                       {priceChangeLabel}
                     </div>
                   </div>

@@ -20,6 +20,7 @@ import DashboardPriceTrendsChart from './DashboardPriceTrendsChart';
 import { SubscribedChangeColumnsChart } from './OverviewStatsPanel';
 import { DashboardPanelSkeleton, StatTileSkeleton } from './PortfolioPulseSkeleton';
 import { formatPrice } from '../utils/currency';
+import { changeTone, formatChangePercent, withKnownChange } from '../utils/dailyChange';
 import { getErrorMessage } from '../utils/errorHandling';
 import { getTextDirection } from '../utils/rtl';
 
@@ -884,15 +885,17 @@ export default function PortfolioPulseDashboard({
 
   const portfolioSummary = useMemo(() => {
     const reportCoverage = widgets.filter((widget) => widget.has_report).length;
-    const advancers = widgets.filter((widget) => widget.daily_change_percent > 0).length;
-    const decliners = widgets.filter((widget) => widget.daily_change_percent < 0).length;
+    // Unknown daily change (no real previous close) counts as neither up nor down.
+    const withChange = withKnownChange(widgets);
+    const advancers = withChange.filter((widget) => widget.daily_change_percent > 0).length;
+    const decliners = withChange.filter((widget) => widget.daily_change_percent < 0).length;
     const avgMove = average(widgets.map((widget) => widget.daily_change_percent));
     const avgConfidence = average(widgets.map((widget) => {
       const confidence = getWidgetConfidence(widget);
       return confidence != null ? confidence * 100 : null;
     }));
-    const bestPerformer = [...widgets].sort((a, b) => b.daily_change_percent - a.daily_change_percent)[0] ?? null;
-    const worstPerformer = [...widgets].sort((a, b) => a.daily_change_percent - b.daily_change_percent)[0] ?? null;
+    const bestPerformer = [...withChange].sort((a, b) => b.daily_change_percent - a.daily_change_percent)[0] ?? null;
+    const worstPerformer = [...withChange].sort((a, b) => a.daily_change_percent - b.daily_change_percent)[0] ?? null;
 
     const sectorCounts = new Map<string, number>();
     const countryCounts = new Map<string, number>();
@@ -1635,8 +1638,8 @@ export default function PortfolioPulseDashboard({
                         <span className={`inline-flex w-fit rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${badgeClassForRecommendation(row.recommendation)}`}>
                           {formatRecommendationLabel(row.recommendation)}
                         </span>
-                        <p className={`text-right text-[10px] font-semibold ${row.dailyChangePercent >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
-                          {formatPercent(row.dailyChangePercent)}
+                        <p className={`text-right text-[10px] font-semibold ${changeTone(row.dailyChangePercent, 'text-emerald-300', 'text-rose-300', 'text-slate-400')}`}>
+                          {formatChangePercent(row.dailyChangePercent)}
                         </p>
                       </button>
                     ) : (
@@ -1672,8 +1675,8 @@ export default function PortfolioPulseDashboard({
                         <p className="mt-0.5 text-[11px] text-slate-400">
                           {widget.recommendation || 'AI scored'}
                         </p>
-                        <p className={`mt-1 text-[11px] font-semibold ${widget.daily_change_percent >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
-                          {formatPercent(widget.daily_change_percent)}
+                        <p className={`mt-1 text-[11px] font-semibold ${changeTone(widget.daily_change_percent, 'text-emerald-300', 'text-rose-300', 'text-slate-400')}`}>
+                          {formatChangePercent(widget.daily_change_percent)}
                         </p>
                       </div>
                     </button>

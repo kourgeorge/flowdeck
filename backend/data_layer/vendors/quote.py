@@ -11,7 +11,7 @@ import math
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Literal, Optional, TypeVar
+from typing import Any, Callable, Dict, List, Literal, Optional, Tuple, TypeVar
 
 import pandas as pd
 import yfinance as yf
@@ -95,6 +95,20 @@ def _is_valid_price(price: float) -> bool:
         return p > 0 and not math.isnan(p) and not math.isinf(p)
     except (TypeError, ValueError):
         return False
+
+
+def _change_vs(current: float, prev: Any) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+    """(previous_close, change, change_percent), rounded; all None when prev is not a real price.
+
+    Copying the current price into previous_close produced a fake +0.00% day for tickers with a
+    single daily bar or no regularMarketPreviousClose, which users and agents read as a real flat
+    day (T-186). Refuse to compute instead.
+    """
+    if prev is None or not _is_valid_price(prev):
+        return None, None, None
+    prev = float(prev)
+    change = current - prev
+    return round(prev, 2), round(change, 2), round(change / prev * 100.0, 2)
 
 
 def _safe_float(value: Any, default: Optional[float] = None) -> Optional[float]:
@@ -201,12 +215,7 @@ def _get_quote_yfinance(ticker: str) -> Optional[TickerQuote]:
         if previous_close is None:
             previous_close = fast_info.get("previousClose") or info.get("previousClose") or info.get("regularMarketPreviousClose")
 
-        if previous_close and _is_valid_price(previous_close):
-            daily_change = current_price - previous_close
-            daily_change_percent = (daily_change / previous_close) * 100
-        else:
-            daily_change = 0.0
-            daily_change_percent = 0.0
+        previous_close, daily_change, daily_change_percent = _change_vs(float(current_price), previous_close)
 
         bid_price = info.get("bid") or fast_info.get("bid")
         ask_price = info.get("ask") or fast_info.get("ask")
@@ -223,14 +232,14 @@ def _get_quote_yfinance(ticker: str) -> Optional[TickerQuote]:
         return TickerQuote(
             ticker=ticker,
             current_price=round(float(current_price), 2),
-            daily_change=round(float(daily_change), 2),
-            daily_change_percent=round(float(daily_change_percent), 2),
+            daily_change=daily_change,
+            daily_change_percent=daily_change_percent,
             bid_price=round(float(bid_price), 2) if bid_price else None,
             ask_price=round(float(ask_price), 2) if ask_price else None,
             bid_size=int(info.get("bidSize")) if info.get("bidSize") else None,
             ask_size=int(info.get("askSize")) if info.get("askSize") else None,
             volume=int(volume) if volume else None,
-            previous_close=round(float(previous_close), 2) if previous_close else None,
+            previous_close=previous_close,
             day_high=round(float(day_high), 2) if day_high else None,
             day_low=round(float(day_low), 2) if day_low else None,
             fifty_two_week_high=round(float(fifty_two_week_high), 2) if fifty_two_week_high else None,
@@ -267,23 +276,21 @@ def _get_quote_yahooquery(ticker: str) -> Optional[TickerQuote]:
             current = _safe_float(close_series.iloc[-1])
             if current is None or not _is_valid_price(current):
                 return None
-            prev = _safe_float(close_series.iloc[-2]) if len(close_series) >= 2 else current
-            if prev is None or not _is_valid_price(prev):
-                prev = current
-            change = current - prev
-            change_pct = (change / prev * 100.0) if prev and prev > 0 else 0.0
+            prev, change, change_pct = _change_vs(
+                current, _safe_float(close_series.iloc[-2]) if len(close_series) >= 2 else None
+            )
             vol = _safe_int(df["volume"].iloc[-1]) if "volume" in df.columns and len(df) else None
             return TickerQuote(
                 ticker=ticker,
                 current_price=round(current, 2),
-                daily_change=round(change, 2),
-                daily_change_percent=round(change_pct, 2),
+                daily_change=change,
+                daily_change_percent=change_pct,
                 bid_price=None,
                 ask_price=None,
                 bid_size=None,
                 ask_size=None,
                 volume=vol,
-                previous_close=round(prev, 2),
+                previous_close=prev,
                 day_high=None,
                 day_low=None,
                 fifty_two_week_high=None,
@@ -310,19 +317,17 @@ def _yq_coerce(v: Any) -> Optional[float]:
 def _ticker_quote_from_yahooquery(ticker: str, price: Dict, summary: Dict) -> Optional[TickerQuote]:
     if not price:
         return None
-    current_price = _yq_coerce(price.get("regularMarketPrice") or price.get("regularMarketPreviousClose"))
+    # No regularMarketPrice means no real price: yesterday's close is not today's price (T-186).
+    current_price = _yq_coerce(price.get("regularMarketPrice"))
     if current_price is None or not _is_valid_price(current_price):
         return None
     prev_close = _yq_coerce(price.get("regularMarketPreviousClose") or summary.get("previousClose"))
-    if prev_close is None or not _is_valid_price(prev_close):
-        prev_close = current_price
+    prev_close, daily_change, change_pct = _change_vs(current_price, prev_close)
     change_pct_raw = _yq_coerce(price.get("regularMarketChangePercent"))
-    if change_pct_raw is not None:
+    if prev_close is not None and change_pct_raw is not None:
         change_pct = change_pct_raw * 100.0 if abs(change_pct_raw) <= 1.5 else change_pct_raw
-        daily_change = (change_pct / 100.0) * prev_close if prev_close else 0.0
-    else:
-        daily_change = current_price - prev_close
-        change_pct = (daily_change / prev_close * 100.0) if prev_close and prev_close > 0 else 0.0
+        daily_change = round((change_pct / 100.0) * prev_close, 2)
+        change_pct = round(change_pct, 2)
     currency = price.get("currency") or summary.get("currency")
     currency = currency if isinstance(currency, str) else None
     state = (price.get("marketState") or "")
@@ -333,14 +338,14 @@ def _ticker_quote_from_yahooquery(ticker: str, price: Dict, summary: Dict) -> Op
     return TickerQuote(
         ticker=ticker.upper(),
         current_price=round(current_price, 2),
-        daily_change=round(daily_change, 2),
-        daily_change_percent=round(change_pct, 2),
+        daily_change=daily_change,
+        daily_change_percent=change_pct,
         bid_price=_yq_coerce(price.get("bid")),
         ask_price=_yq_coerce(price.get("ask")),
         bid_size=None,
         ask_size=None,
         volume=_safe_int(_yq_coerce(price.get("regularMarketVolume") or summary.get("volume"))),
-        previous_close=round(prev_close, 2),
+        previous_close=prev_close,
         day_high=_yq_coerce(price.get("regularMarketDayHigh")),
         day_low=_yq_coerce(price.get("regularMarketDayLow")),
         fifty_two_week_high=_yq_coerce(summary.get("fiftyTwoWeekHigh") or price.get("fiftyTwoWeekHigh")),
@@ -384,24 +389,22 @@ def _get_quotes_batch_yfinance(tickers: List[str]) -> Dict[str, Optional[TickerQ
                 current = _safe_float(valid.iloc[-1])
                 if current is None or not _is_valid_price(current):
                     continue
-                prev = _safe_float(valid.iloc[-2]) if len(valid) >= 2 else current
-                if prev is None or not _is_valid_price(prev):
-                    prev = current
-                daily_change = current - prev
-                daily_change_percent = (daily_change / prev * 100) if prev and prev > 0 else 0.0
+                prev, daily_change, daily_change_percent = _change_vs(
+                    current, _safe_float(valid.iloc[-2]) if len(valid) >= 2 else None
+                )
                 vol_series = _download_column(data, t, "Volume")
                 vol = _safe_int(vol_series.iloc[-1]) if vol_series is not None else None
                 results[t] = TickerQuote(
                     ticker=t,
                     current_price=round(current, 2),
-                    daily_change=round(daily_change, 2),
-                    daily_change_percent=round(daily_change_percent, 2),
+                    daily_change=daily_change,
+                    daily_change_percent=daily_change_percent,
                     bid_price=None,
                     ask_price=None,
                     bid_size=None,
                     ask_size=None,
                     volume=vol,
-                    previous_close=round(prev, 2) if prev else None,
+                    previous_close=prev,
                     day_high=None,
                     day_low=None,
                     fifty_two_week_high=None,
@@ -512,24 +515,22 @@ def _get_quotes_batch_with_range_yfinance(
                                 break
                         prev = prev or _safe_float(valid.iloc[0])
                     else:
-                        prev = current
-                    if prev is None or not _is_valid_price(prev) or prev <= 0:
-                        prev = current
-                    change = current - prev
-                    change_pct = (change / prev * 100.0) if prev and prev > 0 else 0.0
+                        # One bar: there is no earlier close to compare with (T-186).
+                        prev = None
+                    prev, change, change_pct = _change_vs(current, prev)
                     vol_series = _download_column(data, t, "Volume")
                     vol = _safe_int(vol_series.iloc[-1]) if vol_series is not None else None
                     results[t] = TickerQuote(
                         ticker=t,
                         current_price=round(current, 2),
-                        daily_change=round(change, 2),
-                        daily_change_percent=round(change_pct, 2),
+                        daily_change=change,
+                        daily_change_percent=change_pct,
                         bid_price=None,
                         ask_price=None,
                         bid_size=None,
                         ask_size=None,
                         volume=vol,
-                        previous_close=round(prev, 2) if prev else None,
+                        previous_close=prev,
                         day_high=None,
                         day_low=None,
                         fifty_two_week_high=None,
@@ -596,11 +597,9 @@ def _get_quotes_batch_with_range_yahooquery(
                                 break
                         prev = prev or _safe_float(close_series.iloc[0])
                     else:
-                        prev = current
-                    if prev is None or not _is_valid_price(prev) or prev <= 0:
-                        prev = current
-                    change = current - prev
-                    change_pct = (change / prev * 100.0) if prev and prev > 0 else 0.0
+                        # One bar: there is no earlier close to compare with (T-186).
+                        prev = None
+                    prev, change, change_pct = _change_vs(current, prev)
                     vol = None
                     if has_multi and "volume" in sub.columns:
                         vol = _safe_int(sub["volume"].iloc[-1])
@@ -609,14 +608,14 @@ def _get_quotes_batch_with_range_yahooquery(
                     results[t] = TickerQuote(
                         ticker=t,
                         current_price=round(current, 2),
-                        daily_change=round(change, 2),
-                        daily_change_percent=round(change_pct, 2),
+                        daily_change=change,
+                        daily_change_percent=change_pct,
                         bid_price=None,
                         ask_price=None,
                         bid_size=None,
                         ask_size=None,
                         volume=vol,
-                        previous_close=round(prev, 2) if prev else None,
+                        previous_close=prev,
                         day_high=None,
                         day_low=None,
                         fifty_two_week_high=None,

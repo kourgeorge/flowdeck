@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import type { TickerWidget as TickerWidgetType } from '../services/types';
 import { parseReportDate } from '../utils/date';
 import { formatPrice } from '../utils/currency';
+import { changeTone, formatChangeWithPercent } from '../utils/dailyChange';
 import AspectSpiderChart, { getScoreColor, formatReportKey, getAnalysisScoreEntries } from './AspectSpiderChart';
 import { EventIcon, formatDominantEventLabel } from './EventsPanel';
 
@@ -139,7 +140,7 @@ export default function TickerListView({ widgets, tickerToName, scrollRef, onScr
         </thead>
         <tbody>
           {sortedWidgets.map((widget) => {
-            const changeColor = widget.daily_change_percent >= 0 ? 'text-green-400' : 'text-red-400';
+            const changeColor = changeTone(widget.daily_change_percent, 'text-green-400', 'text-red-400', 'text-gray-400');
             const name = widget.name || tickerToName[widget.ticker] || widget.ticker;
             const scoreEntries = getAnalysisScoreEntries(widget.report_scores);
 
@@ -169,7 +170,7 @@ export default function TickerListView({ widgets, tickerToName, scrollRef, onScr
                     </div>
                     <div className={`text-xs font-mono font-medium whitespace-nowrap truncate ${changeColor}`}>
                       {widget.current_price > 0
-                        ? `${formatPrice(widget.daily_change, widget.currency)} (${widget.daily_change_percent >= 0 ? '+' : ''}${widget.daily_change_percent.toFixed(2)}%)`
+                        ? formatChangeWithPercent(widget.daily_change, widget.daily_change_percent, widget.currency)
                         : '—'}
                     </div>
                   </div>

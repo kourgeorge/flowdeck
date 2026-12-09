@@ -7,8 +7,8 @@ export interface TickerWidget {
   ticker: string;
   name?: string | null;
   current_price: number;
-  daily_change: number;
-  daily_change_percent: number;
+  daily_change: number | null;
+  daily_change_percent: number | null;
   recommendation: string | null;
   /** AI confidence 0-1 (from score/5); shown in list as Confidence */
   confidence?: number | null;
@@ -86,8 +86,8 @@ export interface TickerEventDetailsResponse {
 export interface TickerQuote {
   ticker: string;
   current_price: number;
-  daily_change: number;
-  daily_change_percent: number;
+  daily_change: number | null;
+  daily_change_percent: number | null;
   bid_price: number | null;
   ask_price: number | null;
   bid_size: number | null;

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import Fuse from 'fuse.js';
 import type { TickerWidget as TickerWidgetType } from '../services/types';
 import { formatPrice } from '../utils/currency';
+import { changeTone, formatChangePercent } from '../utils/dailyChange';
 
 interface Ticker {
   ticker: string;
@@ -162,7 +163,7 @@ interface TickerSidebarItem {
   ticker: string;
   name: string;
   current_price: number;
-  daily_change_percent: number;
+  daily_change_percent: number | null;
   recommendation: string | null;
   has_report: boolean;
   /** 'subscribed' | 'recent' | 'radar' */
@@ -208,8 +209,7 @@ function SidebarRow({
   onSelect: (ticker: string) => void;
   onRemove?: (ticker: string) => void;
 }) {
-  const up = item.daily_change_percent >= 0;
-  const changeColor = up ? 'text-green-400' : 'text-red-400';
+  const changeColor = changeTone(item.daily_change_percent, 'text-green-400', 'text-red-400', 'text-gray-400');
 
   return (
     <div
@@ -237,7 +237,7 @@ function SidebarRow({
           </div>
           {item.current_price > 0 && (
             <div className={`text-xs font-mono ${changeColor}`}>
-              {up ? '+' : ''}{item.daily_change_percent.toFixed(2)}%
+              {formatChangePercent(item.daily_change_percent)}
             </div>
           )}
         </div>
