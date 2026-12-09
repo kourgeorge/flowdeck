@@ -7,7 +7,6 @@ All 3rd party access (yfinance, yahooquery) for quotes lives in this module.
 from __future__ import annotations
 
 import logging
-import math
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from datetime import datetime
@@ -18,7 +17,7 @@ import yfinance as yf
 
 from .yf_session import close_orphaned_price_history_session, get_yf_session
 from models.schemas import TickerQuote
-from ai_engine.processing.numbers import to_finite_float
+from ai_engine.processing.numbers import to_finite_float, to_positive_price
 
 logger = logging.getLogger(__name__)
 
@@ -89,12 +88,8 @@ def _get_range_executor() -> ThreadPoolExecutor:
     return _RANGE_EXECUTOR
 
 
-def _is_valid_price(price: float) -> bool:
-    try:
-        p = float(price)
-        return p > 0 and not math.isnan(p) and not math.isinf(p)
-    except (TypeError, ValueError):
-        return False
+def _is_valid_price(price: Any) -> bool:
+    return to_positive_price(price) is not None
 
 
 def _change_vs(current: float, prev: Any) -> Tuple[Optional[float], Optional[float], Optional[float]]:
@@ -104,7 +99,7 @@ def _change_vs(current: float, prev: Any) -> Tuple[Optional[float], Optional[flo
     single daily bar or no regularMarketPreviousClose, which users and agents read as a real flat
     day (T-186). Refuse to compute instead.
     """
-    if prev is None or not _is_valid_price(prev):
+    if not _is_valid_price(prev):
         return None, None, None
     prev = float(prev)
     change = current - prev
@@ -289,7 +284,7 @@ def _get_quote_yfinance(ticker: str, raise_on_error: bool = False) -> Optional[T
             fast_info = {}
 
         current_price = fast_info.get("lastPrice") or info.get("currentPrice") or info.get("regularMarketPrice")
-        if current_price is None or not _is_valid_price(current_price):
+        if not _is_valid_price(current_price):
             return None
 
         hist = ticker_obj.history(period="10d", interval="1d", auto_adjust=False, prepost=False)
@@ -370,7 +365,7 @@ def _get_quote_yahooquery(ticker: str, raise_on_error: bool = False) -> Optional
             if len(close_series) < 1:
                 return None
             current = _safe_float(close_series.iloc[-1])
-            if current is None or not _is_valid_price(current):
+            if not _is_valid_price(current):
                 return None
             prev = _safe_float(close_series.iloc[-2]) if len(close_series) >= 2 else None
             vol = _safe_int(df["volume"].iloc[-1]) if "volume" in df.columns and len(df) else None
@@ -397,7 +392,7 @@ def _ticker_quote_from_yahooquery(ticker: str, price: Dict, summary: Dict) -> Op
         return None
     # No regularMarketPrice means no real price: yesterday's close is not today's price (T-186).
     current_price = _yq_coerce(price.get("regularMarketPrice"))
-    if current_price is None or not _is_valid_price(current_price):
+    if not _is_valid_price(current_price):
         return None
     prev_close = _yq_coerce(price.get("regularMarketPreviousClose") or summary.get("previousClose"))
     prev_close, daily_change, change_pct = _change_vs(current_price, prev_close)
@@ -464,7 +459,7 @@ def _get_quotes_batch_yfinance(tickers: List[str]) -> Dict[str, Optional[TickerQ
                 if len(valid) < 1:
                     continue
                 current = _safe_float(valid.iloc[-1])
-                if current is None or not _is_valid_price(current):
+                if not _is_valid_price(current):
                     continue
                 prev = _safe_float(valid.iloc[-2]) if len(valid) >= 2 else None
                 vol_series = _download_column(data, t, "Volume")
@@ -558,7 +553,7 @@ def _get_quotes_batch_with_range_yfinance(
                     if len(valid) < 1:
                         continue
                     current = _safe_float(valid.iloc[-1])
-                    if current is None or not _is_valid_price(current):
+                    if not _is_valid_price(current):
                         continue
                     prev = _range_base_close(valid, offset)
                     vol_series = _download_column(data, t, "Volume")
@@ -608,7 +603,7 @@ def _get_quotes_batch_with_range_yahooquery(
                     if close_series is None or len(close_series) < 1:
                         continue
                     current = _safe_float(close_series.iloc[-1])
-                    if current is None or not _is_valid_price(current):
+                    if not _is_valid_price(current):
                         continue
                     prev = _range_base_close(close_series, offset)
                     vol = None

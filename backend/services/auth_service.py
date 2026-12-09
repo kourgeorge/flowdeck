@@ -43,6 +43,25 @@ MIN_PASSWORD_LENGTH = 6
 DEFAULT_SIGNUP_TICKERS = tuple(MAJOR_TICKERS)
 
 
+def _create_account(user: User, db: Session) -> None:
+    """Save a new user with its profile and default subscriptions in one commit.
+
+    Nothing commits before the final db.commit(), so an IntegrityError (a sign-up
+    race on users.email or google_id) leaves it all unwritten. The error is left
+    to the caller, since register and google_callback answer it differently.
+    """
+    db.add(user)
+    db.flush()
+    ensure_profile_exists(db, user.id)
+    subscribe_many(
+        db,
+        user.id,
+        DEFAULT_SIGNUP_TICKERS,
+        email_updates=False,
+    )
+    db.commit()
+
+
 def register(email: str, password: str, db: Session) -> Tuple[str, int, str]:
     """
     Register a new user. Returns (access_token, user_id, email).
@@ -62,16 +81,7 @@ def register(email: str, password: str, db: Session) -> Tuple[str, int, str]:
         token_balance=DEFAULT_TOKEN_BALANCE,
     )
     try:
-        db.add(user)
-        db.flush()
-        ensure_profile_exists(db, user.id)
-        subscribe_many(
-            db,
-            user.id,
-            DEFAULT_SIGNUP_TICKERS,
-            email_updates=False,
-        )
-        db.commit()
+        _create_account(user, db)
     except IntegrityError:
         # A double-clicked "Sign up" (or a browser retry) sends two requests
         # that both pass the existence check above, since bcrypt takes ~0.2 s
@@ -207,16 +217,7 @@ def google_callback(
             token_balance=DEFAULT_TOKEN_BALANCE,
         )
         try:
-            db.add(user)
-            db.flush()
-            ensure_profile_exists(db, user.id)
-            subscribe_many(
-                db,
-                user.id,
-                DEFAULT_SIGNUP_TICKERS,
-                email_updates=False,
-            )
-            db.commit()
+            _create_account(user, db)
         except IntegrityError:
             # Two callbacks for the same first Google sign-in (double-click,
             # browser retry, or a password sign-up landing at the same moment)
