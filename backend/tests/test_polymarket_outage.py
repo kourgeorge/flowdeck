@@ -95,18 +95,22 @@ def test_list_routes_answer_503_with_retry_after_on_outage(monkeypatch, path):
     assert response.json()["detail"] == "Polymarket data temporarily unavailable"
 
 
-def test_one_failed_keyword_does_not_hide_another_keywords_market(monkeypatch):
+def test_connection_error_on_first_keyword_stops_the_search(monkeypatch):
+    # T-229: an outage on keyword 1 stops the search at once instead of
+    # trying every keyword with retries, and with nothing found yet it raises.
     market = {"id": "m1", "question": "Will Apple ship a foldable iPhone?", "volume": 5000, "liquidity": 5000}
+    asked = []
 
     def handler(params):
+        asked.append(params.get("q"))
         if params.get("q") == "Apple":
             raise requests.exceptions.ConnectionError("flaky")
         return _Response({"events": [{"title": "iPhone", "markets": [dict(market)]}]})
 
     _patch_http(monkeypatch, handler)
-    markets = polymarket_vendor.search_markets_by_keywords(["Apple", "iPhone"])
-    assert [m["id"] for m in markets] == ["m1"]
-    assert markets[0]["matched_keyword"] == "iPhone"
+    with pytest.raises(polymarket_vendor.PolymarketUnavailableError):
+        polymarket_vendor.search_markets_by_keywords(["Apple", "iPhone"])
+    assert asked == ["Apple"]
 
 
 def test_analyst_text_says_unavailable_not_neutral():
@@ -216,17 +220,22 @@ def test_400_is_not_an_outage(monkeypatch):
         assert response.json() == []
 
 
-def test_one_keyword_answering_503_does_not_hide_another_keywords_market(monkeypatch):
+def test_503_on_first_keyword_stops_the_search(monkeypatch):
+    # T-229: a 503 on keyword 1 is an outage, so the search stops and raises
+    # rather than spending retries on keywords that would hit the same outage.
     market = {"id": "m1", "question": "Will Apple ship a foldable iPhone?", "volume": 5000, "liquidity": 5000}
+    asked = []
 
     def handler(params):
+        asked.append(params.get("q"))
         if params.get("q") == "Apple":
             return _StatusResponse(503)
         return _Response({"events": [{"title": "iPhone", "markets": [dict(market)]}]})
 
     _patch_http(monkeypatch, handler)
-    markets = polymarket_vendor.search_markets_by_keywords(["Apple", "iPhone"])
-    assert [m["id"] for m in markets] == ["m1"]
+    with pytest.raises(polymarket_vendor.PolymarketUnavailableError):
+        polymarket_vendor.search_markets_by_keywords(["Apple", "iPhone"])
+    assert asked == ["Apple"]
 
 
 # --- A real local HTTP server, so the real session, adapter and urllib3 Retry run.

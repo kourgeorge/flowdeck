@@ -38,8 +38,9 @@ CACHE_TTL_MARKETS = 3600  # 1 hour for market lists
 MIN_VOLUME = int(os.getenv("POLYMARKET_MIN_VOLUME", "10"))  # Lowered from 100 to 10
 MIN_LIQUIDITY = int(os.getenv("POLYMARKET_MIN_LIQUIDITY", "10"))  # Lowered from 50 to 10
 
-# Request timeout
-REQUEST_TIMEOUT = 30
+# Request timeout. 10 s, not 30: a Polymarket that accepts the connection but
+# never answers used to hold a keyword search for 4 x 30 s plus backoff (T-229).
+REQUEST_TIMEOUT = 10
 
 
 class PolymarketAPIError(Exception):
@@ -91,8 +92,12 @@ def _get_session() -> requests.Session:
     # neither. respect_retry_after_header=False: otherwise urllib3 sleeps out
     # a 429's Retry-After before every retry, so a "Retry-After: 120" would
     # hold one keyword search for ~6 minutes, and we search up to 15.
+    # read=False: a read timeout is not retried (T-229). A Polymarket that
+    # hangs would otherwise cost 4 full timeouts per request; connect errors
+    # and 429/5xx answers are still retried.
     retry_strategy = Retry(
         total=3,
+        read=False,
         backoff_factor=1,
         status_forcelist=[429, 500, 502, 503, 504],
         allowed_methods=["GET"],
@@ -110,7 +115,7 @@ def _get_session() -> requests.Session:
 def _make_request(
     url: str,
     params: Optional[Dict] = None,
-    timeout: int = REQUEST_TIMEOUT
+    timeout: Optional[float] = None
 ) -> Dict:
     """
     Make HTTP request with error handling.
@@ -118,8 +123,9 @@ def _make_request(
     Args:
         url: Full URL to request
         params: Query parameters
-        timeout: Request timeout in seconds
-        
+        timeout: Request timeout in seconds; None means REQUEST_TIMEOUT, read
+            at call time so it can be changed without re-importing
+
     Returns:
         JSON response as dictionary
         
@@ -129,7 +135,9 @@ def _make_request(
         PolymarketUnavailableError: On timeout/unavailable
     """
     session = _get_session()
-    
+    if timeout is None:
+        timeout = REQUEST_TIMEOUT
+
     try:
         response = session.get(url, params=params, timeout=timeout)
         
@@ -425,12 +433,25 @@ def search_markets_by_keywords(
                     market['matched_keyword'] = keyword
                     all_markets.append(market)
 
+        except PolymarketUnavailableError as e:
+            # Stop at the first outage answer (T-229). Each keyword costs ~4
+            # requests and ~6 s of session retries, so trying all 10 keywords
+            # during an outage held a server thread for ~60 s and 40 requests,
+            # long after the Daily Brief's 25 s wait gave up, and made a 429
+            # worse. The next keyword would almost surely hit the same outage.
+            if all_markets:
+                logger.warning(
+                    f"Polymarket unavailable at keyword '{keyword}' ({e}); "
+                    f"returning {len(all_markets)} markets from earlier keywords"
+                )
+                return all_markets
+            raise
+
         except PolymarketAPIError as e:
+            # A plain error (e.g. a 400 on one odd keyword) is about that
+            # keyword only, so the others are still worth trying.
             logger.warning(f"Error searching for keyword '{keyword}': {e}")
-            # Keep an outage error over a plain one, so that one keyword
-            # rejected with a 400 doesn't hide that the rest hit a 503.
-            if last_error is None or not isinstance(last_error, PolymarketUnavailableError):
-                last_error = e
+            last_error = e
             continue
 
     # One bad keyword should not hide the others' results, but if every search
