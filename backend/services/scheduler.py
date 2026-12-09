@@ -38,6 +38,28 @@ def _stored_utc(value: datetime) -> datetime:
     return value
 
 
+def _saved_after(schedule: UserSchedule, scheduled_dt: datetime, now_utc: datetime) -> bool:
+    """True if the schedule was saved after this period's scheduled time.
+
+    A schedule saved after its time (e.g. "Mondays 9:00" saved on Friday) has
+    never run, so without this it would be due on the very next 15-minute tick
+    and charge a digest right after saving. The owner chose that it waits for
+    its next real time instead, so the save counts like a run for this period.
+    One saved before its time but missed (server down) still catches up late.
+    Editing an existing schedule after its time skips this period the same way.
+    """
+    updated_at = getattr(schedule, "updated_at", None)
+    if not updated_at:
+        return False
+    saved = _stored_utc(updated_at)
+    # A save time later than this tick can't be a real "saved after its time"
+    # (clock skew, or a tick run with a fixed clock as in test_scheduler_jobs),
+    # so it is not trusted to hold the run back.
+    if saved > now_utc:
+        return False
+    return saved > scheduled_dt
+
+
 def _should_run_now(now_utc: datetime, schedule: UserSchedule, default_tz: ZoneInfo) -> bool:
     """
     Return True if this schedule should run on this tick.
@@ -82,6 +104,9 @@ def _should_run_now(now_utc: datetime, schedule: UserSchedule, default_tz: ZoneI
             if last_local.date() == now_local.date():
                 return False
 
+        if _saved_after(schedule, scheduled_dt, now_utc):
+            return False
+
         # Run if we've reached or passed the scheduled time today.
         return now_local >= scheduled_dt
 
@@ -121,6 +146,9 @@ def _should_run_now(now_utc: datetime, schedule: UserSchedule, default_tz: ZoneI
             second=0,
             microsecond=0,
         )
+
+        if _saved_after(schedule, scheduled_dt, now_utc):
+            return False
 
         # Run if we've reached or passed the scheduled datetime this week.
         return now_local >= scheduled_dt

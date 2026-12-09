@@ -10,12 +10,13 @@ from services.scheduler import _should_run_now
 UTC = ZoneInfo("UTC")
 
 
-def _schedule(cron, schedule_type="daily_digest", last=None, tz="UTC"):
+def _schedule(cron, schedule_type="daily_digest", last=None, tz="UTC", updated=None):
     return SimpleNamespace(
         cron_expression=cron,
         schedule_type=schedule_type,
         timezone=tz,
         last_executed_at=last,
+        updated_at=updated,
     )
 
 
@@ -67,3 +68,28 @@ def test_bad_cron_does_not_run():
     now = datetime(2026, 11, 16, 18, 0, tzinfo=timezone.utc)
     assert _should_run_now(now, _schedule("bad"), UTC) is False
     assert _should_run_now(now, _schedule("0 8 * * *", "weekly_digest"), UTC) is False
+
+
+def _utc(*args):
+    return datetime(*args, tzinfo=timezone.utc)
+
+
+def test_daily_saved_after_its_time_waits_until_tomorrow():
+    # Saved (naive UTC, as stored) at 14:00, after today's 09:00 slot.
+    s = _schedule("0 9 * * *", updated=datetime(2026, 11, 17, 14, 0))
+    assert _should_run_now(_utc(2026, 11, 17, 14, 15), s, UTC) is False
+    assert _should_run_now(_utc(2026, 11, 17, 23, 59), s, UTC) is False
+    assert _should_run_now(_utc(2026, 11, 18, 9, 0), s, UTC) is True
+
+
+def test_weekly_saved_after_its_time_waits_until_next_week():
+    # "0" is Monday. Saved Friday 2026-11-20, after Monday 2026-11-16 09:00.
+    s = _schedule("0 9 * * 0", "weekly_digest", updated=datetime(2026, 11, 20, 15, 0))
+    assert _should_run_now(_utc(2026, 11, 20, 15, 15), s, UTC) is False
+    assert _should_run_now(_utc(2026, 11, 22, 23, 0), s, UTC) is False
+    assert _should_run_now(_utc(2026, 11, 23, 9, 0), s, UTC) is True
+
+
+def test_saved_before_its_time_still_catches_up_after_downtime():
+    s = _schedule("0 9 * * *", updated=datetime(2026, 11, 17, 8, 0))
+    assert _should_run_now(_utc(2026, 11, 17, 11, 0), s, UTC) is True
