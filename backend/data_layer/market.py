@@ -110,6 +110,30 @@ def _build_overview_items(
     return items
 
 
+_SECTION_GROUP_KEYS = {
+    "indices": "indices",
+    "sectors": "sectors",
+    "regions": "international",
+    "international": "international",
+    "commodities": "commodities",
+}
+
+
+def _section_group_key(section: str) -> str:
+    normalized = section.lower()
+    if normalized not in _SECTION_GROUP_KEYS:
+        raise ValueError(f"Invalid section '{section}'. Expected: indices, sectors, regions, commodities.")
+    return _SECTION_GROUP_KEYS[normalized]
+
+
+def _has_any_price(value: Dict[str, Any]) -> bool:
+    for k in ("indices", "sectors", "international", "commodities", "items"):
+        for item in value.get(k) or []:
+            if _valid_price(item.get("price")):
+                return True
+    return False
+
+
 def _fetch_company_info(ticker: str) -> Dict[str, Any]:
     batch = yahoo_query.get_company_info_batch([ticker])
     info = batch.get(ticker)
@@ -373,11 +397,7 @@ class MarketDataLayer:
 
     def get_market_overview_section(self, section: str, limit: int = 50, offset: int = 0, range_: str = "1d") -> Dict[str, Any]:
         range_ = range_ if range_ in _valid_ranges else "1d"
-        section_map = {"indices": "indices", "sectors": "sectors", "regions": "international", "international": "international", "commodities": "commodities"}
-        normalized = section.lower()
-        if normalized not in section_map:
-            raise ValueError(f"Invalid section '{section}'. Expected: indices, sectors, regions, commodities.")
-        group_key = section_map[normalized]
+        group_key = _section_group_key(section)
         key = f"market_overview_section:{section}:{range_}:{limit}:{offset}"
         value, from_cache = get_cached_with_origin(key, DATA_CACHE_TTL_MARKET_OVERVIEW,
                                                    lambda: self._do_market_overview_section(group_key, limit, offset, range_))
@@ -397,17 +417,35 @@ class MarketDataLayer:
         return {"section": sec, "items": items[offset:offset + limit], "total": len(items)}
 
     def refresh_market_overview_cache(self) -> None:
+        # The warmer must call the uncached _do_* builders. The public getters
+        # are cached under these very keys, so calling them here just returned
+        # the cached value and re-saved it with a fresh TTL every 5 minutes:
+        # the entry never expired and the Market page showed the first prices
+        # after startup forever.
+        # The limits (6 tiles per page, 15 for the indices/regions sections)
+        # must match TILES_PER_PAGE and the section limits in the frontend's
+        # NewMarketView.tsx, or the warmed keys are never the ones requested.
         limit = 6
         for r in ("1d", "1w", "1mo", "6mo", "ytd"):
             key = f"market_overview:{r}:{limit}:0:{limit}:0:{limit}:0:{limit}:0"
-            refresh_cached(key, DATA_CACHE_TTL_MARKET_OVERVIEW,
-                          lambda rng=r: self.get_market_overview(limit_indices=limit, offset_indices=0, limit_sectors=limit,
-                              offset_sectors=0, limit_regions=limit, offset_regions=0, limit_commodities=limit, offset_commodities=0, range_=rng))
+            value = self._do_market_overview(limit, 0, limit, 0, limit, 0, limit, 0, r)
+            self._store_if_priced(key, value)
         for sec, sl in (("regions", 15), ("indices", 15)):
+            group_key = _section_group_key(sec)
             for r in ("1d", "1w", "1mo", "6mo", "ytd"):
                 key = f"market_overview_section:{sec}:{r}:{sl}:0"
-                refresh_cached(key, DATA_CACHE_TTL_MARKET_OVERVIEW,
-                              lambda s=sec, rng=r, lim=sl: self.get_market_overview_section(section=s, limit=lim, offset=0, range_=rng))
+                value = self._do_market_overview_section(group_key, sl, 0, r)
+                self._store_if_priced(key, value)
+
+    @staticmethod
+    def _store_if_priced(key: str, value: Dict[str, Any]) -> None:
+        # A vendor outage gives back items with no prices at all. Saving that
+        # would replace good data with blanks, so keep the old entry until its
+        # normal expiry instead. A partly-filled result is saved as is.
+        if not _has_any_price(value):
+            logger.warning("Market overview refresh got no prices for %s; keeping the cached entry", key)
+            return
+        refresh_cached(key, DATA_CACHE_TTL_MARKET_OVERVIEW, lambda: value)
 
     def refresh_market_movers_cache(self) -> None:
         for count in (8, 16, 24):
