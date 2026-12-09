@@ -28,6 +28,7 @@ def _calculate_score_components(
     data_quality_score: float,
     sector: Optional[str],
     peer_deviation: Optional[float] = None,
+    method_count: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
     Calculate valuation score with explicit component breakdown for transparency.
@@ -39,7 +40,9 @@ def _calculate_score_components(
         data_quality_score: 0-1 score for data availability (1 = all actual, 0 = all fallback)
         sector: Company sector for context-aware thresholds
         peer_deviation: Standard deviations from peer average (optional)
-    
+        method_count: Number of methods that produced a base value. None keeps
+            the old behaviour of trusting method_dispersion as given.
+
     Returns:
         Dict with component scores (0-2 each), total (1-5, rescaled from the 0-10 component sum), and explanation
     """
@@ -47,7 +50,12 @@ def _calculate_score_components(
     thresholds = SECTOR_DIVERGENCE_THRESHOLDS.get(sector or "default", SECTOR_DIVERGENCE_THRESHOLDS["default"])
     
     # 1. Method Agreement (0-2): How well do valuation methods converge?
-    if method_dispersion < thresholds["high"]:
+    if method_count is not None and method_count < 2:
+        # With one method the dispersion is 0 by construction, not because
+        # anything agreed; scoring it as convergence rewarded missing data.
+        method_agreement = 0.0
+        method_desc = "only one method, no cross-check"
+    elif method_dispersion < thresholds["high"]:
         method_agreement = 2.0
         method_desc = "excellent convergence"
     elif method_dispersion < thresholds["medium"]:
