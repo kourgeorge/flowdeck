@@ -47,14 +47,33 @@ class PolymarketAPIError(Exception):
     pass
 
 
-class PolymarketRateLimitError(PolymarketAPIError):
-    """Rate limit exceeded."""
-    pass
-
-
 class PolymarketUnavailableError(PolymarketAPIError):
     """API temporarily unavailable."""
     pass
+
+
+class PolymarketRateLimitError(PolymarketUnavailableError):
+    """Rate limit exceeded.
+
+    A subclass of PolymarketUnavailableError because, to our users, a 429 is
+    the same as an outage: we can't get the data right now, and that is not
+    "no relevant markets" (T-227). `retry_after` is Polymarket's own
+    Retry-After in seconds, or None when it didn't send a usable one.
+    """
+
+    def __init__(self, message: str, retry_after: Optional[int] = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _parse_retry_after(value: Optional[str]) -> Optional[int]:
+    # Only the delay-seconds form; an HTTP-date or junk value means "unknown"
+    # rather than a guessed number.
+    try:
+        seconds = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return seconds if seconds >= 0 else None
 
 
 def _get_session() -> requests.Session:
@@ -109,13 +128,32 @@ def _make_request(
         
         # Handle rate limiting
         if response.status_code == 429:
-            retry_after = int(response.headers.get('Retry-After', 60))
+            retry_after = _parse_retry_after(response.headers.get('Retry-After'))
             logger.warning(f"Polymarket rate limit hit, retry after {retry_after}s")
-            raise PolymarketRateLimitError(f"Rate limit exceeded, retry after {retry_after}s")
-        
+            raise PolymarketRateLimitError(
+                f"Rate limit exceeded, retry after {retry_after}s", retry_after=retry_after
+            )
+
+        # A 502/503 is Polymarket's usual outage answer; treating it as a plain
+        # API error made every caller report "no relevant markets" (T-227).
+        if response.status_code >= 500:
+            logger.error(f"Polymarket API server error {response.status_code}: {url}")
+            raise PolymarketUnavailableError(f"Polymarket answered HTTP {response.status_code}")
+
         response.raise_for_status()
         return response.json()
-        
+
+    except PolymarketAPIError:
+        # Raised above on purpose; the catch-all below would re-wrap it as a
+        # plain PolymarketAPIError and hide the outage.
+        raise
+
+    except requests.exceptions.RetryError as e:
+        # The session's Retry gives up on repeated 429/5xx answers with this
+        # error instead of handing back the response, so it is an outage too.
+        logger.error(f"Polymarket API kept failing after retries: {e}")
+        raise PolymarketUnavailableError("Polymarket API kept failing after retries")
+
     except requests.exceptions.Timeout:
         logger.error(f"Polymarket API timeout: {url}")
         raise PolymarketUnavailableError("API request timeout")
@@ -381,7 +419,10 @@ def search_markets_by_keywords(
 
         except PolymarketAPIError as e:
             logger.warning(f"Error searching for keyword '{keyword}': {e}")
-            last_error = e
+            # Keep an outage error over a plain one, so that one keyword
+            # rejected with a 400 doesn't hide that the rest hit a 503.
+            if last_error is None or not isinstance(last_error, PolymarketUnavailableError):
+                last_error = e
             continue
 
     # One bad keyword should not hide the others' results, but if every search

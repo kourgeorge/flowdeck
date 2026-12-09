@@ -133,3 +133,97 @@ def test_openapi_lists_the_polymarket_503(path):
     response_503 = app.openapi()["paths"][path]["get"]["responses"]["503"]
     example = response_503["content"]["application/json"]["example"]
     assert example["detail"] == polymarket_router.POLYMARKET_UNAVAILABLE_DETAIL
+
+
+class _StatusResponse(_Response):
+    def __init__(self, status_code, headers=None):
+        super().__init__({})
+        self.status_code = status_code
+        self.headers = headers or {}
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.exceptions.HTTPError(f"{self.status_code} error", response=self)
+
+
+# (status, headers Polymarket sends, Retry-After we expect on our 503)
+OUTAGE_ANSWERS = [
+    (502, {}, "30"),
+    (503, {}, "30"),
+    (429, {"Retry-After": "120"}, "120"),
+]
+
+
+def _answer(status, headers=None):
+    return lambda params: _StatusResponse(status, headers)
+
+
+@pytest.mark.parametrize("status,headers,_expected", OUTAGE_ANSWERS)
+def test_ticker_sentiment_reports_outage_on_5xx_and_429(monkeypatch, status, headers, _expected):
+    # A 502/503/429 is Polymarket's usual outage, not "no relevant markets" (T-227).
+    _patch_http(monkeypatch, _answer(status, headers))
+    result = _service(monkeypatch).get_ticker_sentiment("AAPL")
+    assert result["error"] == "Polymarket data temporarily unavailable"
+
+
+def _get(app, path):
+    import asyncio
+
+    async def call():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            return await client.get(path)
+
+    return asyncio.run(call())
+
+
+@pytest.mark.parametrize("status,headers,expected_retry_after", OUTAGE_ANSWERS)
+@pytest.mark.parametrize("path", ["/api/polymarket/markets/relevant/AAPL", "/api/polymarket/markets/trending"])
+def test_list_routes_answer_503_on_5xx_and_429(monkeypatch, path, status, headers, expected_retry_after):
+    _patch_http(monkeypatch, _answer(status, headers))
+    response = _get(_app(monkeypatch, _service(monkeypatch)), path)
+    assert response.status_code == 503
+    assert response.headers.get("Retry-After") == expected_retry_after
+    assert response.json()["detail"] == "Polymarket data temporarily unavailable"
+
+
+@pytest.mark.parametrize("sent,expected", [("0", "1"), ("86400", "300"), ("soon", "30")])
+def test_rate_limit_retry_after_is_bounded(monkeypatch, sent, expected):
+    _patch_http(monkeypatch, _answer(429, {"Retry-After": sent}))
+    response = _get(_app(monkeypatch, _service(monkeypatch)), "/api/polymarket/markets/trending")
+    assert response.status_code == 503
+    assert response.headers.get("Retry-After") == expected
+
+
+def test_rate_limit_error_is_not_rewrapped_by_the_catch_all(monkeypatch):
+    _patch_http(monkeypatch, _answer(429, {"Retry-After": "45"}))
+    with pytest.raises(polymarket_vendor.PolymarketRateLimitError) as info:
+        polymarket_vendor._make_request("https://example.invalid")
+    assert info.value.retry_after == 45
+    assert isinstance(info.value, polymarket_vendor.PolymarketUnavailableError)
+
+
+def test_400_is_not_an_outage(monkeypatch):
+    # A bad query is our problem, not Polymarket being down: no "temporarily
+    # unavailable" and no 503.
+    _patch_http(monkeypatch, _answer(400))
+    service = _service(monkeypatch)
+    result = service.get_ticker_sentiment("AAPL")
+    assert result["error"] != "Polymarket data temporarily unavailable"
+    for path in ["/api/polymarket/markets/relevant/AAPL", "/api/polymarket/markets/trending"]:
+        response = _get(_app(monkeypatch, service), path)
+        assert response.status_code == 200
+        assert response.json() == []
+
+
+def test_one_keyword_answering_503_does_not_hide_another_keywords_market(monkeypatch):
+    market = {"id": "m1", "question": "Will Apple ship a foldable iPhone?", "volume": 5000, "liquidity": 5000}
+
+    def handler(params):
+        if params.get("q") == "Apple":
+            return _StatusResponse(503)
+        return _Response({"events": [{"title": "iPhone", "markets": [dict(market)]}]})
+
+    _patch_http(monkeypatch, handler)
+    markets = polymarket_vendor.search_markets_by_keywords(["Apple", "iPhone"])
+    assert [m["id"] for m in markets] == ["m1"]

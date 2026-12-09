@@ -58,15 +58,24 @@ router = APIRouter(prefix="/api/polymarket", tags=["Prediction Markets"])
 
 POLYMARKET_UNAVAILABLE_DETAIL = "Polymarket data temporarily unavailable"
 POLYMARKET_RETRY_AFTER_SEC = 30
+# Bounds on a Retry-After copied from Polymarket's own 429, so a 0 or a huge
+# value from them doesn't make clients hammer us or give up for hours (T-227).
+POLYMARKET_RETRY_AFTER_MIN_SEC = 1
+POLYMARKET_RETRY_AFTER_MAX_SEC = 300
 
 
-def _polymarket_unavailable_error() -> HTTPException:
+def _polymarket_unavailable_error(error: Optional[Exception] = None) -> HTTPException:
     # Same retryable shape as the quote 503: an empty 200 read as "no relevant
     # markets" when Polymarket was actually down (T-225).
+    retry_after = getattr(error, "retry_after", None)
+    if isinstance(retry_after, int):
+        retry_after = min(max(retry_after, POLYMARKET_RETRY_AFTER_MIN_SEC), POLYMARKET_RETRY_AFTER_MAX_SEC)
+    else:
+        retry_after = POLYMARKET_RETRY_AFTER_SEC
     return HTTPException(
         status_code=503,
         detail=POLYMARKET_UNAVAILABLE_DETAIL,
-        headers={"Retry-After": str(POLYMARKET_RETRY_AFTER_SEC)},
+        headers={"Retry-After": str(retry_after)},
     )
 
 
@@ -76,7 +85,8 @@ POLYMARKET_UNAVAILABLE_RESPONSES = {
     503: {
         "description": (
             "Polymarket could not be reached, so this is not \"no markets\"; "
-            f"retry after the Retry-After header ({POLYMARKET_RETRY_AFTER_SEC} seconds)."
+            f"retry after the Retry-After header (usually {POLYMARKET_RETRY_AFTER_SEC} seconds; "
+            "Polymarket's own value when it rate-limited us)."
         ),
         "content": {"application/json": {"example": {"detail": POLYMARKET_UNAVAILABLE_DETAIL}}},
     },
@@ -220,7 +230,7 @@ async def get_relevant_markets(
 
     except PolymarketUnavailableError as e:
         logger.warning(f"Polymarket unavailable: {e}")
-        raise _polymarket_unavailable_error()
+        raise _polymarket_unavailable_error(e)
     except Exception as e:
         logger.error(f"Error fetching relevant markets for {ticker}: {e}")
         raise HTTPException(
@@ -262,7 +272,7 @@ async def get_trending_markets(
 
     except PolymarketUnavailableError as e:
         logger.warning(f"Polymarket unavailable: {e}")
-        raise _polymarket_unavailable_error()
+        raise _polymarket_unavailable_error(e)
     except Exception as e:
         logger.error(f"Error fetching trending markets: {e}")
         raise HTTPException(
