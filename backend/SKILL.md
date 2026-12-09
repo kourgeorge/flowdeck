@@ -913,7 +913,7 @@ keeps the top 30 by relevance.
 If Polymarket itself is down, the answer means "try later", not "no markets":
 `/markets/relevant/{ticker}`, `/markets/trending`, `/market/{market_id}` and
 `/market/{market_id}/history` return **503** with
-`{"detail": "Polymarket data temporarily unavailable"}` and a `Retry-After: 30` header, and
+`{"detail": "Polymarket data temporarily unavailable"}` and a `Retry-After` header (usually 30 seconds; Polymarket's own value, 1 to 300 seconds, when it rate-limited us), and
 `/ticker/{ticker}` still returns 200 but with `"error": "Polymarket data temporarily unavailable"` and an
 empty `top_markets`. Only an empty list without that error means no markets matched, and on the two
 `/market/{market_id}` routes only a **404** means the market ID is unknown.
@@ -1181,7 +1181,7 @@ curl -s "https://flowdeck.biz/api/data/reports/AAPL" -H "Authorization: Bearer $
 - **Treat 503 as "retry later", never as "ticker doesn't exist".**
   `"Market data provider unavailable, try again shortly"` means the market data provider is down; wait the
   `Retry-After` seconds and try again. Likewise `"Polymarket data temporarily unavailable"` (a 503 on the
-  Polymarket list routes, or the `error` field on `/api/polymarket/ticker/{ticker}`) means Polymarket is down,
+  Polymarket list routes and on `/market/{market_id}` and `/market/{market_id}/history`, or the `error` field on `/api/polymarket/ticker/{ticker}`) means Polymarket is down,
   not that there are no markets. Only a 404 means the symbol is unknown.
 - **Expect honest gaps.** Flowdeck omits fields it cannot compute rather than filling them with plausible
   values; treat a missing field as unknown, not as zero.

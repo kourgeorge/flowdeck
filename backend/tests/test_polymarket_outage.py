@@ -408,3 +408,16 @@ def test_docs_list_the_market_routes_under_the_outage_answer():
     assert "/market/{market_id}`" in outage and "/market/{market_id}/history" in outage
     row_503 = next(line for line in Path(api_docs.__file__).read_text().splitlines() if line.startswith("| 503 |"))
     assert "/market/{market_id}/history" in row_503
+
+
+def test_skill_md_polymarket_outage_text_matches_code():
+    """SKILL.md must not call Retry-After a fixed 30, and the tips must name the market routes (T-230)."""
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text()
+    start = text.index("If Polymarket itself is down")
+    section = text[start : start + 1200]
+    assert "Retry-After: 30" not in section
+    assert "Polymarket's own value" in section
+    tips = text[text.index("Treat 503 as") :][:900]
+    assert "/market/{market_id}/history" in tips
