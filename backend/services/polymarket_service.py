@@ -6,7 +6,7 @@ and sentiment aggregation. This is the primary interface for other parts of the 
 """
 
 import logging
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 from datetime import datetime
 
 from backend.data_layer.vendors import polymarket_vendor
@@ -14,6 +14,8 @@ from backend.services import polymarket_relevance_scorer
 from backend.services import polymarket_keyword_generator
 
 logger = logging.getLogger(__name__)
+
+PARTIAL_SEARCH_NOTE = "Polymarket became unavailable mid-search; results may be incomplete"
 
 
 class PolymarketService:
@@ -64,7 +66,7 @@ class PolymarketService:
             logger.info(f"Generated {len(narratives)} search keywords for {ticker}")
             
             # Step 2: Fetch markets for each narrative
-            all_markets = self._fetch_markets_for_narratives(
+            all_markets, outage = self._fetch_markets_for_narratives(
                 narratives[:10],  # Limit to top 10 narratives to avoid too many API calls
                 max_per_narrative=max_markets // 10
             )
@@ -89,6 +91,10 @@ class PolymarketService:
             logger.info(f"Scored {len(scored_markets)} relevant markets")
             
             if not scored_markets:
+                if outage is not None:
+                    # The keywords that never ran could have found relevant
+                    # markets, so "none met the threshold" would be a guess (T-235).
+                    raise outage
                 return self._create_neutral_response(
                     ticker,
                     error="No markets met relevance threshold",
@@ -120,6 +126,10 @@ class PolymarketService:
                 "market_count": len(scored_markets),
                 "search_keywords": narratives
             }
+            if outage is not None:
+                logger.warning(f"Polymarket sentiment for {ticker} is partial: {outage}")
+                response["partial"] = True
+                response["note"] = PARTIAL_SEARCH_NOTE
             
             logger.info(
                 f"Polymarket sentiment for {ticker}: "
@@ -149,7 +159,7 @@ class PolymarketService:
         self,
         narratives: List[str],
         max_per_narrative: int = 5
-    ) -> List[Dict]:
+    ) -> Tuple[List[Dict], Optional[Exception]]:
         """
         Fetch markets for multiple narratives.
         
@@ -158,16 +168,17 @@ class PolymarketService:
             max_per_narrative: Max markets per narrative
             
         Returns:
-            Deduplicated list of markets
+            (deduplicated markets, outage) where outage is the
+            PolymarketUnavailableError that cut the search short, else None
         """
         try:
-            markets = self.vendor.search_markets_by_keywords(
+            return self.vendor.search_markets_by_keywords(
                 keywords=narratives,
                 category=None,  # Don't filter by category - too restrictive
                 active=True,
-                limit_per_keyword=max_per_narrative
+                limit_per_keyword=max_per_narrative,
+                report_partial=True,
             )
-            return markets
         except polymarket_vendor.PolymarketUnavailableError:
             # An outage must reach the callers: swallowing it here meant the
             # "temporarily unavailable" branch never ran and every caller
@@ -175,7 +186,7 @@ class PolymarketService:
             raise
         except Exception as e:
             logger.error(f"Error fetching markets: {e}")
-            return []
+            return [], None
     
     def _aggregate_sentiment(
         self,
@@ -309,7 +320,7 @@ class PolymarketService:
             )
 
             # Fetch markets
-            markets = self._fetch_markets_for_narratives(narratives[:10])
+            markets, outage = self._fetch_markets_for_narratives(narratives[:10])
             
             # Score and rank
             scored_markets = self.scorer.rank_markets_by_relevance(
@@ -318,6 +329,17 @@ class PolymarketService:
                 narratives,
                 company_info
             )
+
+            if outage is not None:
+                if not scored_markets:
+                    # Same as a full outage: an empty 200 read as "no relevant
+                    # markets" though most keywords were never searched (T-235).
+                    raise outage
+                # The list shape is public, so the partial result is only logged.
+                logger.warning(
+                    f"Relevant markets for {ticker} are partial "
+                    f"({len(scored_markets)} found before outage: {outage})"
+                )
             
             # Return top N
             return [

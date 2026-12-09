@@ -136,6 +136,10 @@ class TickerSentimentResponse(BaseModel):
     market_count: int
     search_keywords: list[str] = []
     error: Optional[str] = None
+    # Set when Polymarket went down part-way through the keyword search, so
+    # top_markets may be missing markets the later keywords would have found (T-235).
+    partial: bool = False
+    note: Optional[str] = None
 
 
 @router.get(

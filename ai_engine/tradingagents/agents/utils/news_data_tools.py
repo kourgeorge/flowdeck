@@ -65,6 +65,16 @@ def _format_polymarket_sentiment(ticker: str, data: Optional[dict]) -> str:
         confidence_line,
         f"- Relevant markets found: {market_count}",
         "",
+    ]
+    # Polymarket went down part-way through the search (T-235): the markets
+    # below are real, but the missing keywords could have changed the picture.
+    if data.get("partial"):
+        lines += [
+            "Note: Polymarket became unavailable mid-search, so these results may be "
+            "incomplete; do not read the absence of other markets as a signal.",
+            "",
+        ]
+    lines += [
         "Prediction markets aggregate real-money bets and are a forward-looking, "
         "crowd-sourced signal that complements social/Reddit chatter.",
         "",
