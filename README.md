@@ -46,6 +46,13 @@ flowdeck/
 ```bash
 git clone <your-repo-url>
 cd flowdeck
+uv sync                      # recommended: installs the exact versions in uv.lock into .venv
+source .venv/bin/activate
+```
+
+No `uv`? Use plain pip instead. `requirements.txt` is generated from `uv.lock`, so it pins the same versions:
+
+```bash
 python -m venv venv && source venv/bin/activate
 # or: conda create -n flowdeck python=3.11 && conda activate flowdeck
 pip install -r requirements.txt

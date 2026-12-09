@@ -34,6 +34,15 @@ cd flowdeck
 
 **Python (backend + agents):**
 
+Recommended: `uv sync` installs the exact versions in `uv.lock` into `.venv` (this is what `scripts/deploy.sh` runs, and its systemd unit uses `.venv/bin/python`):
+
+```bash
+uv sync
+source .venv/bin/activate
+```
+
+Fallback without `uv`: `requirements.txt` is generated from `uv.lock` and pins the same versions, so plain pip works too:
+
 ```bash
 python3.11 -m venv venv
 source venv/bin/activate
@@ -322,8 +331,8 @@ With the home-directory deployment, run `sudo ./scripts/deploy.sh` (see [Deploy]
 ```bash
 cd /opt/flowdeck
 git pull origin main
-source venv/bin/activate
-pip install -r requirements.txt
+uv sync && source .venv/bin/activate
+# without uv: source venv/bin/activate && pip install -r requirements.txt   (pinned from uv.lock)
 python backend/scripts/migrate_token_economy.py   # if token economy / new DB schema was added
 cd frontend && npm ci && npm run build   # set VITE_API_URL if needed
 sudo systemctl restart flowdeck-backend
