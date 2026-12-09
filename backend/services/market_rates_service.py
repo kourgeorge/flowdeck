@@ -211,18 +211,6 @@ class MarketRatesService:
         return rates
 
     @classmethod
-    def get_risk_free_rate(cls) -> Optional[float]:
-        """
-        Get current risk-free rate (10-year treasury) from FRED.
-
-        Returns:
-            Risk-free rate as decimal (e.g., 0.043 for 4.3%), or None if FRED
-            did not return it.
-        """
-        rates = cls.get_market_rates()
-        return rates["risk_free_rate"]
-
-    @classmethod
     def _get_vix_with_source(cls) -> Tuple[Optional[float], Optional[str]]:
         # Primary source is FRED's VIXCLS (prior-day close, same pipeline as the
         # treasury rates); yfinance is the fallback when FRED is down or unkeyed.

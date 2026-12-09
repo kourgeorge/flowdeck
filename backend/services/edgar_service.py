@@ -268,10 +268,6 @@ class EdgarService:
             return _truncate(text, MAX_DOCUMENT_TEXT_CHARS)
         return text  # Full text for exploration
 
-    def _fetch_document_text(self, url: str, truncate: bool = True) -> str:
-        """Fetch document at URL and convert to cleaned narrative text. Empty string on failure."""
-        return self._html_to_text(self._fetch_raw_html(url), truncate=truncate)
-
     def _fetch_exhibit_urls(self, cik: str, accession: str) -> List[str]:
         """
         Resolve narrative EX-* exhibit document URLs for a submission.
