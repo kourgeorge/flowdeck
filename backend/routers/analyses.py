@@ -273,6 +273,21 @@ def run_sync_major_tickers_background(analysis_date: str, analysis_service: Anal
         db.close()
 
 
+def _validated_analysis_date(body: dict) -> str:
+    """Return body's analysis_date (default today) or raise 422.
+
+    The round-trip check rejects strptime's lenient forms like "2026-12-9",
+    which would otherwise be stored as a second, differently-spelled date.
+    """
+    analysis_date = body.get("analysis_date") or datetime.now().strftime("%Y-%m-%d")
+    try:
+        if not isinstance(analysis_date, str) or datetime.strptime(analysis_date, "%Y-%m-%d").strftime("%Y-%m-%d") != analysis_date:
+            raise ValueError
+    except ValueError as exc:
+        raise HTTPException(422, "analysis_date must be YYYY-MM-DD") from exc
+    return analysis_date
+
+
 @router.post(
     "/analyses/start",
     summary="Start an analysis",
@@ -314,12 +329,7 @@ async def start_analysis(
         if not re.fullmatch(r"[A-Z0-9.^=-]{1,32}", ticker):
             raise HTTPException(422, "Invalid ticker symbol")
 
-        analysis_date = body.get("analysis_date") or datetime.now().strftime("%Y-%m-%d")
-        try:
-            if not isinstance(analysis_date, str) or datetime.strptime(analysis_date, "%Y-%m-%d").strftime("%Y-%m-%d") != analysis_date:
-                raise ValueError
-        except ValueError as exc:
-            raise HTTPException(422, "analysis_date must be YYYY-MM-DD") from exc
+        analysis_date = _validated_analysis_date(body)
         analysts = body.get("analysts", list(ALL_ANALYSTS))
         research_depth = body.get("research_depth", 2)
         if type(research_depth) is not int or not 1 <= research_depth <= 5:
@@ -496,14 +506,19 @@ async def sync_major_tickers(
     Ensure each major ticker has a report for today (or the given date). Admin only.
     Returns immediately with which tickers were triggered vs skipped; analyses run in background.
     """
+    # The daily cron (scripts/sync_major_stocks_daily.sh) sends '{}', and an empty
+    # body has always meant "today"; anything else must parse like start_analysis,
+    # since a typo'd date here would start every major ticker's paid analysis.
     body = {}
-    try:
-        raw = await request.body()
-        if raw:
+    raw = await request.body()
+    if raw.strip():
+        try:
             body = json.loads(raw)
-    except Exception:
-        pass
-    analysis_date = body.get("analysis_date") or datetime.now().strftime("%Y-%m-%d")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid JSON in request body") from exc
+    if not isinstance(body, dict):
+        raise HTTPException(422, "Request body must be a JSON object")
+    analysis_date = _validated_analysis_date(body)
     triggered, skipped = get_missing_and_skipped(analysis_date)
     analysis_service = app_services.get_analysis_service()
     background_tasks.add_task(run_sync_major_tickers_background, analysis_date, analysis_service)
