@@ -7,7 +7,6 @@ App/agents → DataGateway → MarketDataLayer → (cache) → vendors
 from __future__ import annotations
 
 import logging
-import math
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, TypeVar
@@ -32,6 +31,7 @@ from config import (
     DATA_CACHE_TTL_SIMILAR_TICKERS,
     DATA_CACHE_TTL_STOCK_DATA,
 )
+from ai_engine.processing.numbers import to_positive_price
 from services.data_cache import get_cached, get_cached_batch, get_cached_with_origin, refresh_cached
 
 from data_layer.constants import MARKET_OVERVIEW_TICKERS, OVERVIEW_INTERNATIONAL_TICKERS
@@ -67,13 +67,7 @@ _valid_ranges = ("1d", "1w", "1mo", "3mo", "6mo", "ytd")
 
 
 def _valid_price(val: Any) -> bool:
-    if val is None:
-        return False
-    try:
-        p = float(val)
-        return p > 0 and not math.isnan(p)
-    except (TypeError, ValueError):
-        return False
+    return to_positive_price(val) is not None
 
 
 def _cached(key: str, ttl: float, fetch: Callable[[], T]) -> T:

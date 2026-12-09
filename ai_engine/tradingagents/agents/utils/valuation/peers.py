@@ -8,6 +8,7 @@ from statistics import pstdev
 import requests
 from langchain_core.tools import tool
 from ....datasources.info_service_client import (
+    fundamentals_timeout,
     get_fundamentals as get_fundamentals_via_service,
     require_info_service,
 )
@@ -31,6 +32,20 @@ from .scoring import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Peer search fetches candidates one at a time. Healthcare alone has ~125
+# same-sector stocks in stocks.json, so with no limit a healthy run sent ~250
+# Yahoo calls and a stalled data service (90 s timeout each) held a paid
+# valuation for ~3 hours. These bound the worst case to about a minute.
+_MAX_PEER_FETCHES = 20
+# Same number of peers the selection below keeps; once we have that many
+# usable ones, more fetches cannot change the answer much.
+_TARGET_PEER_COUNT = 3
+# Three failures in a row means the service is down or rate-limiting, not that
+# one ticker is delisted; going on would only burn timeouts.
+_MAX_CONSECUTIVE_PEER_FAILURES = 3
+_PEER_FETCH_TIMEOUT_SECONDS = 15
+_MIN_VALID_PEER_METRICS = 2
 
 
 _STOCKS_JSON_RELATIVE = Path("frontend") / "public" / "stocks.json"
@@ -469,7 +484,13 @@ def _build_index_etf_valuation(
     }
 
 
-def _selection_note(universe_loaded: bool, selected_count: int, skipped_count: int) -> str:
+def _selection_note(
+    universe_loaded: bool,
+    selected_count: int,
+    skipped_count: int,
+    aborted_on_errors: bool = False,
+    hit_fetch_cap: bool = False,
+) -> str:
     if not universe_loaded:
         return (
             "Peer universe unavailable (stocks list could not be loaded); "
@@ -479,8 +500,17 @@ def _selection_note(universe_loaded: bool, selected_count: int, skipped_count: i
         note = "Fewer than 3 valid peers were found; report should state the peer set is limited."
     else:
         note = "Peer set satisfied the minimum target."
-    if skipped_count:
+    if aborted_on_errors:
+        # Without this the report would read an empty peer set as "this
+        # company has no comparable peers" when the data service was down.
+        note += (
+            f" Peer search was cut short by data errors after {_MAX_CONSECUTIVE_PEER_FAILURES} failed "
+            f"fetches in a row ({skipped_count} candidate(s) skipped); this does not mean no peers exist."
+        )
+    elif skipped_count:
         note += f" Peer set cut short by a data outage ({skipped_count} candidate(s) skipped)."
+    if hit_fetch_cap and selected_count < 3:
+        note += f" Peer search stopped after checking {_MAX_PEER_FETCHES} candidates."
     return note
 
 
@@ -519,7 +549,11 @@ def get_peer_comparables(
     )
 
     universe = _load_stocks_universe()
-    candidate_universe = []
+    # Pre-ranked before any network call, since only the first
+    # _MAX_PEER_FETCHES get fetched. stocks.json has only ticker, name, sector
+    # and industry (no market cap), so within each group file order is kept.
+    same_industry_candidates = []
+    same_sector_candidates = []
     for item in universe:
         if not isinstance(item, dict):
             continue
@@ -532,9 +566,10 @@ def get_peer_comparables(
         if not _is_candidate_ticker_allowed(candidate_ticker, candidate_name):
             continue
         if target_industry and candidate_industry.casefold() == target_industry.casefold():
-            candidate_universe.append(item)
+            same_industry_candidates.append(item)
         elif target_sector and candidate_sector.casefold() == target_sector.casefold():
-            candidate_universe.append(item)
+            same_sector_candidates.append(item)
+    candidate_universe = same_industry_candidates + same_sector_candidates
 
     # Extract target company characteristics for validation
     target_market_cap = _first_numeric(fundamentals, "MarketCapitalization")
@@ -542,7 +577,12 @@ def get_peer_comparables(
     
     ranked_candidates = []
     skipped_peer_count = 0
-    for item in candidate_universe:
+    consecutive_failures = 0
+    usable_peer_count = 0
+    aborted_on_errors = False
+    for item in candidate_universe[:_MAX_PEER_FETCHES]:
+        if usable_peer_count >= _TARGET_PEER_COUNT:
+            break
         candidate_ticker = _normalize_upper(item.get("ticker"))
         candidate_name = _normalize_text(item.get("name"))
         candidate_sector = _normalize_text(item.get("sector"))
@@ -550,13 +590,24 @@ def get_peer_comparables(
         # Since T-203/T-211 a rate-limited provider answers 503, and a delisted
         # ticker still in stocks.json answers 404; either raises here. One bad
         # candidate must not throw away every other peer, so skip it. The
-        # target's own call above stays unguarded: without it we refuse.
+        # target's own call above stays unguarded (and at 90 s): without it we refuse.
         try:
-            candidate_payload = _json_loads_maybe(get_fundamentals_via_service(candidate_ticker))
+            with fundamentals_timeout(_PEER_FETCH_TIMEOUT_SECONDS):
+                candidate_payload = _json_loads_maybe(get_fundamentals_via_service(candidate_ticker))
         except requests.RequestException as exc:
             skipped_peer_count += 1
+            consecutive_failures += 1
             logger.warning("Skipping peer %s for %s: fundamentals fetch failed (%s)", candidate_ticker, ticker_upper, exc)
+            if consecutive_failures >= _MAX_CONSECUTIVE_PEER_FAILURES:
+                aborted_on_errors = True
+                logger.warning(
+                    "Stopping peer search for %s after %d failed fetches in a row",
+                    ticker_upper,
+                    consecutive_failures,
+                )
+                break
             continue
+        consecutive_failures = 0
         candidate_fundamentals = candidate_payload.get("fundamentals") or {}
         candidate_profile = _extract_company_profile(candidate_payload)
         
@@ -593,6 +644,13 @@ def get_peer_comparables(
         # Apply geography penalty to ranking score
         candidate_entry["geography_penalty"] = geography_penalty
         ranked_candidates.append(candidate_entry)
+        if int(candidate_entry.get("valid_metric_count") or 0) >= _MIN_VALID_PEER_METRICS:
+            usable_peer_count += 1
+    hit_fetch_cap = (
+        not aborted_on_errors
+        and usable_peer_count < _TARGET_PEER_COUNT
+        and len(candidate_universe) > _MAX_PEER_FETCHES
+    )
 
     ranked_candidates.sort(
         key=lambda item: _candidate_rank(
@@ -606,11 +664,10 @@ def get_peer_comparables(
         reverse=True,
     )
     # Select up to 3 peers, but only those with sufficient data quality
-    MIN_VALID_METRICS = 2
     selected_peers = [
         p for p in ranked_candidates[:5]
-        if p.get("valid_metric_count", 0) >= MIN_VALID_METRICS
-    ][:3]
+        if p.get("valid_metric_count", 0) >= _MIN_VALID_PEER_METRICS
+    ][:_TARGET_PEER_COUNT]
 
     result = {
         "ticker": ticker_upper,
@@ -630,11 +687,18 @@ def get_peer_comparables(
         "selection_context": {
             "target_sector": target_sector or None,
             "target_industry": target_industry or None,
-            "peer_target_count": 3,
+            "peer_target_count": _TARGET_PEER_COUNT,
             "selected_peer_count": len(selected_peers),
             "selection_policy": "same_industry_first_then_same_sector",
             "skipped_peer_count": skipped_peer_count,
-            "note": _selection_note(bool(universe), len(selected_peers), skipped_peer_count),
+            "peer_search_aborted_on_errors": aborted_on_errors,
+            "note": _selection_note(
+                bool(universe),
+                len(selected_peers),
+                skipped_peer_count,
+                aborted_on_errors=aborted_on_errors,
+                hit_fetch_cap=hit_fetch_cap,
+            ),
         },
         "peers": selected_peers,
         "peer_averages": {
