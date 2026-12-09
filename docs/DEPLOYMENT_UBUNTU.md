@@ -87,7 +87,7 @@ conda create -n flowdeck python=3.11 -y
 conda activate flowdeck
 ```
 
-When using Miniconda, replace `source venv/bin/activate` with `conda activate flowdeck` in the steps below. For systemd, use the conda Python path (e.g. `$HOME/miniconda3/envs/flowdeck/bin/python`).
+When using Miniconda, replace `source .venv/bin/activate` with `conda activate flowdeck` in the steps below. For systemd, use the conda Python path (e.g. `$HOME/miniconda3/envs/flowdeck/bin/python`).
 
 ---
 
@@ -117,10 +117,17 @@ cd flowdeck
 
 ### Create virtual environment
 
-**Option A: venv (default)**
+**Option A: uv (default)**
+
+`uv sync` (in the next step) creates `.venv` for you, so just go to the project folder:
 
 ```bash
 cd /opt/flowdeck
+```
+
+Without uv, create a venv yourself and activate it (this is the pip fallback, and it uses `venv`, not `.venv`):
+
+```bash
 python3.11 -m venv venv
 source venv/bin/activate
 ```
@@ -313,7 +320,7 @@ To run the backend directly (e.g. for testing before systemd):
 
 ```bash
 cd /opt/flowdeck
-source venv/bin/activate   # or: conda activate flowdeck
+source .venv/bin/activate   # or: conda activate flowdeck
 cd backend
 python run.py
 ```
@@ -322,7 +329,7 @@ Or with uvicorn directly:
 
 ```bash
 cd /opt/flowdeck
-source venv/bin/activate
+source .venv/bin/activate
 cd backend
 uvicorn main:app --host 127.0.0.1 --port 8002
 ```
@@ -397,7 +404,9 @@ Environment=PYTHONPATH=/opt/flowdeck
 # Listen on all interfaces: Caddy on the gateway connects over the LAN, and
 # cron / BACKEND_URL connect over 127.0.0.1. Trust X-Forwarded-For only from
 # the gateway; replace 192.168.1.1 with your gateway's LAN IP.
-ExecStart=/opt/flowdeck/venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port 8002 --forwarded-allow-ips 192.168.1.1
+# If you used the pip fallback, use /opt/flowdeck/venv/bin/python. With conda, use the conda path.
+# scripts/deploy.sh is the easier way: it fills in this path for you.
+ExecStart=/opt/flowdeck/.venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port 8002 --forwarded-allow-ips 192.168.1.1
 
 Restart=always
 RestartSec=5

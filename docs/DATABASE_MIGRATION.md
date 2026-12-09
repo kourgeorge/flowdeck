@@ -36,7 +36,7 @@ With a virtual environment:
 
 ```bash
 cd /path/to/flowdeck
-source venv/bin/activate   # or: conda activate flowdeck
+source .venv/bin/activate   # or: conda activate flowdeck
 python backend/scripts/migrate_token_economy.py
 ```
 
@@ -75,7 +75,7 @@ When upgrading a deployed instance:
 
    ```bash
    cd /opt/flowdeck
-   source venv/bin/activate
+   source .venv/bin/activate
    python backend/scripts/migrate_token_economy.py
    ```
 
@@ -84,7 +84,7 @@ When upgrading a deployed instance:
 If the backend runs as `www-data`, run the migration as `www-data` or ensure the DB file and directory are writable by the user that runs the script:
 
 ```bash
-sudo -u www-data /opt/flowdeck/venv/bin/python /opt/flowdeck/backend/scripts/migrate_token_economy.py
+sudo -u www-data /opt/flowdeck/.venv/bin/python /opt/flowdeck/backend/scripts/migrate_token_economy.py
 ```
 
 (Set `DATABASE_URL` in the environment if your DB path differs.)
