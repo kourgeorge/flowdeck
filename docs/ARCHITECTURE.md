@@ -23,9 +23,9 @@ flowchart TB
         Main["main.py (routes)"]
         API_Data["/api/data/* (raw market data)"]
         API_Stocks["/api/tickers/* (UI views)"]
-        API_Analyses["/api/analyses/* (start, status, WebSocket)"]
+        API_Analyses["/api/analyses/* (start, status) + /ws/analyses/{id} (WebSocket)"]
         API_Chat["/api/chat/* (stream, sessions)"]
-        API_Digest["/api/digest/* (generate, list)"]
+        API_Digest["/api/digest/* (get, history, delete, send-email)"]
         API_Other["/api/me /api/tokens /api/polymarket /api/share ..."]
         Main --> API_Data
         Main --> API_Stocks
@@ -310,15 +310,16 @@ Supports `daily` and `weekly` span types; any other value is rejected with 422.
 
 | Path | Role | Key endpoints |
 |------|------|---------------|
-| `/api/data/*` | **Canonical raw market data** | quote, news, company, extended-info, fundamentals, financial-statements, financial-charts, historical, stock-data, analyst-recommendations, edgar-filings, edgar-filing-content |
+| `/api/data/*` | **Canonical raw market data** | quote, news, company, extended-info, fundamentals, financial-statements, financial-charts, historical, ticker-data, analyst-recommendations, edgar-filings, edgar-filing-content |
 | `/api/tickers/*` | **UI views** (aggregated) | widgets, `{ticker}` full page with reports & recommendations |
-| `/api/analyses/*` | **TradingAgents pipeline** | start, status, WebSocket progress |
-| `/api/chat/*` | **Chat agent** | stream, sessions CRUD, turn status |
-| `/api/digest/*` | **Daily brief pipeline** | generate, list by date, delete |
-| `/api/me` | **User context** | profile, portfolio, watchlist |
-| `/api/tokens/*` | **Token accounting** | balance, usage, top-up |
-| `/api/polymarket/*` | **Prediction markets** | events, positions |
-| `/api/share/*` | **Shareable links** | create, resolve |
+| `/api/analyses/*` | **TradingAgents pipeline** | `POST /analyses/start`, `GET /analyses/{analysis_run_id}/status` |
+| `/ws/analyses/{analysis_run_id}` | **Analysis progress** (WebSocket, no `/api` prefix) | live progress for a running analysis |
+| `/api/chat/*` | **Chat agent** | `POST /chat`, `POST /chat/stream`, sessions (list, create, get, delete), `GET /chat/turns/{turn_id}` |
+| `/api/digest/*` | **Daily brief pipeline** | `GET /digest`, `GET /digest/history/dates`, `GET /digest/history/{date}`, `DELETE /digest/briefs/{id}`, `POST /digest/briefs/{id}/send-email` |
+| `/api/me` | **User context** | `/me` profile, `/me/investor-profile`, `/me/stats` |
+| `/api/tokens/*` | **Token accounting** | balance, transactions, usage-stats, usage-breakdown, usage-history; `POST /api/tokens/top-up` |
+| `/api/polymarket/*` | **Prediction markets** | ticker markets, relevant markets, trending, market detail and history, health |
+| `/api/share/*` | **Shareable links** | resolve only: `GET /api/share/{token}` (links are created server-side) |
 
 ---
 

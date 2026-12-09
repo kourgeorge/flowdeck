@@ -47,8 +47,8 @@ docker compose -f docker/compose.yml up -d
 ## Access Application
 
 - **Frontend**: http://localhost:3000
-- **Backend API**: http://localhost:8002
-- **API Documentation**: http://localhost:8002/docs
+- **Backend API**: http://localhost:3000/api (goes through nginx in the frontend container)
+- **API Documentation**: http://localhost:3000/api/docs
 
 ## Common Commands
 
@@ -83,17 +83,16 @@ docker compose -f docker/compose.yml up -d
 
 ### Port Already in Use
 
-Change ports in `docker/compose.yml`:
+Change the frontend port in `docker/compose.yml` (it is `"3000:80"` now):
 
 ```yaml
 services:
-  backend:
-    ports:
-      - "8003:8002"  # Use 8003 instead of 8002
   frontend:
     ports:
-      - "8080:80"    # Use 8080 instead of 80
+      - "8080:80"    # Use 8080 instead of 3000
 ```
+
+The backend port (8002) is not published on purpose. The API is only reachable through the frontend port, so do not add a `ports:` entry for the backend.
 
 ### Container Won't Start
 
@@ -114,5 +113,5 @@ docker compose -f docker/compose.yml logs frontend
 
 - Check logs: `docker compose -f docker/compose.yml logs -f`
 - Verify configuration: `cat .env`
-- Test backend: `curl http://localhost:8002/health`
+- Test backend: `docker compose -f docker/compose.yml exec backend curl -f http://localhost:8002/health`
 - Test frontend: `curl http://localhost:3000/health`
