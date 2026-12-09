@@ -116,3 +116,20 @@ def test_analyst_text_says_unavailable_not_neutral():
     )
     assert "unavailable" in text
     assert "neutral" not in text.lower()
+
+
+def test_skill_md_describes_the_polymarket_outage_answers():
+    # Agents read SKILL.md, not the code; without this they treat the outage as "no markets" (T-226).
+    from pathlib import Path
+
+    skill = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text()
+    assert polymarket_router.POLYMARKET_UNAVAILABLE_DETAIL in skill
+
+
+@pytest.mark.parametrize("path", ["/api/polymarket/markets/relevant/{ticker}", "/api/polymarket/markets/trending"])
+def test_openapi_lists_the_polymarket_503(path):
+    app = FastAPI()
+    app.include_router(polymarket_router.router)
+    response_503 = app.openapi()["paths"][path]["get"]["responses"]["503"]
+    example = response_503["content"]["application/json"]["example"]
+    assert example["detail"] == polymarket_router.POLYMARKET_UNAVAILABLE_DETAIL

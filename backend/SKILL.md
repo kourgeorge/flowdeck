@@ -910,6 +910,12 @@ confidence or trend: `overall_sentiment` and `confidence` are `null` and the tre
 event probability has no stock-return direction. Read each market on its own. Ticker lookup scans up to 100 markets and
 keeps the top 30 by relevance.
 
+If Polymarket itself is down, the answer means "try later", not "no markets":
+`/markets/relevant/{ticker}` and `/markets/trending` return **503** with
+`{"detail": "Polymarket data temporarily unavailable"}` and a `Retry-After: 30` header, and
+`/ticker/{ticker}` still returns 200 but with `"error": "Polymarket data temporarily unavailable"` and an
+empty `top_markets`. Only an empty list without that error means no markets matched.
+
 ---
 
 ## Token economy
@@ -1172,7 +1178,9 @@ curl -s "https://flowdeck.biz/api/data/reports/AAPL" -H "Authorization: Bearer $
   `GET /api/tokens/usage-breakdown?days=30` to see what drained it.
 - **Treat 503 as "retry later", never as "ticker doesn't exist".**
   `"Market data provider unavailable, try again shortly"` means the market data provider is down; wait the
-  `Retry-After` seconds and try again. Only a 404 means the symbol is unknown.
+  `Retry-After` seconds and try again. Likewise `"Polymarket data temporarily unavailable"` (a 503 on the
+  Polymarket list routes, or the `error` field on `/api/polymarket/ticker/{ticker}`) means Polymarket is down,
+  not that there are no markets. Only a 404 means the symbol is unknown.
 - **Expect honest gaps.** Flowdeck omits fields it cannot compute rather than filling them with plausible
   values; treat a missing field as unknown, not as zero.
 - Store credentials securely and only send them to your Flowdeck API base URL.

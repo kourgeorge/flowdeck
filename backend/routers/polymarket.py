@@ -70,6 +70,19 @@ def _polymarket_unavailable_error() -> HTTPException:
     )
 
 
+# Listed on the list routes so OpenAPI readers see the outage answer and don't
+# mistake an empty list for "Polymarket is down" (T-226).
+POLYMARKET_UNAVAILABLE_RESPONSES = {
+    503: {
+        "description": (
+            "Polymarket could not be reached, so this is not \"no markets\"; "
+            f"retry after the Retry-After header ({POLYMARKET_RETRY_AFTER_SEC} seconds)."
+        ),
+        "content": {"application/json": {"example": {"detail": POLYMARKET_UNAVAILABLE_DETAIL}}},
+    },
+}
+
+
 # Response models
 class MarketResponse(BaseModel):
     """Single market response."""
@@ -177,7 +190,8 @@ async def get_ticker_predictions(
 @router.get(
     "/markets/relevant/{ticker}",
     response_model=list[MarketResponse],
-    summary="Get relevant markets for a ticker"
+    summary="Get relevant markets for a ticker",
+    responses=POLYMARKET_UNAVAILABLE_RESPONSES,
 )
 async def get_relevant_markets(
     ticker: str,
@@ -218,7 +232,8 @@ async def get_relevant_markets(
 @router.get(
     "/markets/trending",
     response_model=list[MarketResponse],
-    summary="Get trending prediction markets"
+    summary="Get trending prediction markets",
+    responses=POLYMARKET_UNAVAILABLE_RESPONSES,
 )
 async def get_trending_markets(
     category: str = Query(default="finance", description="Market category"),
