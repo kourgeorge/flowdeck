@@ -1,6 +1,8 @@
-# Copy to /etc/systemd/system/flowdeck-backend.service after replacing User,
-# WorkingDirectory, PYTHONPATH and ExecStart with this deployment's paths.
-# ExecStart must use the environment's actual Python (venv or conda).
+# Installed by: sudo ./scripts/deploy.sh (fills in User, the repo path and the
+# Python path, then enables this unit so it starts on boot).
+# To copy it by hand instead, replace User, WorkingDirectory, PYTHONPATH and
+# ExecStart with this deployment's paths; ExecStart must use the environment's
+# actual Python (venv or conda).
 [Unit]
 Description=Flowdeck Backend
 After=network-online.target
@@ -21,7 +23,9 @@ Environment=FLOWDECK_ANALYSIS_QUEUE_SIZE=unlimited
 # FORWARDED_ALLOW_IPS=127.0.0.1 instead. See docs/DEPLOYMENT_UBUNTU.md.
 Environment=FORWARDED_ALLOW_IPS=192.168.1.1
 ExecStart=/home/george/repositories/flowdeck/.venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port 8002 --forwarded-allow-ips ${FORWARDED_ALLOW_IPS} --workers 1 --log-config /home/george/repositories/flowdeck/backend/uvicorn_logging.json
-Restart=on-failure
+# always, not on-failure: on-failure leaves the site down after a clean exit
+# (e.g. uvicorn shutting down on a signal it was not sent by systemd).
+Restart=always
 RestartSec=5
 TimeoutStopSec=30
 KillMode=control-group
