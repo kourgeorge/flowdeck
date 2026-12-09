@@ -128,30 +128,89 @@ def calculate_keyword_score(
     elif company_name and any(word in text for word in company_name.split() if len(word) > 3):
         score = 0.1
     
-    # PENALTY: Check if market is about OTHER specific companies/tickers
-    # This prevents showing "META price" markets when searching for INTC
-    other_ticker_pattern = (
-        r'\b(meta|googl|google|alphabet|amzn|amazon|tsla|tesla|aapl|apple|msft|microsoft|'
-        r'nflx|netflix|nvda|nvidia|amd|pltr|palantir|hood|robinhood|coin|coinbase|'
-        r'open|opendoor|rklb|rocket)\b'
-    )
-    
-    match = re.search(other_ticker_pattern, text, re.IGNORECASE)
-    if match:
-        # Check if this is actually our target ticker
-        found_ticker = match.group(0).lower()
-        target_words = [ticker]
-        if company_name:
-            target_words.extend(company_name.lower().split())
-        
-        # If the found ticker is not our target, apply heavy penalty
-        is_our_ticker = any(word in found_ticker for word in target_words if len(word) > 2)
-        
-        if not is_our_ticker:
-            # Heavy penalty for markets about other specific companies
+    # PENALTY: markets about OTHER specific companies (e.g. "META price" when
+    # searching INTC). Only applied when none of our own stock's words appear,
+    # so "Will Microsoft overtake Nvidia" still counts for NVDA.
+    text_lower = text.lower()
+    other_groups = _find_named_companies(text_lower)
+    if other_groups:
+        our_words = _our_stock_words(ticker, company_name)
+        other_groups -= {
+            group for group, names in _COMPANY_ALIASES.items()
+            if names & our_words
+        }
+        if other_groups and not any(_mentions(text_lower, w) for w in our_words):
             score = -0.5
-    
+
     return score
+
+
+# Every company the "other company" penalty knows about, with all the names
+# it goes by. Used both to spot other companies in the text and to recognise
+# our own stock when only the ticker (or only the name) was given -- the
+# router passes company_info=None whenever the company lookup fails, so
+# "NVDA" alone must still recognise an "Nvidia" market as ours.
+_COMPANY_ALIASES: Dict[str, frozenset] = {
+    'meta': frozenset({'meta', 'facebook'}),
+    'alphabet': frozenset({'googl', 'goog', 'google', 'alphabet'}),
+    'amazon': frozenset({'amzn', 'amazon'}),
+    'tesla': frozenset({'tsla', 'tesla'}),
+    'apple': frozenset({'aapl', 'apple'}),
+    'microsoft': frozenset({'msft', 'microsoft'}),
+    'netflix': frozenset({'nflx', 'netflix'}),
+    'nvidia': frozenset({'nvda', 'nvidia'}),
+    'amd': frozenset({'amd'}),
+    'palantir': frozenset({'pltr', 'palantir'}),
+    'robinhood': frozenset({'hood', 'robinhood'}),
+    'coinbase': frozenset({'coin', 'coinbase'}),
+    'opendoor': frozenset({'open', 'opendoor'}),
+    'rocketlab': frozenset({'rklb', 'rocket lab', 'rocketlab'}),
+}
+
+# Names that are also everyday English words ("Will Intel stock open above
+# $30", "coin flip", "neighbourhood"... "hood"). They only count as the
+# company when written as a ticker, `$OPEN` or `(OPEN)`.
+_PLAIN_WORD_TICKERS = frozenset({'open', 'coin', 'hood'})
+
+# Company-name filler that says nothing about which company it is; without
+# this, "NVIDIA Corporation" would treat "Microsoft Corporation" as ours.
+_NAME_FILLER = frozenset({
+    'inc', 'inc.', 'corp', 'corp.', 'corporation', 'company', 'co', 'co.',
+    'ltd', 'ltd.', 'plc', 'llc', 'holdings', 'group', 'the', 'and', 'class',
+    'technologies', 'platforms', 'com', '.com', 'incorporated', 'limited',
+})
+
+
+def _mentions(text: str, name: str) -> bool:
+    """True if `name` appears in `text` as a whole word (ticker forms only for plain words)."""
+    import re
+
+    escaped = re.escape(name)
+    ticker_form = rf'(\${escaped}\b|\({escaped}\))'
+    if name in _PLAIN_WORD_TICKERS or len(name) <= 2:
+        return re.search(ticker_form, text) is not None
+    return re.search(rf'(?<![\w$]){escaped}\b|{ticker_form}', text) is not None
+
+
+def _find_named_companies(text: str) -> set:
+    """Return the alias groups of every listed company named anywhere in `text`."""
+    return {
+        group for group, names in _COMPANY_ALIASES.items()
+        if any(_mentions(text, name) for name in names)
+    }
+
+
+def _our_stock_words(ticker: str, company_name: str) -> set:
+    """Ticker, distinctive company-name words, and built-in aliases for them."""
+    words = {ticker.lower()} if ticker else set()
+    if company_name:
+        for word in company_name.lower().replace(',', ' ').split():
+            if len(word) > 2 and word not in _NAME_FILLER:
+                words.add(word)
+    for names in _COMPANY_ALIASES.values():
+        if names & words:
+            words |= names
+    return words
 
 
 def calculate_narrative_score(
