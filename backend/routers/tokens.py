@@ -291,7 +291,38 @@ def get_usage_breakdown(
             breakdown["purchases"] = total_amount or 0
         elif tx_type == "view_reward":
             breakdown["rewards"] = total_amount or 0
-    
+
+    # A failed run is refunded with a separate "refund" row, so without this a
+    # refunded analysis still showed as spent here while the balance and
+    # usage-stats said otherwise. Refunds are linked to their charge by the
+    # execution id (as in me_service.get_user_stats), not by Execution rows,
+    # because refund_for_execution deletes the Execution after refunding it.
+    refunds = db.query(
+        Usage.related_entity_id,
+        func.sum(Usage.amount),
+    ).filter(
+        Usage.user_id == current_user.id,
+        Usage.transaction_type == "refund",
+        Usage.related_entity_type == "execution",
+        Usage.related_entity_id.isnot(None),
+        Usage.created_at >= cutoff_date,
+    ).group_by(Usage.related_entity_id).all()
+    if refunds:
+        refund_by_execution = {ex_id: amount or 0 for ex_id, amount in refunds}
+        # The charge may sit before the window; look it up without a date filter.
+        charges = db.query(Usage.related_entity_id, Usage.transaction_type).filter(
+            Usage.user_id == current_user.id,
+            Usage.transaction_type.in_(("analysis_cost", "digest_cost")),
+            Usage.related_entity_type == "execution",
+            Usage.related_entity_id.in_(list(refund_by_execution)),
+        ).distinct().all()
+        for ex_id, charge_type in charges:
+            breakdown[charge_type] -= abs(refund_by_execution[ex_id])
+        # A refund whose charge fell before the window would otherwise push
+        # the in-window cost below zero.
+        breakdown["analysis_cost"] = max(0, breakdown["analysis_cost"])
+        breakdown["digest_cost"] = max(0, breakdown["digest_cost"])
+
     return TokenUsageBreakdown(**breakdown)
 
 
