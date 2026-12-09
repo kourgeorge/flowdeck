@@ -10,7 +10,7 @@ dependencies = [
     "fastapi>=0.136.0,<0.137",  # 0.137+ nests include_router routes (_IncludedRouter), which blinds api_docs admin redaction
     # Floor clears the starlette advisories (Range DoS, multipart, Host header, form limits, path validation)
     "starlette>=1.3.1",
-    "python-dotenv>=1.0.0",
+    "python-dotenv>=1.2.2",  # floor clears PYSEC-2026-2270
     "python-multipart>=0.0.6",
     "pydantic>=2.5.0",
     "scalar-fastapi>=1.8.2",
