@@ -300,13 +300,27 @@ def calculate_multi_method_valuation_data(
     # Test the real equity value, not "per-share <= $1": a penny stock can have
     # a genuine sub-dollar DCF, but when cash flows do not cover net debt the
     # $1.00 above is only the floor and must not be blended (T-209).
-    dcf_equity_value = _dcf_equity_value(
-        current_fcf_for_valuation, base_growth, wacc_base,
-        terminal_growth["base"], net_debt, projection_years
-    )
-    dcf_available = dcf_equity_value > 0
+    # The same test runs per scenario (T-231): an indebted company can keep a
+    # positive base DCF while the bear case (lower growth, higher WACC) no
+    # longer covers net debt; that bear $1.00 is the floor, not a value.
+    scenario_wacc = {"bear": wacc_bear, "base": wacc_base, "bull": wacc_bull}
+    scenario_growth = {"bear": bear_growth, "base": base_growth, "bull": bull_growth}
+    dcf_equity_values = {
+        scenario: _dcf_equity_value(
+            current_fcf_for_valuation, scenario_growth[scenario], scenario_wacc[scenario],
+            terminal_growth[scenario], net_debt, projection_years
+        )
+        for scenario in ("bear", "base", "bull")
+    }
+    dcf_available = dcf_equity_values["base"] > 0
     if not dcf_available:
         dcf = {"bear": None, "base": None, "bull": None}
+    dcf_excluded_scenarios = [
+        scenario for scenario in ("bear", "bull")
+        if dcf_available and dcf_equity_values[scenario] <= 0
+    ]
+    for scenario in dcf_excluded_scenarios:
+        dcf[scenario] = None
 
     # Calculate reverse DCF (implied growth rate from current price)
     implied_growth = _reverse_dcf_implied_growth(
@@ -379,12 +393,28 @@ def calculate_multi_method_valuation_data(
     bear_ev_mult = median(bear_ev_mult_values) if bear_ev_mult_values else base_ev_mult * 0.85
     bull_ev_mult_values = [v for v in [base_ev_mult * 1.15, implied_ev_mult_high] if v is not None]
     bull_ev_mult = median(bull_ev_mult_values) if bull_ev_mult_values else base_ev_mult * 1.15
+    # No $0.01 floor (T-231): when EBITDA x multiple does not cover net debt
+    # the equity has no positive value, and $0.01 was blended as if it were
+    # one. A non-positive base drops the method (like the DCF in T-209); a
+    # non-positive bear or bull leaves just that scenario out.
+    ev_ebitda_excluded_scenarios = []
+    ev_ebitda_base_negative = False
     if ebitda_available:
         ev_ebitda = {
-            "bear": max(((ebitda * bear_ev_mult) - net_debt) / shares_outstanding, 0.01),
-            "base": max(((ebitda * base_ev_mult) - net_debt) / shares_outstanding, 0.01),
-            "bull": max(((ebitda * bull_ev_mult) - net_debt) / shares_outstanding, 0.01),
+            "bear": ((ebitda * bear_ev_mult) - net_debt) / shares_outstanding,
+            "base": ((ebitda * base_ev_mult) - net_debt) / shares_outstanding,
+            "bull": ((ebitda * bull_ev_mult) - net_debt) / shares_outstanding,
         }
+        if ev_ebitda["base"] <= 0:
+            ev_ebitda_base_negative = True
+            ebitda_available = False
+            ev_ebitda = {"bear": None, "base": None, "bull": None}
+        else:
+            ev_ebitda_excluded_scenarios = [
+                scenario for scenario in ("bear", "bull") if ev_ebitda[scenario] <= 0
+            ]
+            for scenario in ev_ebitda_excluded_scenarios:
+                ev_ebitda[scenario] = None
     else:
         ev_ebitda = {"bear": None, "base": None, "bull": None}
 
@@ -409,7 +439,9 @@ def calculate_multi_method_valuation_data(
         eps=raw_eps,
         trailing_pe=trailing_pe,
         forward_pe=forward_pe,
-        ebitda=ebitda,
+        # EBITDA can be positive while EV/EBITDA was still dropped (it does
+        # not cover net debt); the weighting must then see it as missing.
+        ebitda=ebitda if ebitda_available else None,
         total_debt=total_debt,
         market_cap=market_cap,
         revenue_ttm=revenue_ttm,
@@ -427,6 +459,9 @@ def calculate_multi_method_valuation_data(
     fair_value_base = valuation_summary["weighted_avg"]["base"]
     fair_value_bull = valuation_summary["weighted_avg"]["bull"]
     current_discount_pct = ((fair_value_base - current_price) / fair_value_base * 100.0) if fair_value_base > 0 else 0.0
+    # A bear or bull fair value is None when a weighted method has no real
+    # value in that scenario (T-231). The scenario-based extras need all three.
+    all_scenarios_valued = fair_value_bear is not None and fair_value_bull is not None
     
     # Calculate method dispersion
     base_values = [v for v in (dcf["base"], pe_comps["base"], ev_ebitda["base"]) if v is not None]
@@ -526,12 +561,12 @@ def calculate_multi_method_valuation_data(
         if not sensitivity_values:
             # DCF and EV/EBITDA both left out: no input row moves fair value,
             # so use the P/E bear/bull spread instead of a default 15%.
-            sensitivity_values = [fair_value_bear, fair_value_bull]
-        sensitivity_range_pct = ((max(sensitivity_values) - min(sensitivity_values)) / fair_value_base * 100) if fair_value_base > 0 else 0
+            sensitivity_values = [v for v in (fair_value_bear, fair_value_bull) if v is not None]
+        sensitivity_range_pct = ((max(sensitivity_values) - min(sensitivity_values)) / fair_value_base * 100) if fair_value_base > 0 and sensitivity_values else 0
     except (KeyError, TypeError, ValueError) as e:
         logger.warning(f"{ticker}: Error calculating sensitivity range: {e}")
         sensitivity_range_pct = 15.0  # Default fallback
-        sensitivity_values = [fair_value_bear, fair_value_bull]
+        sensitivity_values = [v for v in (fair_value_bear, fair_value_bull) if v is not None]
     
     # Calculate score breakdown with explicit components
     try:
@@ -557,51 +592,58 @@ def calculate_multi_method_valuation_data(
         }
     
     # Calculate probability distribution (P10/P50/P90)
-    try:
-        probability_distribution = _calculate_probability_distribution(
-            current_price=current_price,
-            bear=fair_value_bear,
-            base=fair_value_base,
-            bull=fair_value_bull,
-            sensitivity_low=min(sensitivity_values) if sensitivity_values else fair_value_bear,
-            sensitivity_high=max(sensitivity_values) if sensitivity_values else fair_value_bull,
-        )
-    except Exception as e:
-        logger.warning(f"{ticker}: Error calculating probability distribution: {e}")
-        probability_distribution = {
-            "p10": fair_value_bear * 0.9,
-            "p25": fair_value_bear,
-            "p50": fair_value_base,
-            "p75": fair_value_bull,
-            "p90": fair_value_bull * 1.1,
-            "expected_value": fair_value_base,
-            "downside_risk_pct": ((current_price - fair_value_bear) / current_price * 100) if current_price > 0 else 0,
-            "upside_potential_pct": ((fair_value_bull - current_price) / current_price * 100) if current_price > 0 else 0,
-            "risk_reward_ratio": 1.0,
-        }
-    
-    # Interpret scenarios with market expectations
-    try:
-        scenario_interpretation = _interpret_scenarios(
-            current_price=current_price,
-            bear=fair_value_bear,
-            base=fair_value_base,
-            bull=fair_value_bull,
-            implied_growth=implied_growth,
-            base_growth=base_growth,
-        )
-    except Exception as e:
-        logger.warning(f"{ticker}: Error calculating scenario interpretation: {e}")
-        scenario_interpretation = {
-            "market_implied_scenario": "base",
-            "market_implied_probability_pct": 50.0,
-            "expected_return_pct": ((fair_value_base - current_price) / current_price * 100) if current_price > 0 else 0,
-            "downside_protection_pct": ((current_price - fair_value_bear) / current_price * 100) if current_price > 0 else 0,
-            "upside_capture_pct": ((fair_value_bull - current_price) / current_price * 100) if current_price > 0 else 0,
-            "asymmetry_ratio": 1.0,
-            "interpretation": f"Scenario interpretation calculation failed: {str(e)}. Using simplified analysis."
-        }
-    
+    # Without a bear or bull fair value there is no honest distribution or
+    # scenario reading; leave them empty ({} like _valuation_unavailable())
+    # rather than invent the missing end.
+    if not all_scenarios_valued:
+        probability_distribution = {}
+        scenario_interpretation = {}
+    else:
+        try:
+            probability_distribution = _calculate_probability_distribution(
+                current_price=current_price,
+                bear=fair_value_bear,
+                base=fair_value_base,
+                bull=fair_value_bull,
+                sensitivity_low=min(sensitivity_values) if sensitivity_values else fair_value_bear,
+                sensitivity_high=max(sensitivity_values) if sensitivity_values else fair_value_bull,
+            )
+        except Exception as e:
+            logger.warning(f"{ticker}: Error calculating probability distribution: {e}")
+            probability_distribution = {
+                "p10": fair_value_bear * 0.9,
+                "p25": fair_value_bear,
+                "p50": fair_value_base,
+                "p75": fair_value_bull,
+                "p90": fair_value_bull * 1.1,
+                "expected_value": fair_value_base,
+                "downside_risk_pct": ((current_price - fair_value_bear) / current_price * 100) if current_price > 0 else 0,
+                "upside_potential_pct": ((fair_value_bull - current_price) / current_price * 100) if current_price > 0 else 0,
+                "risk_reward_ratio": 1.0,
+            }
+
+        # Interpret scenarios with market expectations
+        try:
+            scenario_interpretation = _interpret_scenarios(
+                current_price=current_price,
+                bear=fair_value_bear,
+                base=fair_value_base,
+                bull=fair_value_bull,
+                implied_growth=implied_growth,
+                base_growth=base_growth,
+            )
+        except Exception as e:
+            logger.warning(f"{ticker}: Error calculating scenario interpretation: {e}")
+            scenario_interpretation = {
+                "market_implied_scenario": "base",
+                "market_implied_probability_pct": 50.0,
+                "expected_return_pct": ((fair_value_base - current_price) / current_price * 100) if current_price > 0 else 0,
+                "downside_protection_pct": ((current_price - fair_value_bear) / current_price * 100) if current_price > 0 else 0,
+                "upside_capture_pct": ((fair_value_bull - current_price) / current_price * 100) if current_price > 0 else 0,
+                "asymmetry_ratio": 1.0,
+                "interpretation": f"Scenario interpretation calculation failed: {str(e)}. Using simplified analysis."
+            }
+
     debt_ratio_text = (
         "debt ratio unknown, no total debt reported"
         if debt_estimated
@@ -628,6 +670,11 @@ def calculate_multi_method_valuation_data(
         (
             f"Base EV/EBITDA multiple: {base_ev_mult:.2f}x"
             if ebitda_available
+            else (
+                "EV/EBITDA excluded (weight 0%): EBITDA x multiple does not cover "
+                "net debt (no positive equity value)"
+            )
+            if ev_ebitda_base_negative
             else "EV/EBITDA excluded (weight 0%): EBITDA not reported or not positive"
         ),
         "Method weights: "
@@ -639,6 +686,17 @@ def calculate_multi_method_valuation_data(
         f"FCF {'estimated' if fcf_estimated else 'normalized' if fcf_normalization_note else 'reported'}, "
         f"{debt_ratio_text})",
     ]
+    for scenario, value in (("bear", fair_value_bear), ("bull", fair_value_bull)):
+        if value is not None:
+            continue
+        reasons = []
+        if scenario in dcf_excluded_scenarios:
+            reasons.append(f"DCF {scenario} cash flows do not cover net debt")
+        if scenario in ev_ebitda_excluded_scenarios:
+            reasons.append(f"EV/EBITDA {scenario} EBITDA x multiple does not cover net debt")
+        if not reasons:
+            reasons.append(f"a weighted method has no {scenario}-case value")
+        key_assumptions.append(f"{scenario.capitalize()} case n/a: {'; '.join(reasons)}")
     
     # Add negative FCF context if applicable
     if fcf_normalization_note:
@@ -739,36 +797,52 @@ def calculate_valuation_summary(
         "EV/EBITDA": ev_ebitda,
     }
 
+    scenario_names = ("bear", "base", "bull")
     rows = []
     for method_name, scenarios in methods.items():
-        # Ensure all scenario values are valid numbers
-        bear_val = scenarios.get("bear")
-        base_val = scenarios.get("base")
-        bull_val = scenarios.get("bull")
-        
-        if bear_val is None or base_val is None or bull_val is None:
-            # Skip methods with missing data
+        values = {
+            scenario: (float(scenarios[scenario]) if scenarios.get(scenario) is not None else None)
+            for scenario in scenario_names
+        }
+        present = [scenario for scenario in scenario_names if values[scenario] is not None]
+        if not present:
+            # Method left out entirely
             continue
-            
-        implied_value = sum(
-            float(scenarios[scenario]) * float(scenario_weights[scenario])
-            for scenario in ("bear", "base", "bull")
+
+        # A single scenario can be None (T-231: a bear DCF that does not cover
+        # net debt). Re-weighting the other scenarios would pass a partial
+        # blend off as the full one, so the implied value needs all three.
+        implied_value = (
+            sum(values[s] * float(scenario_weights[s]) for s in scenario_names)
+            if len(present) == len(scenario_names)
+            else None
         )
         rows.append({
             "method": method_name,
-            "bear": float(bear_val),
-            "base": float(base_val),
-            "bull": float(bull_val),
+            **values,
             "weight": float(method_weights[method_name]),
             "implied_value": implied_value,
         })
 
+    total_weight = sum(row["weight"] for row in rows)
+
+    def _blend(key: str) -> Optional[float]:
+        # A scenario is blended only when every weighted method has a real
+        # value in it. Blending the floor (DCF $1.00, EV/EBITDA $0.01) faked
+        # a value; re-weighting over the rest could put the bear above the
+        # base (P/E alone vs P/E + a low EV/EBITDA). So it is n/a instead.
+        # Methods dropped for the base case already have weight 0 here.
+        weighted = [row for row in rows if row["weight"] > 0]
+        if any(row[key] is None for row in weighted):
+            return None
+        return sum(row[key] * row["weight"] for row in weighted)
+
     weighted_avg = {
-        "bear": sum(row["bear"] * row["weight"] for row in rows),
-        "base": sum(row["base"] * row["weight"] for row in rows),
-        "bull": sum(row["bull"] * row["weight"] for row in rows),
-        "weight": sum(row["weight"] for row in rows),
-        "implied_value": sum(row["implied_value"] * row["weight"] for row in rows),
+        "bear": _blend("bear"),
+        "base": _blend("base"),
+        "bull": _blend("bull"),
+        "weight": total_weight,
+        "implied_value": _blend("implied_value"),
     }
 
     return {

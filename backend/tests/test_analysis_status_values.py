@@ -33,7 +33,8 @@ def test_failed_run_reports_error(service):
     _add_run(sessions, 1, "failed", "boom")
     result = svc.get_analysis_status(1)
     assert result["status"] == "error"
-    assert result["error"] == "boom"
+    # Raw exception text is for admins and logs only; users get the fixed message.
+    assert result["error"] == "Analysis failed. Any charge is refunded."
 
 
 def test_stopped_run_reports_error_once_cleaned_up(service):

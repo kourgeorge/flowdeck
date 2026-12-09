@@ -78,6 +78,28 @@ def _has_fundamental_data(ticker: str) -> bool:
 
 
 _progress_log = report_helpers.progress_log
+
+# Messages the server writes itself and that are safe to show any signed-in user.
+# Anything else stored in Execution.error_message is a raw exception (it has carried
+# text like "HTTPConnectionPool(host='info-service.internal', port=8000)"), which stays
+# in the DB for admins and in the log, but is replaced before it reaches users.
+_USER_SAFE_ERRORS = frozenset({
+    "Analysis cancelled",
+    "Analysis cancelled before starting",
+    "Server stopped before this analysis could start",
+    "Unable to start analysis",
+    "Server restarted before this operation completed. Any charge is refunded.",
+})
+_GENERIC_FAILURE_MESSAGE = "Analysis failed. Any charge is refunded."
+
+
+def user_facing_error(error_message: Optional[str]) -> Optional[str]:
+    """Return the error text a user may see: fixed server messages as-is, else a generic one."""
+    if error_message is None:
+        return None
+    if error_message in _USER_SAFE_ERRORS:
+        return error_message
+    return _GENERIC_FAILURE_MESSAGE
 extract_content_string = report_helpers.extract_content_string
 
 
@@ -501,6 +523,7 @@ class AnalysisService:
                     lambda done: self._discard_cancelled_job(analysis_run_id) if done.cancelled() else None
                 )
             except Exception as exc:
+                logger.exception("Failed to queue analysis analysis_run_id=%s ticker=%s", analysis_run_id, ticker)
                 try:
                     self._fail_analysis(analysis_run_id, str(exc))
                 finally:
@@ -689,15 +712,18 @@ class AnalysisService:
         try:
             info = self.running_analyses.get(analysis_run_id)
             if info is not None:
+                # The raw text was stored above for admins; the live status, activity feed
+                # and websocket frame reach the user, so they get the safe text only.
+                safe_error = user_facing_error(error)
                 info["status"] = "cancelled" if cancelled else "error"
-                info["error"] = error
+                info["error"] = safe_error
                 self._append_live_activity(
                     info, kind="status", status=info["status"],
                     summary="Analysis cancelled" if cancelled else "Analysis failed",
-                    detail=_preview_activity_text(error),
+                    detail=_preview_activity_text(safe_error),
                 )
                 if info.get("progress_callback"):
-                    info["progress_callback"]({"type": "error", "error": error}, info)
+                    info["progress_callback"]({"type": "error", "error": safe_error}, info)
         except Exception:
             logger.exception("Failed to notify analysis failure analysis_run_id=%s", analysis_run_id)
         finally:
@@ -1326,7 +1352,7 @@ class AnalysisService:
                 return {"analysis_run_id": run.id, "ticker": run.subject_id,
                         "date": params.get("analysis_date", run.created_at.date().isoformat()),
                         "status": "error" if run.status == "failed" else run.status,
-                        "error": run.error_message, "agent_statuses": {}, "reports": {}}
+                        "error": user_facing_error(run.error_message), "agent_statuses": {}, "reports": {}}
         if status.get("current_agent"):
             return status
         agent_statuses = status.get("agent_statuses") or {}

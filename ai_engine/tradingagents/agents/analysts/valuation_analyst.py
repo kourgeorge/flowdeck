@@ -81,21 +81,29 @@ class ScenarioInterpretation(BaseModel):
     interpretation: str = Field(description="What this means for investors")
 
 
+# Since T-231 a single scenario can be null: a bear (or bull) DCF / EV/EBITDA
+# that does not cover net debt is left out instead of showing its $1.00 /
+# $0.01 floor, and a scenario fair value with any such gap is n/a. A
+# float-only schema would fail the structured step or push the model to
+# invent the missing number.
+_NULL_SCENARIO_NOTE = " Copy null from the tool when it returned null; never write 0."
+
+
 class ValuationSummaryRow(BaseModel):
     method: str = Field(description="Valuation method name")
-    bear: float = Field(description="Bear-case valuation for this method")
-    base: float = Field(description="Base-case valuation for this method")
-    bull: float = Field(description="Bull-case valuation for this method")
+    bear: Optional[float] = Field(description="Bear-case valuation for this method." + _NULL_SCENARIO_NOTE)
+    base: Optional[float] = Field(description="Base-case valuation for this method." + _NULL_SCENARIO_NOTE)
+    bull: Optional[float] = Field(description="Bull-case valuation for this method." + _NULL_SCENARIO_NOTE)
     weight: float = Field(description="Method weight as a decimal")
-    implied_value: float = Field(description="Scenario-weighted implied value for this method")
+    implied_value: Optional[float] = Field(description="Scenario-weighted implied value for this method." + _NULL_SCENARIO_NOTE)
 
 
 class ValuationSummaryWeightedAverage(BaseModel):
-    bear: float = Field(description="Weighted average bear-case valuation")
-    base: float = Field(description="Weighted average base-case valuation")
-    bull: float = Field(description="Weighted average bull-case valuation")
+    bear: Optional[float] = Field(description="Weighted average bear-case valuation." + _NULL_SCENARIO_NOTE)
+    base: Optional[float] = Field(description="Weighted average base-case valuation." + _NULL_SCENARIO_NOTE)
+    bull: Optional[float] = Field(description="Weighted average bull-case valuation." + _NULL_SCENARIO_NOTE)
     weight: float = Field(description="Total weight, expected to equal 1.0")
-    implied_value: float = Field(description="Weighted average implied valuation")
+    implied_value: Optional[float] = Field(description="Weighted average implied valuation." + _NULL_SCENARIO_NOTE)
 
 
 class ValuationSummaryTable(BaseModel):
@@ -152,14 +160,14 @@ class ValuationAnalysisOutput(BaseModel):
     valuation_score_breakdown: ValuationScoreBreakdown = Field(
         description="Explicit breakdown of valuation score components for transparency"
     )
-    fair_value_bear: float = Field(
-        description="Conservative fair value estimate (bear case scenario)"
+    fair_value_bear: Optional[float] = Field(
+        description="Conservative fair value estimate (bear case scenario)." + _NULL_SCENARIO_NOTE
     )
     fair_value_base: float = Field(
         description="Base case fair value estimate (most likely scenario)"
     )
-    fair_value_bull: float = Field(
-        description="Optimistic fair value estimate (bull case scenario)"
+    fair_value_bull: Optional[float] = Field(
+        description="Optimistic fair value estimate (bull case scenario)." + _NULL_SCENARIO_NOTE
     )
     current_discount_pct: float = Field(
         description=(
@@ -202,11 +210,19 @@ class ValuationAnalysisOutput(BaseModel):
     valuation_sensitivity: ValuationSensitivity = Field(
         description="Deterministic sensitivity analysis ranges"
     )
-    probability_distribution: ValuationProbabilityDistribution = Field(
-        description="Probability-weighted return distribution (P10/P50/P90) for institutional analysis"
+    probability_distribution: Optional[ValuationProbabilityDistribution] = Field(
+        description=(
+            "Probability-weighted return distribution (P10/P50/P90) for institutional analysis. "
+            "Write null when the tool returned it empty (a bear or bull fair value is n/a); "
+            "never fill in numbers"
+        )
     )
-    scenario_interpretation: ScenarioInterpretation = Field(
-        description="Bull vs bear scenario interpretation with market-implied expectations"
+    scenario_interpretation: Optional[ScenarioInterpretation] = Field(
+        description=(
+            "Bull vs bear scenario interpretation with market-implied expectations. "
+            "Write null when the tool returned it empty (a bear or bull fair value is n/a); "
+            "never fill in numbers"
+        )
     )
     key_takeaways: List[str] = analyst_key_takeaways_field()
 
