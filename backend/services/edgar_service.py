@@ -109,6 +109,9 @@ MAX_SECTION_CHARS = 12_000
 # Cache TTL for extracted sections (24h)
 EXTRACTION_CACHE_TTL = 24 * 60 * 60
 
+# Set as `extraction_error` on a filing whose LLM section extraction failed.
+EXTRACTION_FAILED_MESSAGE = "Section extraction failed; try again later"
+
 
 class ExtractedSECSections(BaseModel):
     """Structured extraction from a SEC filing (LLM output). Item numbers differ by form."""
@@ -456,8 +459,14 @@ class EdgarService:
         self._extraction_llm = get_llm("quick", config)
         return self._extraction_llm
 
-    def _extract_sections(self, full_text: str, form_type: str = "10-K") -> Dict[str, Any]:
-        """Run LLM to extract structured sections from filing text. Returns dict for one filing."""
+    def _extract_sections(self, full_text: str, form_type: str = "10-K") -> Optional[Dict[str, Any]]:
+        """Run LLM to extract structured sections from filing text.
+
+        Returns the sections dict when the LLM answered (even if every section is
+        empty), or None when the LLM call itself failed (exception or no structured
+        result). Callers must not cache None: a single timeout used to be stored
+        as an empty filing for 24h and reported as success.
+        """
         text = _truncate(full_text, MAX_TEXT_FOR_EXTRACTION_CHARS)
         if not text:
             return {
@@ -481,6 +490,12 @@ Filing text:
             llm = self._get_extraction_llm()
             chain = structured_output(llm, ExtractedSECSections)
             result = chain.invoke(prompt + text)
+            if result is None:
+                # structured_output can yield None when the model's reply doesn't
+                # parse (e.g. LiteLLM routes that ignore json_schema); that is a
+                # failure, not "the filing has no sections".
+                logger.warning("LLM extraction returned no structured result for %s", form_type)
+                return None
             return {
                 "risk_factors": _truncate(result.risk_factors or "", MAX_SECTION_CHARS),
                 "management_mda": _truncate(result.management_discussion_and_analysis or "", MAX_SECTION_CHARS),
@@ -491,14 +506,7 @@ Filing text:
             }
         except Exception as e:
             logger.warning("LLM extraction failed: %s", e)
-            return {
-                "risk_factors": "",
-                "management_mda": "",
-                "competition": "",
-                "business_overview": "",
-                "legal_proceedings": "",
-                "market_risk_disclosures": "",
-            }
+            return None
 
     def _fetch_ticker_map(self) -> Dict[str, Any]:
         if self._ticker_map is not None and (time.monotonic() - self._ticker_map_at) < TICKER_CACHE_TTL:
@@ -757,9 +765,22 @@ Filing text:
                     )
                     if not text:
                         continue
-                    sections = self._extract_sections(text, form_type)
+                    extracted = self._extract_sections(text, form_type)
+                    if extracted is None:
+                        # Failed requests must be retried, not stored (same rule as
+                        # data_layer/market.py): skip the cache and flag the filing so
+                        # callers don't read empty sections as an empty filing.
+                        out["filings"].append({
+                            "form": form_type,
+                            "filing_date": f.get("filing_date", ""),
+                            "accession_number": acc,
+                            "sections": {k: "" for k in SECTION_KEYS},
+                            "extraction_error": EXTRACTION_FAILED_MESSAGE,
+                        })
+                        continue
+                    sections = extracted
                 self._extraction_cache[key] = (now, sections)
-                
+
                 out["filings"].append({
                     "form": form_type,
                     "filing_date": f.get("filing_date", ""),
