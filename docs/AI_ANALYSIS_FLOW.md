@@ -26,7 +26,7 @@ Analysis can be started from:
 
 | Entry | Where | What happens |
 |-------|--------|----------------|
-| **Dashboard API** | `backend/main.py` → `POST /api/analyses/start` | Calls `AnalysisService.start_analysis()` with ticker, analysis_date, analysts (default `["market", "news", "fundamentals", "sec"]`), research_depth, llm_provider, progress_callback, initiator_email; runs analysis in a background thread. |
+| **Dashboard API** | `backend/main.py` → `POST /api/analyses/start` | Calls `AnalysisService.start_analysis()` with ticker, analysis_date, analysts (default: all six in `ALL_ANALYSTS`, see `backend/config.py`), research_depth, llm_provider, progress_callback, initiator_email; runs analysis in a background thread. |
 | **CLI** | `cli/main.py` → `run_analysis()` | Builds config, creates `TradingAgentsGraph`, creates initial state, then `graph.stream(init_agent_state, **args)` (or `invoke` in non-debug). |
 
 In both cases the **core execution** is:
@@ -76,7 +76,7 @@ When `parallel_analysts=False` or only one analyst is selected, analysts run in 
 
 Default selections:
 - **`setup_graph` default**: `["market", "social", "fundamentals"]`
-- **Dashboard API default**: `["market", "news", "fundamentals", "sec"]` (where `"news"` maps to the Social/News & Sentiment analyst)
+- **Dashboard API default**: all six, `("market", "social", "fundamentals", "technical", "sec", "valuation")` (`ALL_ANALYSTS` in `backend/config.py`). There is no `"news"` analyst; `"social"` is the News & Sentiment analyst. `sec` is dropped automatically for tickers with no SEC data.
 
 #### Social (News & Sentiment) Analyst
 
