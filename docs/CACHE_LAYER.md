@@ -153,18 +153,18 @@ Each cached artifact is defined in code by:
 The data layer uses explicit keys such as:
 
 - `quote_full:{ticker}`
-- `historical:{ticker}:{period}:{interval}`
+- `historical:v2:{ticker}:{period}:{interval}`
 - `news:{ticker}:{vendor_version}:{lookback_days}` — `vendor_version` is `CACHE_VERSION` from `backend/data_layer/vendors/yahoo_news.py` (currently `yahoo-search-v1`); there is no vendor selection
 - `fundamentals:v2:{ticker}`
 - `fs:v2:{ticker}:{statement_type}:{freq}`
 - `charts:v2:{ticker}:{freq}`
-- `analyst:v6:{ticker}`
+- `analyst:v8:{ticker}`
 - `future_events:v3:{ticker}`
 - `similar_tickers:v3:{ticker}:{limit}:{offset}`
-- `insider_transactions:{ticker}:{limit}`
+- `insider_transactions:v3:{ticker}:{limit}`
 - `indicators:{ticker}:{indicator}:{curr_date}:{look_back_days}`
 
-The version part (`v2`, `v3`, `v6`, `yahoo-search-v1`) is bumped whenever old cached values must stop being served. Check [backend/data_layer/market.py](../backend/data_layer/market.py) for the current version rather than trusting a number copied here.
+The version part (`v2`, `v3`, `v8`, `yahoo-search-v1`) is bumped whenever old cached values must stop being served. Check [backend/data_layer/market.py](../backend/data_layer/market.py) for the current version rather than trusting a number copied here.
 
 ### Processing-layer keys
 
