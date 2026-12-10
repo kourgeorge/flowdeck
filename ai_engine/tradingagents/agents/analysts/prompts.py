@@ -559,6 +559,7 @@ The markdown table in `report` must match the values returned by `calculate_mult
 | **Weighted Avg** | **$XX** | **$XX** | **$XX** | **100%** | **$XX** |
 
 If the tool returned null for a method (for example `ev_ebitda` is null with 0% weight because EBITDA is missing), write `n/a` in that row's value cells and say why. The tool's `method_scenarios_text` field already shows each method this way. Never write $0 for a method the tool left out.
+The same goes for single cells: when the tool returned null for a bear or bull value (in a method row, the Weighted Avg row, or an Implied Value), write `n/a` in that cell and quote the tool's "Bear case n/a" / "Bull case n/a" note. Never work out a replacement from the other methods.
 
 Current Price: $XX
 Upside to Base: +X%
@@ -686,7 +687,7 @@ Provide 3-5 sentence justification explicitly addressing method agreement/disagr
 
 ### 8. Risk Factors
 - **Upside Risks**: What could drive value higher than bull case
-- **Downside Risks**: What could drive value lower than bear case
+- **Downside Risks**: What could drive value lower than bear case (if the bear fair value is n/a, describe the risks without a bear-case number)
 - **Key Sensitivities**: Which assumptions matter most
 
 ### 9. Summary Table
@@ -722,8 +723,10 @@ You MUST include reverse DCF analysis prominently in your report:
 - **Interpretation**: Market is [more optimistic/conservative/aligned] than fundamentals suggest
 - **For current price to be justified**: Company would need [specific conditions based on gap]
 
-### 3. Probability Distribution (REQUIRED)
-You MUST provide probability-weighted analysis using `probability_distribution`:
+### 3. Probability Distribution (when the tool provides it)
+If the tool returned an empty `probability_distribution` (this happens when the bear or bull fair value is null / n/a), write one line saying the distribution is not available and why (take the reason from the "Bear case n/a" / "Bull case n/a" lines in `valuation_key_assumptions`) instead of the table. Never fill in numbers yourself.
+
+Otherwise, provide probability-weighted analysis using `probability_distribution`:
 
 **Return Distribution:**
 | Percentile | Fair Value | Return from Current |
@@ -740,8 +743,10 @@ You MUST provide probability-weighted analysis using `probability_distribution`:
 - Upside potential to P90: X%
 - Risk/Reward ratio: X:1
 
-### 4. Scenario Interpretation (REQUIRED)
-You MUST interpret bull/bear scenarios using `scenario_interpretation`:
+### 4. Scenario Interpretation (when the tool provides it)
+If the tool returned an empty `scenario_interpretation`, write one line saying it is not available and why (from `valuation_key_assumptions`) instead of this section. Never fill in numbers yourself, and do not work out a cushion to the bear case or upside to the bull case when that fair value is null: write "n/a".
+
+Otherwise, interpret bull/bear scenarios using `scenario_interpretation`:
 
 **Market Positioning:**
 - Current price is closest to **[bear/base/bull]** scenario
@@ -789,9 +794,9 @@ Use the numeric outputs from `calculate_multi_method_valuation` directly. If the
 1. **report**: Full narrative valuation analysis (string) - MUST include all institutional-grade sections above
 2. **valuation_score**: Integer 1-5 based on upside/downside
 3. **valuation_score_breakdown**: Object with score components (copy from `valuation_score_breakdown`)
-4. **fair_value_bear**: Float (conservative scenario)
+4. **fair_value_bear**: Float or null (conservative scenario). Copy null when the tool returned null, and write "n/a" for it in the report text with the tool's note from `valuation_key_assumptions`. NEVER make up a number.
 5. **fair_value_base**: Float (base case scenario)
-6. **fair_value_bull**: Float (optimistic scenario)
+6. **fair_value_bull**: Float or null (optimistic scenario). Copy null when the tool returned null, and write "n/a" for it in the report text with the tool's note from `valuation_key_assumptions`. NEVER make up a number.
 7. **current_discount_pct**: Float (negative if trading at premium)
 8. **valuation_conviction**: String ("high", "medium", or "low")
 9. **valuation_key_assumptions**: List of 3-5 strings (most important assumptions) - **CRITICAL: Copy these EXACTLY from the `valuation_key_assumptions` field returned by `calculate_multi_method_valuation`. These include data source annotations. DO NOT rewrite or simplify them. If they contain "(source: FALLBACK_ESTIMATE)" or similar warnings, you MUST include that text verbatim.**
@@ -802,8 +807,8 @@ Use the numeric outputs from `calculate_multi_method_valuation` directly. If the
 14. **valuation_summary**: Object matching the output of `calculate_valuation_summary_table`, at minimum including `rows` and `weighted_avg`. Leave out rows for methods the tool left out.
 15. **valuation_bridge**: Object with float fields `current_price`, `growth_premium`, `multiple_expansion`, `risk_discount`, `fair_value`
 16. **valuation_sensitivity**: Object with enhanced format including `parameter_name`, `base_value`, `delta_absolute`, `delta_percent`, `low_value`, `high_value`, `fair_value_low`, `fair_value_high`, `fair_value_range_pct` for each parameter
-17. **probability_distribution**: Object with P10/P25/P50/P75/P90, expected_value, downside_risk_pct, upside_potential_pct, risk_reward_ratio (copy from `probability_distribution`)
-18. **scenario_interpretation**: Object with market_implied_scenario, market_implied_probability_pct, expected_return_pct, downside_protection_pct, upside_capture_pct, asymmetry_ratio, interpretation (copy from `scenario_interpretation`)
+17. **probability_distribution**: Object with P10/P25/P50/P75/P90, expected_value, downside_risk_pct, upside_potential_pct, risk_reward_ratio (copy from `probability_distribution`). If the tool returned it empty, write null; never fill it in.
+18. **scenario_interpretation**: Object with market_implied_scenario, market_implied_probability_pct, expected_return_pct, downside_protection_pct, upside_capture_pct, asymmetry_ratio, interpretation (copy from `scenario_interpretation`). If the tool returned it empty, write null; never fill it in.
 
 **CRITICAL FOR valuation_key_assumptions:**
 - These assumptions are the ONLY place where data sources and limitations are documented
