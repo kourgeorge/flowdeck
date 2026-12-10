@@ -9,7 +9,7 @@ This guide covers deploying Flowdeck (backend + frontend) on a Linux server. For
 | Component | Role |
 |-----------|------|
 | **Backend** | Python FastAPI app (port 8002). Serves API + WebSockets, runs TradingAgents analysis. |
-| **Frontend** | Static React build. Served by Nginx; no Node process in production. |
+| **Frontend** | Static React build. `scripts/deploy.sh` installs `flowdeck-frontend.service`, which serves it with `npm run preview -- --host` on port 4173 (put Nginx in front of it). |
 
 **Requirements:** Python 3.11+ (3.11.5 or newer; 3.11 recommended), Node.js 22 LTS (22.12 or newer; for build only), 4 GB RAM minimum (8 GB for heavy analysis).
 
@@ -52,16 +52,18 @@ pip install -r requirements.txt
 
 **Environment:**
 
-Create `.env` in the **project root**:
+Create `backend/.env`. The backend reads only this file. A `.env` in the project root is not read by the backend.
 
-```env
-OPENAI_API_KEY=sk-...
-ALPHA_VANTAGE_API_KEY=...
+Generate a secret for `JWT_SECRET` (at least 32 characters; the backend will not start without it):
+
+```bash
+openssl rand -hex 32
 ```
 
-Optional `backend/.env` for app settings:
-
 ```env
+JWT_SECRET=<output of the command above>
+OPENAI_API_KEY=sk-...
+ALPHA_VANTAGE_API_KEY=...
 CORS_ORIGINS=https://your-domain.com
 FRONTEND_URL=https://your-domain.com
 BACKEND_URL=https://api.your-domain.com
@@ -295,8 +297,9 @@ Certbot will adjust the Nginx config for HTTPS and renewal.
 
 | Variable | Where | Description |
 |----------|--------|-------------|
-| `OPENAI_API_KEY` | Root `.env` | Required for agents |
-| `ALPHA_VANTAGE_API_KEY` | Root `.env` | Fundamentals/news data |
+| `JWT_SECRET` | Backend `.env` | **Required.** At least 32 characters (`openssl rand -hex 32`). The backend refuses to start without it. |
+| `OPENAI_API_KEY` | Backend `.env` | Required for agents |
+| `ALPHA_VANTAGE_API_KEY` | Backend `.env` | Fundamentals/news data |
 | `CORS_ORIGINS` | Backend `.env` | Allowed frontend origins (comma-separated) |
 | `FRONTEND_URL` | Backend `.env` | **Required in production.** Public website address, e.g. `https://your-domain.com`. Used for Google login and PayPal redirects and for share and email links. Defaults to `http://localhost:3003`, which sends users to localhost. |
 | `BACKEND_URL` | Backend `.env` | Public API URL (for analysis callbacks) |

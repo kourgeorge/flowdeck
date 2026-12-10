@@ -121,6 +121,7 @@ from ai_engine.portfolio_deep_research.figures import build_figure_data_and_payl
 
 def _latest_reports_line(monkeypatch, reports):
     monkeypatch.setenv("INFO_SERVICE_URL", "http://info.test")
+    monkeypatch.setenv("FLOWDECK_API_KEY", "fd_live_test")
     body = json.dumps(
         {"tickers": {"AAPL": {"report_date": "2026-11-01", "reports": reports}}}
     ).encode()

@@ -161,7 +161,6 @@ flowchart TB
 
     subgraph DB["Persistence"]
         SQLiteDB["SQLite DB\n(users, sessions, chat messages,\nexecutions, reports, tokens, billing)"]
-        Results["results/\n<TICKER>/<DATE>/reports/*.json"]
         StocksJson["frontend/public/stocks.json"]
     end
 
@@ -172,12 +171,12 @@ flowchart TB
     AgentTools --> Reddit
     AgentTools --> Tavily
     AnalysisSvc -->|"invoke graph"| TradingAgents
-    TradingAgents -->|"write reports"| Results
+    TradingAgents -->|"write reports"| SQLiteDB
     ChatTurnSvc --> SQLiteDB
     DigestSvc -->|"invoke pipeline"| BriefingAgent
     API_Digest --> SQLiteDB
     API_Analyses --> SQLiteDB
-    ReportSvc -->|"read"| Results
+    ReportSvc -->|"read"| SQLiteDB
     StocksJson -->|"static"| UI
     Backend --> Polymarket
 ```
@@ -225,7 +224,7 @@ The primary conversational agent that serves the `/api/chat/*` endpoints. Implem
 
 ### 2. TradingAgents Graph (`ai_engine/tradingagents/`)
 
-Long-form research pipeline invoked by `AnalysisService` via `/api/analyses/start`. Produces per-ticker, per-date report JSON files to `results/<TICKER>/<DATE>/`.
+Long-form research pipeline invoked by `AnalysisService` via `/api/analyses/start`. Each finished report is saved as a `Report` row in the database (one row per execution and report type, via `save_report` in `backend/services/report_service.py`; saving again for the same pair updates the row). The graph also writes a `message_tool.log` under `results/<TICKER>/<run id>/`; that folder is working output and logs, not where reports are read from.
 
 #### Graph engineering perspective
 
@@ -332,10 +331,10 @@ Supports `daily` and `weekly` span types; any other value is rejected with 422.
 | **Backend** | SEC EDGAR | EDGAR service: company tickers → CIK, 10-K/10-Q filings, filing HTML; LLM extraction of risk factors, MD&A, competition |
 | **Chat Agent** | Agent Tools | ReAct loop or skill calls tools (StockQuote, Financials, News, Reddit, Insider, WebSearch, ExecutePython, …) |
 | **TradingAgents** | data_layer / InfoFetcher | Analysts fetch data internally (no separate tool node); data resolved via `data_layer` which routes through backend or vendors depending on `INFO_SERVICE_URL` |
-| **Backend (analysis)** | TradingAgents | `AnalysisService` invokes `TradingAgentsGraph`; results written to `results/<TICKER>/<DATE>/reports/*.json` |
+| **Backend (analysis)** | TradingAgents | `AnalysisService` invokes `TradingAgentsGraph`; each report is saved as a `Report` row in the database via `save_report` |
 | **DigestService** | Briefing Agent | `run_digest()` builds context, runs LLM pipeline, persists to SQLite DB |
 | **Backend** | SQLite DB | Chat sessions, messages, executions, users, tokens, billing |
-| **Backend / Agents** | `results/` FS | Per-ticker per-date report JSON (market, news, fundamentals, sec, technical, valuation, sentiment, investment_plan, final_trade_decision) |
+| **Backend / Agents** | SQLite DB (`reports` table) | One row per execution and report type (market, news, fundamentals, sec, technical, valuation, sentiment, investment_plan, final_trade_decision) |
 
 ---
 
@@ -344,9 +343,9 @@ Supports `daily` and `weekly` span types; any other value is rejected with 422.
 - **UI**: React/Vite app. Raw data from `/api/data/*`; UI views from `/api/tickers/*`; chat from `/api/chat/*`; digest from `/api/digest/*`. No direct Yahoo or agent calls.
 - **Backend**: FastAPI. Serves all API surfaces. `InfoFetcher` → Yahoo/EDGAR; `AnalysisService` → TradingAgents; `DigestService` → Briefing Agent; `ChatTurnService` → FlowDeck Chat Agent.
 - **FlowDeck Chat Agent**: Conversational ReAct + skills agent. `planning → skill_router → [skill_node | react_agent] → END`. Per-request state; graph compiled once and reused.
-- **TradingAgents**: Parallel-analyst → 3-way-debate → research-manager → trader pipeline. Writes report JSON to `results/`. Invoked by `AnalysisService`.
+- **TradingAgents**: Parallel-analyst → 3-way-debate → research-manager → trader pipeline. Saves each report to the database. Invoked by `AnalysisService`.
 - **Stock Deep Research**: Supervisor-researcher multi-agent for deep per-stock research. Separate from TradingAgents.
 - **Portfolio Deep Research**: Sequential 9-step pipeline for portfolio-level deep analysis.
 - **Briefing Agent**: Sequential LLM pipeline for daily/weekly market briefs. Persists to SQLite.
 - **Stocks Discovery**: Exists in `ai_engine/stocks_discovery/` but is not wired to any endpoint yet.
-- **Persistence**: SQLite DB (users, chat, executions, billing); `results/` FS (per-ticker report JSON); optional `stocks.json` for search.
+- **Persistence**: SQLite DB (users, chat, executions, billing, reports as `Report` rows); optional `stocks.json` for search.
