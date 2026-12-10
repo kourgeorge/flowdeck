@@ -33,6 +33,17 @@ def test_unclosed_fence_still_parses():
     assert parse_llm_json_object('```json\n{"a": 1}') == {"a": 1}
 
 
+def test_unclosed_fence_after_sentence():
+    # Cut off before the closing fence, with text first; old web_research read these.
+    assert parse_llm_json_object('Here are the results:\n```json\n{"a": 1}') == {"a": 1}
+    assert parse_llm_json_object('Here:\n```\n{"a": 1}') == {"a": 1}
+
+
+def test_json_fence_preferred_over_earlier_other_fence():
+    reply = 'Example:\n```text\nsearch output\n```\n```json\n{"a": 1}\n```'
+    assert parse_llm_json_object(reply) == {"a": 1}
+
+
 def test_backticks_inside_plain_json_value():
     assert parse_llm_json_object('{"a": "use ```x``` here"}') == {"a": "use ```x``` here"}
 

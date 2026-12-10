@@ -13,30 +13,49 @@ import json
 import re
 from typing import Any, Dict
 
-# First fenced block anywhere in the reply, with any (or no) language tag.
+# Closed fenced blocks. A block tagged json (any case) is tried before the
+# others: watchlist research replies sometimes put a ```text example ahead of
+# the ```json answer, and the old web_research parser looked for ```json first.
+_JSON_FENCE_RE = re.compile(r"```json[a-zA-Z0-9_-]*\s*(.*?)```", re.S | re.I)
 _FENCE_RE = re.compile(r"```[a-zA-Z0-9_-]*\s*(.*?)```", re.S)
-# A reply cut off before its closing fence (e.g. hit max_tokens mid-reply
-# but after the JSON ended); the old graph parser accepted these.
-_OPEN_FENCE_RE = re.compile(r"^```[a-zA-Z0-9_-]*\s*(.*)$", re.S)
+# A reply cut off before its closing fence (e.g. hit max_tokens after the JSON
+# ended), possibly with a sentence before the fence; both old parsers read these.
+_OPEN_JSON_FENCE_RE = re.compile(r"```json[a-zA-Z0-9_-]*\s*(.*)$", re.S | re.I)
+_OPEN_FENCE_RE = re.compile(r"```[a-zA-Z0-9_-]*\s*(.*)$", re.S)
+
+
+def _candidates(text: str):
+    # Plain JSON first: a bare object whose string values contain ``` must
+    # not be cut at the inner fence.
+    yield text
+    for pattern in (_JSON_FENCE_RE, _FENCE_RE):
+        for match in pattern.finditer(text):
+            yield match.group(1).strip()
+    for pattern in (_OPEN_JSON_FENCE_RE, _OPEN_FENCE_RE):
+        match = pattern.search(text)
+        if match is not None:
+            yield match.group(1).strip()
 
 
 def parse_llm_json_object(content: str) -> Dict[str, Any]:
     """
     Parse an LLM reply that should hold one JSON object.
 
+    Tries the whole reply, then fenced blocks (json-tagged first), then an
+    unclosed fence; the first piece that is a JSON object wins.
+
     Raises ValueError (json.JSONDecodeError is a subclass) on bad JSON or on
     valid JSON that is not an object.
     """
     text = (content or "").strip()
-    try:
-        # Plain JSON first: a bare object whose string values contain ```
-        # must not be cut at the inner fence.
-        result = json.loads(text)
-    except json.JSONDecodeError:
-        match = _FENCE_RE.search(text) or _OPEN_FENCE_RE.match(text)
-        if match is None:
-            raise
-        result = json.loads(match.group(1).strip())
-    if not isinstance(result, dict):
-        raise ValueError(f"not a JSON object: {type(result).__name__}")
-    return result
+    error: ValueError | None = None
+    for candidate in _candidates(text):
+        try:
+            result = json.loads(candidate)
+        except json.JSONDecodeError as exc:
+            error = error or exc
+            continue
+        if isinstance(result, dict):
+            return result
+        error = error or ValueError(f"not a JSON object: {type(result).__name__}")
+    raise error or ValueError("empty reply")
