@@ -84,7 +84,7 @@ The `"social"` analyst produces `sentiment_report` and `sentiment_score`. Despit
 
 #### Technical Analyst
 
-When `"technical"` is in `selected_analysts`, the Technical Analyst uses tools including `get_stock_data`, `get_indicators`, and advanced pattern tools (`detect_divergence`, `detect_regime`, `detect_support_resistance`).
+When `"technical"` is in `selected_analysts`, the Technical Analyst uses tools including `get_ticker_data`, `get_indicators`, and advanced pattern tools (`detect_divergence`, `detect_regime`, `detect_support_resistance`).
 
 #### SEC Analyst
 

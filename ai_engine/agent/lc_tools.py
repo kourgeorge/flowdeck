@@ -362,14 +362,6 @@ def make_user_lc_tools(user_id: int, db: Any, user_store: Any = None) -> list:
 # Convenience aggregators
 # ---------------------------------------------------------------------------
 
-# Compatibility shims for any legacy direct imports.
-def get_stock_quote(symbol: str, config: RunnableConfig = None) -> str:
-    return get_ticker_quote(symbol=symbol, config=config)
-
-
-def get_stock_data(ticker: str, config: RunnableConfig = None) -> str:
-    return get_ticker_data(ticker=ticker, config=config)
-
 # All tools that are always available (no user context required)
 ALL_LC_TOOLS = [
     get_ticker_quote,
