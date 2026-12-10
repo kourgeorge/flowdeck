@@ -29,9 +29,36 @@ from services.chat_persistence import (
     save_user_message,
     update_session_after_messages,
 )
-from services.chat_service import get_chat_service
+from services.chat_service import CHAT_ERROR_MESSAGE, get_chat_service
 
 logger = logging.getLogger(__name__)
+
+CAPACITY_FULL_MESSAGE = "Chat capacity is full; reserved tokens were released."
+UNABLE_TO_START_MESSAGE = "Unable to start chat; reserved tokens were released."
+
+# Failure texts the server writes itself, so users may see them as is. Anything
+# else stored in ChatTurn.error_message is raw exception text (a provider error,
+# or urllib3's "HTTPConnectionPool(host=..., port=...)") that stays for admins
+# and the log. Only an exact match passes, so "...released. host=x.internal"
+# is still replaced.
+_USER_VISIBLE_ERRORS = frozenset({
+    CHAT_ERROR_MESSAGE,
+    CAPACITY_FULL_MESSAGE,
+    UNABLE_TO_START_MESSAGE,
+    # Written by execution_recovery.recover_interrupted_work on startup.
+    "Server restarted. Reserved tokens were released.",
+    # Raised by ai_engine.agent.llm_budget.BudgetedLLM and passed through by the graph.
+    "This turn reached its token budget. Please shorten the request or start a new turn.",
+})
+
+
+def user_facing_error(error_message: Optional[str]) -> Optional[str]:
+    """Text a user may see for a failed turn; None stays None."""
+    if error_message is None:
+        return None
+    if error_message in _USER_VISIBLE_ERRORS:
+        return error_message
+    return CHAT_ERROR_MESSAGE
 
 
 class InsufficientChatBalance(ValueError):
@@ -63,7 +90,7 @@ def turn_to_payload(turn: ChatTurn) -> Dict[str, Any]:
         "session_id": turn.session_id,
         "status": turn.status,
         "last_thinking_status": turn.last_thinking_status,
-        "error_message": turn.error_message,
+        "error_message": user_facing_error(turn.error_message),
         "created_at": _iso(turn.created_at),
         "updated_at": _iso(turn.updated_at),
     }
@@ -204,7 +231,7 @@ class ChatTurnService:
     ) -> None:
         if not self._slots.acquire(blocking=False):
             with SessionLocal() as db:
-                self._publish(turn_id, self._fail_turn(db, turn_id, "Chat capacity is full; reserved tokens were released."))
+                self._publish(turn_id, self._fail_turn(db, turn_id, CAPACITY_FULL_MESSAGE))
                 self._publish(turn_id, None)
             return
         try:
@@ -220,7 +247,7 @@ class ChatTurnService:
         except Exception:
             self._slots.release()
             with SessionLocal() as db:
-                self._publish(turn_id, self._fail_turn(db, turn_id, "Unable to start chat; reserved tokens were released."))
+                self._publish(turn_id, self._fail_turn(db, turn_id, UNABLE_TO_START_MESSAGE))
                 self._publish(turn_id, None)
 
     def run_turn_sync(
@@ -234,7 +261,7 @@ class ChatTurnService:
     ) -> Dict[str, Any]:
         if not self._slots.acquire(blocking=False):
             with SessionLocal() as db:
-                return self._fail_turn(db, turn_id, "Chat capacity is full; reserved tokens were released.")
+                return self._fail_turn(db, turn_id, CAPACITY_FULL_MESSAGE)
         try:
             return self._workers.submit(
                 self._execute_turn, turn_id=turn_id, session_id=session_id,
@@ -242,7 +269,7 @@ class ChatTurnService:
             ).result()
         except Exception:
             with SessionLocal() as db:
-                return self._fail_turn(db, turn_id, "Unable to start chat; reserved tokens were released.")
+                return self._fail_turn(db, turn_id, UNABLE_TO_START_MESSAGE)
         finally:
             self._slots.release()
 
@@ -416,7 +443,8 @@ class ChatTurnService:
         return {
             "type": "error",
             "turn_id": turn_id,
-            "content": error_message,
+            # The raw text is stored above for admins; the user gets the safe text.
+            "content": user_facing_error(error_message),
         }
 
     def _execute_turn(

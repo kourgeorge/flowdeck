@@ -295,7 +295,8 @@ def test_failed_ai_call_fails_turn_and_releases_reservation(chat_db, monkeypatch
         reservation = db.get(ChatReservation, turn_id)
         roles = [m.role for m in db.query(ChatMessage).filter(ChatMessage.session_id == session_id).all()]
         assert result["type"] == "error"
-        assert result["content"] == expected_error
+        # The user gets the fixed text; the raw reason is kept on the row for admins.
+        assert result["content"] == "Sorry, something went wrong answering that. Please try again."
         assert turn.status == "failed"
         assert turn.error_message == expected_error
         assert reservation.settled is True
