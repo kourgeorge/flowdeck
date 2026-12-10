@@ -184,9 +184,13 @@ def _calculate_probability_distribution(
     # Calculate risk/reward metrics
     downside_risk_pct = ((current_price - p10) / current_price * 100) if current_price > 0 else 0
     upside_potential_pct = ((p90 - current_price) / current_price * 100) if current_price > 0 else 0
-    risk_reward_ratio = (upside_potential_pct / downside_risk_pct) if downside_risk_pct > 0 else 0
-    
-    return {
+    # At or below P10 there is no modelled downside, so upside/downside has
+    # no meaning. It used to come out as 0, which reads as "terrible
+    # risk/reward" for the best case; leave it None and flag why instead.
+    no_downside_to_p10 = downside_risk_pct <= 0
+    risk_reward_ratio = None if no_downside_to_p10 else upside_potential_pct / downside_risk_pct
+
+    result = {
         "p10": p10,
         "p25": p25,
         "p50": p50,
@@ -197,6 +201,9 @@ def _calculate_probability_distribution(
         "upside_potential_pct": upside_potential_pct,
         "risk_reward_ratio": risk_reward_ratio,
     }
+    if no_downside_to_p10:
+        result["no_downside_to_p10"] = True
+    return result
 
 
 def _interpret_scenarios(
@@ -254,8 +261,13 @@ def _interpret_scenarios(
     upside_capture_pct = ((bull - current_price) / current_price * 100) if current_price > 0 else 0
     
     # Calculate asymmetry ratio
-    asymmetry_ratio = (upside_capture_pct / abs(downside_protection_pct)) if downside_protection_pct != 0 else 0
-    
+    # At or below the bear value there is no modelled downside. Exactly at
+    # bear used to give 0 ("Unfavorable") and below bear used abs() to give a
+    # large "Favorable" ratio, both from a division with no real meaning.
+    # Leave the ratio None and say plainly what the numbers show.
+    no_downside_to_bear = downside_protection_pct <= 0
+    asymmetry_ratio = None if no_downside_to_bear else upside_capture_pct / downside_protection_pct
+
     # Build interpretation
     if market_implied_scenario == "bear":
         scenario_desc = "Market is pricing in the bear case, suggesting pessimism or risk aversion"
@@ -276,7 +288,12 @@ def _interpret_scenarios(
         growth_desc = "Market-implied growth not available"
     
     # Risk/reward assessment
-    if asymmetry_ratio > 2.0:
+    if no_downside_to_bear:
+        risk_reward_desc = (
+            f"Price is at or below the bear case: no modelled downside; "
+            f"upside to bull {upside_capture_pct:.1f}%"
+        )
+    elif asymmetry_ratio > 2.0:
         risk_reward_desc = "Favorable risk/reward with significant upside potential"
     elif asymmetry_ratio > 1.0:
         risk_reward_desc = "Positive risk/reward with moderate upside"
@@ -287,7 +304,7 @@ def _interpret_scenarios(
     
     interpretation = f"{scenario_desc}. {growth_desc}. {risk_reward_desc}."
     
-    return {
+    result = {
         "market_implied_scenario": market_implied_scenario,
         "market_implied_probability_pct": market_implied_probability_pct,
         "expected_return_pct": expected_return_pct,
@@ -296,6 +313,9 @@ def _interpret_scenarios(
         "asymmetry_ratio": asymmetry_ratio,
         "interpretation": interpretation,
     }
+    if no_downside_to_bear:
+        result["no_downside_to_bear"] = True
+    return result
 
 
 def _deterministic_score(current_discount_pct: float, conviction: str = "medium") -> int:

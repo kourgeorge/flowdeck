@@ -53,8 +53,25 @@ from langgraph.prebuilt import ToolNode
 
 from ai_engine.agent.state import AgentState
 from ai_engine.agent.llm_budget import LLMBudgetExceeded
+from ai_engine.processing.llm_json import parse_llm_json_object
 
 logger = logging.getLogger(__name__)
+
+# Shown to the user when a chat turn fails. Exception text from providers and
+# data services carries internal host names and ports (e.g. urllib3's
+# "HTTPConnectionPool(host='info-service.internal', port=8000)"), so it only
+# goes to the log. ai_engine must not import backend, so the text lives here;
+# backend/services/chat_turn_service.py keeps the same wording.
+CHAT_ERROR_MESSAGE = "Sorry, something went wrong answering that. Please try again."
+
+
+def chat_error_text(exc: BaseException) -> str:
+    """Text safe to send to the user for a failed chat turn."""
+    # LLMBudgetExceeded is raised only by our own BudgetedLLM with a fixed
+    # sentence that tells the user what to do, so it may pass through.
+    if isinstance(exc, LLMBudgetExceeded):
+        return str(exc)
+    return CHAT_ERROR_MESSAGE
 
 
 # ---------------------------------------------------------------------------
@@ -135,23 +152,18 @@ def _parse_json_object(response: Any, what: str) -> Dict[str, Any]:
     """
     Read an LLM reply that should be a single JSON object.
 
-    Models often wrap JSON in a ``` or ```json fence, so that is stripped
-    first. Raises (json.JSONDecodeError or ValueError) on bad JSON or on valid
-    JSON that isn't an object; callers catch this and fall back. `what` names
-    the reply in the error message, e.g. "plan reply".
+    Thin wrapper on parse_llm_json_object (shared with watchlist research) that
+    adds `what` (e.g. "plan reply") to the not-an-object error. Raises
+    json.JSONDecodeError on bad JSON or ValueError on non-object JSON; callers
+    catch this and fall back.
     """
     content = response.content if isinstance(response.content, str) else str(response.content)
-    content = content.strip()
-    if content.startswith("```"):
-        content = content.split("```")[1]
-        if content.startswith("json"):
-            content = content[4:]
-        content = content.strip()
-
-    result = json.loads(content)
-    if not isinstance(result, dict):
-        raise ValueError(f"{what} is not a JSON object: {type(result).__name__}")
-    return result
+    try:
+        return parse_llm_json_object(content)
+    except json.JSONDecodeError:
+        raise
+    except ValueError as exc:
+        raise ValueError(f"{what} is {exc}") from exc
 
 
 def _analyze_task_complexity(
@@ -1106,7 +1118,7 @@ class FlowDeckAgent:
                 event_queue.put(("end", None))
             except Exception as exc:
                 logger.exception("FlowDeckAgent.stream | graph thread error | user_id=%s | %s", user_id, exc)
-                event_queue.put(("error", str(exc)))
+                event_queue.put(("error", chat_error_text(exc)))
                 event_queue.put(("end", None))
 
         thread = threading.Thread(target=run_graph, daemon=True)
@@ -1226,4 +1238,4 @@ class FlowDeckAgent:
 
         except Exception as exc:
             logger.exception("FlowDeckAgent.stream | error | user_id=%s | %s", user_id, exc)
-            yield f"data: {json.dumps({'type': 'error', 'content': str(exc)})}\n\n"
+            yield f"data: {json.dumps({'type': 'error', 'content': chat_error_text(exc)})}\n\n"

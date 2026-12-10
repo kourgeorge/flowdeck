@@ -6,7 +6,6 @@ Uses sync HTTP (urllib) and existing report_agent LLM; no aiohttp dependency.
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 from pathlib import Path
@@ -18,6 +17,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from ai_engine import serpapi_client
+from ai_engine.processing.llm_json import parse_llm_json_object
 from pipeline_schemas import ThemeOutput, UserIntent, WebLearning, WebResearchOutput
 
 try:
@@ -124,22 +124,16 @@ Extract key learnings and generate follow-up questions. Return a JSON object wit
     from langchain_core.messages import HumanMessage
     response = llm.invoke([HumanMessage(content=prompt)])
     content = (getattr(response, "content", None) or str(response) or "").strip()
-    if "```json" in content:
-        content = content.split("```json")[1].split("```")[0]
-    elif "```" in content:
-        content = content.split("```")[1]
     try:
-        out = json.loads(content)
-        if not isinstance(out, dict):
-            # Valid JSON of the wrong shape (e.g. a bare list) carries no
-            # learnings we can trust; same outcome as unparseable JSON.
-            return {"learnings": [], "follow_up_questions": []}
-        return {
-            "learnings": out.get("learnings") or [],
-            "follow_up_questions": out.get("follow_up_questions") or [],
-        }
-    except json.JSONDecodeError:
+        out = parse_llm_json_object(content)
+    except ValueError:
+        # Unparseable JSON, or valid JSON of the wrong shape (e.g. a bare
+        # list), carries no learnings we can trust.
         return {"learnings": [], "follow_up_questions": []}
+    return {
+        "learnings": out.get("learnings") or [],
+        "follow_up_questions": out.get("follow_up_questions") or [],
+    }
 
 
 def run_web_research_sync(
