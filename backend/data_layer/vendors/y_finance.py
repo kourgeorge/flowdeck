@@ -5,6 +5,7 @@ from dateutil.relativedelta import relativedelta
 import yfinance as yf
 import pandas as pd
 
+from ai_engine.processing.numbers import to_finite_float
 from .yf_session import close_orphaned_price_history_session, get_yf_session
 from .quote import QuoteProviderUnavailable, _is_not_found_error
 
@@ -894,9 +895,9 @@ def _calendar_earnings_event(calendar, today):
 
     Yahoo gives one 'Earnings Date' when the company confirmed it and two when it is
     only an estimated window; the first date is used and the label says "est.".
+    A window counts as upcoming until its last date has passed: dropping it once the
+    first date slipped by left a stock mid-window with no upcoming earnings at all.
     """
-    import math
-
     # yfinance 0.2.63 returns a dict; anything else carries no usable date.
     if not isinstance(calendar, dict):
         return None
@@ -909,27 +910,19 @@ def _calendar_earnings_event(calendar, today):
     if not dates:
         return None
     dates.sort()
-    first = dates[0]
-    if first < today:
+    first, last = dates[0], dates[-1]
+    if last < today:
         return None
-    eps_val = None
-    eps_raw = calendar.get("Earnings Average")
-    if eps_raw is not None:
-        try:
-            fval = float(eps_raw)
-            if not math.isnan(fval) and not math.isinf(fval):
-                eps_val = fval
-        except (TypeError, ValueError):
-            pass
+    eps_val = to_finite_float(calendar.get("Earnings Average"))
     parts = []
-    if len(dates) > 1 and dates[-1] != first:
-        last = dates[-1]
+    if last != first:
         end = str(last.day) if last.month == first.month else f"{last:%b} {last.day}"
         parts.append(f"est. {first:%b} {first.day}-{end}")
     if eps_val is not None:
         parts.append(f"EPS est. ${eps_val:.2f}")
     label = f"Earnings ({'; '.join(parts)})" if parts else "Earnings"
-    return {"date": first.strftime("%Y-%m-%d"), "type": "earnings", "label": label, "eps_estimate": eps_val}
+    event_date = max(first, today)
+    return {"date": event_date.strftime("%Y-%m-%d"), "type": "earnings", "label": label, "eps_estimate": eps_val}
 
 
 def get_future_events(ticker: str) -> dict:
@@ -938,7 +931,6 @@ def get_future_events(ticker: str) -> dict:
     Raises when Yahoo can't be reached. An empty ``events`` list means Yahoo answered
     and there really is nothing scheduled.
     """
-    import math
     from datetime import timezone
 
     ticker = ticker.upper()
@@ -976,25 +968,12 @@ def get_future_events(ticker: str) -> dict:
         ed = t.get_earnings_dates(limit=12)
         if ed is not None and not ed.empty:
             for idx, row in ed.iterrows():
-                d = idx
-                if hasattr(d, "tz_localize") and d.tzinfo is not None:
-                    d = d.tz_localize(None)
-                if hasattr(d, "date"):
-                    d = d.date()
-                if d < today:
+                d = _to_date(idx)
+                if d is None or d < today:
                     continue
                 date_str = d.strftime("%Y-%m-%d") if hasattr(d, "strftime") else str(d)
-                eps_est = row.get("EPS Estimate")
-                label = "Earnings"
-                eps_val = None
-                if eps_est is not None:
-                    try:
-                        fval = float(eps_est)
-                        if not math.isnan(fval):
-                            eps_val = fval
-                            label = f"Earnings (EPS est. ${fval:.2f})"
-                    except (TypeError, ValueError):
-                        pass
+                eps_val = to_finite_float(row.get("EPS Estimate"))
+                label = f"Earnings (EPS est. ${eps_val:.2f})" if eps_val is not None else "Earnings"
                 events.append({"date": date_str, "type": "earnings", "label": label, "eps_estimate": eps_val})
     except Exception as exc:
         # Returning just the ex-dividend date here would read as "no earnings

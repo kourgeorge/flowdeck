@@ -74,12 +74,32 @@ def test_past_calendar_date_is_dropped(monkeypatch):
     assert y_finance.get_future_events("abc")["events"] == []
 
 
+def test_estimated_window_in_progress_is_kept(monkeypatch):
+    # Yahoo's window has started but not ended: earnings are still upcoming.
+    _install(monkeypatch, calendar={"Earnings Date": [TODAY - timedelta(days=1), TODAY + timedelta(days=3)]})
+    (event,) = y_finance.get_future_events("abc")["events"]
+    assert event["type"] == "earnings"
+    assert event["date"] == TODAY.isoformat()
+    assert "est." in event["label"]
+
+
 def test_empty_calendar_falls_back_to_future_history_row(monkeypatch):
     _install(monkeypatch, calendar={}, history=_history([-100, 20]))
     (event,) = y_finance.get_future_events("abc")["events"]
     assert event["date"] == (TODAY + timedelta(days=20)).isoformat()
     assert event["type"] == "earnings"
     assert event["eps_estimate"] == 1.5
+
+
+@pytest.mark.parametrize("eps", [float("inf"), float("nan")])
+def test_history_fallback_non_finite_eps_gives_plain_label(monkeypatch, eps):
+    # An inf estimate used to slip through and print "Earnings (EPS est. $inf)".
+    history = _history([20])
+    history["EPS Estimate"] = [eps]
+    _install(monkeypatch, calendar={}, history=history)
+    (event,) = y_finance.get_future_events("abc")["events"]
+    assert event["eps_estimate"] is None
+    assert event["label"] == "Earnings"
 
 
 def test_calendar_that_raises_gives_unavailable_marker(monkeypatch):
