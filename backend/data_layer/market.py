@@ -269,7 +269,9 @@ class MarketDataLayer:
                       lambda: yf_get_financial_charts(ticker, freq=freq))
 
     def get_ticker_data(self, ticker: str, start_date: str, end_date: str) -> str:
-        return _cached(f"ticker_data:{ticker.upper()}:{start_date}:{end_date}", DATA_CACHE_TTL_STOCK_DATA,
+        # Raises on a Yahoo outage instead of answering "No data found" (T-272); v2 skips the
+        # "No data found" v1 cached when yfinance hid a failed request behind an empty table.
+        return _cached(f"ticker_data:v2:{ticker.upper()}:{start_date}:{end_date}", DATA_CACHE_TTL_STOCK_DATA,
                       lambda: interface_get_ticker_data(ticker, start_date, end_date))
 
     def get_analyst_recommendations(self, ticker: str) -> Dict[str, Any]:

@@ -40,13 +40,23 @@ class StockDataTool(BaseTool):
     spec = _STOCK_DATA_SPEC
 
     def execute(self, ctx: ExecutionContext, *, ticker: str, **_) -> ToolResult:
+        from ai_engine.tradingagents.agents.utils.core_stock_tools import (
+            PRICE_HISTORY_OUTAGE_TEXT,
+            PriceHistoryUnavailable,
+            fetch_ticker_data,
+        )
+        from ai_engine.tradingagents.datasources.info_service_client import require_info_service
+
         try:
-            from ai_engine.tradingagents.agents.utils.core_stock_tools import get_ticker_data
+            require_info_service()
             today = datetime.date.today()
             start = (today - datetime.timedelta(days=30)).isoformat()
             end = today.isoformat()
-            data = get_ticker_data.invoke({"symbol": ticker.upper(), "start_date": start, "end_date": end})
+            data = fetch_ticker_data(ticker.upper(), start, end)
             return ToolResult(ok=True, data=data)
+        except PriceHistoryUnavailable:
+            # Backend 503 on a Yahoo outage (T-272): not "no price data".
+            return ToolResult(ok=False, error={"code": "DATA_UNAVAILABLE", "message": PRICE_HISTORY_OUTAGE_TEXT})
         except Exception as exc:
             return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
 
@@ -100,18 +110,24 @@ class HistoricalPricesTool(BaseTool):
         end_date: str,
         **_,
     ) -> ToolResult:
+        from ai_engine.tradingagents.agents.utils.core_stock_tools import (
+            PRICE_HISTORY_OUTAGE_TEXT,
+            PriceHistoryUnavailable,
+        )
+
         try:
             data = _fetch_historical_prices(ticker, start_date, end_date)
             return ToolResult(ok=True, data=data)
+        except PriceHistoryUnavailable:
+            # Backend 503 on a Yahoo outage (T-272): not "no price data".
+            return ToolResult(ok=False, error={"code": "DATA_UNAVAILABLE", "message": PRICE_HISTORY_OUTAGE_TEXT})
         except Exception as exc:
             return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
 
 
 def _fetch_historical_prices(ticker: str, start_date: str, end_date: str) -> str:
-    from ai_engine.tradingagents.datasources.info_service_client import (
-        get_ticker_data,
-        require_info_service,
-    )
+    from ai_engine.tradingagents.agents.utils.core_stock_tools import fetch_ticker_data as get_ticker_data
+    from ai_engine.tradingagents.datasources.info_service_client import require_info_service
 
     require_info_service()
     ticker_upper = ticker.strip().upper()

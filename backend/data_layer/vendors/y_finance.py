@@ -4,7 +4,7 @@ from datetime import datetime
 from dateutil.relativedelta import relativedelta
 import yfinance as yf
 import pandas as pd
-from yfinance.exceptions import YFDataException
+from yfinance.exceptions import YFDataException, YFInvalidPeriodError, YFTickerMissingError
 
 from ai_engine.processing.numbers import to_finite_float
 from .yf_session import close_orphaned_price_history_session, get_yf_session
@@ -50,6 +50,24 @@ def _quote_summary_module(ticker_obj: Any, module: str) -> dict:
         raise _YahooEmptyError(f"quoteSummary {module} returned no result: {error or result!r}")
     return results[0].get(module) or {}
 
+def _check_chart_reachable(ticker_obj: Any) -> None:
+    """Raise unless Yahoo's chart endpoint answers for this symbol (any non-5xx, non-429 reply).
+
+    Only called after history() said "possibly delisted", to tell a real empty answer from a
+    request that failed inside yfinance (see get_YFin_data_online)."""
+    from yfinance.const import _BASE_URL_
+
+    symbol = str(getattr(ticker_obj, "ticker", "") or "").upper()
+    response = ticker_obj._data.get(
+        url=f"{_BASE_URL_}/v8/finance/chart/{symbol}", params={"range": "1d", "interval": "1d"}, timeout=10
+    )
+    status = getattr(response, "status_code", None)
+    if response is None or status == 429 or (isinstance(status, int) and status >= 500):
+        raise _YahooEmptyError(f"chart request for {symbol} answered HTTP {status}")
+    if "Will be right back" in (getattr(response, "text", "") or ""):
+        raise _YahooEmptyError(f"chart request for {symbol}: Yahoo Finance is down")
+
+
 # Make stockstats import optional - only needed for technical indicators
 try:
     from .stockstats_utils import StockstatsUtils
@@ -79,9 +97,26 @@ def get_YFin_data_online(
     # Create ticker object
     ticker = yf.Ticker(symbol.upper(), session=get_yf_session())
 
-    # Fetch historical data for the specified date range
-    data = ticker.history(start=start_date, end=end_date)
-    close_orphaned_price_history_session(ticker)
+    # raise_errors=True: by default yfinance 0.2.63 logs a failed chart request and hands
+    # back an empty table, so a Yahoo outage came out as "No data found", was cached for
+    # 15 min and served as a 200 that agents read as "no price history" (T-272).
+    try:
+        data = ticker.history(start=start_date, end=end_date, raise_errors=True)
+    except (YFTickerMissingError, YFInvalidPeriodError) as e:
+        # yfinance raises "possibly delisted" both for a real empty range and when Yahoo
+        # was unreachable: its timezone lookup swallows the connection error and returns
+        # None, and a 5xx JSON body also ends up here. Ask Yahoo once more to tell them apart.
+        try:
+            _check_chart_reachable(ticker)
+        except Exception as probe_exc:
+            raise _provider_unavailable("price history", symbol, probe_exc) from e
+        data = pd.DataFrame()
+    except Exception as e:
+        if not _is_not_found_error(e):
+            raise _provider_unavailable("price history", symbol, e) from e
+        data = pd.DataFrame()
+    finally:
+        close_orphaned_price_history_session(ticker)
 
     # Check if data is empty
     if data.empty:

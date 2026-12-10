@@ -19,6 +19,7 @@ from .alpha_vantage import (
     get_news as get_alpha_vantage_news
 )
 from .alpha_vantage_common import AlphaVantageRateLimitError
+from .quote import QuoteProviderUnavailable
 
 # Configuration and routing logic
 from .config import get_config
@@ -201,6 +202,7 @@ def _route(method: str, *args, **kwargs):
     any_primary_vendor_attempted = False
     successful_vendor = None
     vendor_errors = []  # Track errors for better error messages
+    provider_unavailable = None  # first "provider down" error, re-raised if nothing else answers
 
     for vendor in fallback_vendors:
         if vendor not in VENDOR_METHODS[method]:
@@ -244,6 +246,8 @@ def _route(method: str, *args, **kwargs):
                 # Continue to next vendor for fallback
                 continue
             except Exception as e:
+                if isinstance(e, QuoteProviderUnavailable) and provider_unavailable is None:
+                    provider_unavailable = e
                 # Log error but continue with other implementations
                 error_msg = f"{impl_func.__name__} from vendor '{vendor_name}' failed: {type(e).__name__}: {str(e)}"
                 logger.warning("FAILED: %s", error_msg)
@@ -278,6 +282,10 @@ def _route(method: str, *args, **kwargs):
     # Final result summary
     if not results:
         logger.error("FAILURE: All %s vendor attempts failed for method '%s'", vendor_attempt_count, method)
+        # Yahoo down with no other vendor answering (e.g. no Alpha Vantage key) must reach the
+        # routers as the provider-down error so they answer a retryable 503, not a 500 (T-272).
+        if provider_unavailable is not None:
+            raise provider_unavailable
         # Propagate failure so the data cache never stores an outage as news.
         error_details = "\n".join(f"  - {err}" for err in vendor_errors) if vendor_errors else "  (No detailed error information available)"
         error_message = (

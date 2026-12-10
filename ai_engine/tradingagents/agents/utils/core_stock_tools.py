@@ -3,10 +3,34 @@ from typing import Annotated
 import json
 
 from ...datasources.info_service_client import (
+    _is_outage,
     get_ticker_data as get_ticker_data_via_service,
     get_quote,
     require_info_service,
 )
+
+PRICE_HISTORY_OUTAGE_TEXT = (
+    "Price history could not be loaded right now (data provider unavailable). "
+    "This does not mean the stock has no price data; do not read it as no data or "
+    "draw conclusions about price movement from this."
+)
+
+
+class PriceHistoryUnavailable(RuntimeError):
+    """The backend answered 5xx (its 503 for a Yahoo outage, T-272) or could not be reached."""
+
+
+def fetch_ticker_data(symbol: str, start_date: str, end_date: str) -> str:
+    """OHLCV text from the backend; raises PriceHistoryUnavailable on an outage.
+
+    Before T-272 a Yahoo outage came back as "No data found ..." with a 200, so agents and
+    chat read it as "this stock has no price history". The backend now answers 503."""
+    try:
+        return get_ticker_data_via_service(symbol, start_date, end_date)
+    except Exception as exc:
+        if _is_outage(exc):
+            raise PriceHistoryUnavailable(f"price history for {symbol.upper()}: {exc}") from exc
+        raise
 
 
 @tool
@@ -26,7 +50,10 @@ def get_ticker_data(
         str: A formatted dataframe containing the ticker price data for the specified ticker symbol in the specified date range.
     """
     require_info_service()
-    return get_ticker_data_via_service(symbol, start_date, end_date)
+    try:
+        return fetch_ticker_data(symbol, start_date, end_date)
+    except PriceHistoryUnavailable:
+        return PRICE_HISTORY_OUTAGE_TEXT
 
 
 @tool

@@ -481,7 +481,9 @@ async def data_ticker_data(
 ):
     """Get OHLCV time series as text (for agents). Returns CSV-like string."""
     await _ensure_ticker_exists(ticker)
-    data = await asyncio.to_thread(_gateway().get_ticker_data, ticker, start_date, end_date)
+    # Yahoo failing mid-history raises (T-272); before, it came back as "No data found"
+    # with a 200 and agents read the outage as "this stock has no price history".
+    data = await _fundamentals_or_503(_gateway().get_ticker_data, ticker, start_date, end_date)
     return {"ticker": ticker.upper(), "start_date": start_date, "end_date": end_date, "data": data}
 
 
