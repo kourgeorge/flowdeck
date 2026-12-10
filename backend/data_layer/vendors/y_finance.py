@@ -869,6 +869,69 @@ def get_fund_info(ticker: str) -> dict:
     return out
 
 
+def _to_date(value):
+    if value is None:
+        return None
+    if hasattr(value, "tz_localize") and getattr(value, "tzinfo", None) is not None:
+        value = value.tz_localize(None)
+    if isinstance(value, datetime):
+        return value.date()
+    if hasattr(value, "date") and callable(value.date):
+        try:
+            return value.date()
+        except TypeError:
+            pass
+    if hasattr(value, "year") and hasattr(value, "month") and hasattr(value, "day"):
+        return value
+    try:
+        return datetime.strptime(str(value)[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def _calendar_earnings_event(calendar, today):
+    """Build the next earnings event from Ticker.calendar, or None if it has no future date.
+
+    Yahoo gives one 'Earnings Date' when the company confirmed it and two when it is
+    only an estimated window; the first date is used and the label says "est.".
+    """
+    import math
+
+    # yfinance 0.2.63 returns a dict; anything else carries no usable date.
+    if not isinstance(calendar, dict):
+        return None
+    raw = calendar.get("Earnings Date")
+    if raw is None:
+        return None
+    if not isinstance(raw, (list, tuple)):
+        raw = [raw]
+    dates = [d for d in (_to_date(x) for x in raw) if d is not None]
+    if not dates:
+        return None
+    dates.sort()
+    first = dates[0]
+    if first < today:
+        return None
+    eps_val = None
+    eps_raw = calendar.get("Earnings Average")
+    if eps_raw is not None:
+        try:
+            fval = float(eps_raw)
+            if not math.isnan(fval) and not math.isinf(fval):
+                eps_val = fval
+        except (TypeError, ValueError):
+            pass
+    parts = []
+    if len(dates) > 1 and dates[-1] != first:
+        last = dates[-1]
+        end = str(last.day) if last.month == first.month else f"{last:%b} {last.day}"
+        parts.append(f"est. {first:%b} {first.day}-{end}")
+    if eps_val is not None:
+        parts.append(f"EPS est. ${eps_val:.2f}")
+    label = f"Earnings ({'; '.join(parts)})" if parts else "Earnings"
+    return {"date": first.strftime("%Y-%m-%d"), "type": "earnings", "label": label, "eps_estimate": eps_val}
+
+
 def get_future_events(ticker: str) -> dict:
     """Get upcoming earnings and ex-dividend dates from yfinance.
 
@@ -897,8 +960,20 @@ def get_future_events(ticker: str) -> dict:
             ex_date = datetime.fromtimestamp(ex_ts).date()
         if ex_date >= today:
             events.append({"date": ex_date.strftime("%Y-%m-%d"), "type": "ex_dividend", "label": "Ex-dividend date"})
+    if _is_fund_like(info):
+        return {"ticker": ticker, "events": events, "count": len(events)}
+    # Ticker.calendar first: as of yfinance 0.2.63 get_earnings_dates only holds
+    # history (AAPL/MSFT/NVDA all ended in 2025), so reading it alone left every
+    # stock with "no upcoming earnings" and earnings_upcoming never fired.
     try:
-        ed = None if _is_fund_like(info) else t.get_earnings_dates(limit=12)
+        cal_event = _calendar_earnings_event(t.calendar, today)
+    except Exception as exc:
+        raise RuntimeError(f"Upcoming earnings dates could not be loaded: {type(exc).__name__}: {exc}") from exc
+    if cal_event is not None:
+        events.append(cal_event)
+        return {"ticker": ticker, "events": events, "count": len(events)}
+    try:
+        ed = t.get_earnings_dates(limit=12)
         if ed is not None and not ed.empty:
             for idx, row in ed.iterrows():
                 d = idx

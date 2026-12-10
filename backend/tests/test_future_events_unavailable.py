@@ -40,6 +40,7 @@ def _empty_calendar_ticker(monkeypatch):
     class FakeTicker:
         def __init__(self, *args, **kwargs):
             self.info = {"quoteType": "EQUITY"}
+            self.calendar = {}
 
         def get_earnings_dates(self, limit=12):
             return pd.DataFrame()
@@ -58,6 +59,7 @@ def test_get_future_events_raises_when_earnings_dates_fail(monkeypatch):
     class FakeTicker:
         def __init__(self, *args, **kwargs):
             self.info = {"quoteType": "EQUITY"}
+            self.calendar = {}
 
         def get_earnings_dates(self, limit=12):
             raise TimeoutError("yahoo timed out")
@@ -261,7 +263,7 @@ def test_successful_reply_has_available_true_fresh_and_cached(monkeypatch, fresh
     fresh = layer.get_future_events("ABC")
     assert fresh["available"] is True
 
-    # A payload cached under v2 before the field existed still comes back with it.
+    # A payload cached before the field existed still comes back with it.
     data_cache.clear_cache()
     calls = {"n": 0}
 

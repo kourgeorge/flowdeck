@@ -275,9 +275,10 @@ class MarketDataLayer:
 
     def get_future_events(self, ticker: str) -> Dict[str, Any]:
         # yf_get_future_events raises when Yahoo fails, and the cache never stores an
-        # exception, so the next call retries. v2 skips the "no events" payloads that
-        # v1 cached from failed fetches.
-        result = _cached(f"future_events:v2:{ticker.upper()}", DATA_CACHE_TTL_ANALYST, lambda: yf_get_future_events(ticker))
+        # exception, so the next call retries. v2 skipped the "no events" payloads that
+        # v1 cached from failed fetches; v3 skips the empty earnings that v2 cached
+        # while earnings were read only from Yahoo's stale earnings history.
+        result = _cached(f"future_events:v3:{ticker.upper()}", DATA_CACHE_TTL_ANALYST, lambda: yf_get_future_events(ticker))
         # The docs promise available: true on success, matching the failure marker's
         # available: False. Added here, after the cache, so payloads already stored
         # under v2 without the field get it too. Copy so the cached dict isn't mutated.
