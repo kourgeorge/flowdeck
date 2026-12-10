@@ -1,0 +1,150 @@
+import json
+import math
+
+import pytest
+
+from ai_engine.tradingagents.agents.trader import trader as trader_mod
+from ai_engine.tradingagents.agents.trader.trader import (
+    TpsEntry,
+    TpsPlan,
+    TpsRisk,
+    TpsTakeProfit,
+    TraderOutput,
+    create_trader,
+)
+
+
+class _FakeStructured:
+    def __init__(self, output):
+        self._output = output
+
+    def invoke(self, messages, config=None):
+        return self._output
+
+
+class _FakeLLM:
+    """Stands in for a chat model: its structured output always returns a fixed TraderOutput."""
+
+    def __init__(self, output):
+        self._output = output
+        self.messages = None
+
+    def with_structured_output(self, schema, **kwargs):
+        outer = self
+
+        class _Capture(_FakeStructured):
+            def invoke(self, messages, config=None):
+                outer.messages = messages
+                return outer._output
+
+        return _Capture(self._output)
+
+    def invoke(self, messages):  # pragma: no cover - fallback path should not run
+        raise AssertionError("structured output path should have been used")
+
+
+class _FakeMemory:
+    def get_memories(self, situation, n_matches=2):
+        return []
+
+
+def _output(entry=150.0, stop=140.0, tp1="165 sell 50%", side="long", rec="BUY"):
+    return TraderOutput(
+        trader_investment_plan="Buy on strength with a tight stop.",
+        recommendation=rec,
+        tps_plan=TpsPlan(
+            instrument="ACME",
+            timeframe="1D",
+            side=side,
+            entry=TpsEntry(near=entry),
+            risk=TpsRisk(max_loss="1%", stop=stop),
+            take_profit=TpsTakeProfit(tp1=tp1),
+        ),
+        key_takeaways=["Momentum is improving."],
+    )
+
+
+def _run(monkeypatch, output, quote=None, quote_error=None):
+    monkeypatch.setattr(trader_mod, "require_info_service", lambda: None)
+
+    def fake_get_quote(ticker):
+        if quote_error is not None:
+            raise quote_error
+        return quote
+
+    monkeypatch.setattr(trader_mod, "get_quote", fake_get_quote)
+    llm = _FakeLLM(output)
+    node = create_trader(llm, _FakeMemory())
+    state = {
+        "company_of_interest": "ACME",
+        "investment_plan": "The team favours a long position.",
+        "events_report": "",
+    }
+    return node(state), llm
+
+
+def _step_extra(out):
+    return out["report_steps_by_report"]["trader_investment_plan"][0]["extra"]
+
+
+def test_coherent_long_plan_with_live_price_is_published(monkeypatch):
+    out, llm = _run(
+        monkeypatch,
+        _output(),
+        quote={"current_price": 151.0, "currency": "USD"},
+    )
+    plan = json.loads(out["trader_tps_plan"])
+    assert plan["side"] == "long"
+    assert plan["entry"]["near"] == 150.0
+    assert plan["risk"]["stop"] == 140.0
+    assert plan["take_profit"]["tp1"] == "165 sell 50%"
+    assert out["trader_recommendation"] == "BUY"
+    assert "withheld" not in out["trader_investment_plan"].lower()
+    assert not any("withheld" in t.lower() for t in out["trader_key_takeaways"])
+    assert "CURRENT MARKET PRICE: 151 USD" in llm.messages[1]["content"]
+    assert _step_extra(out)["tps_sanity_warnings"] is None
+
+
+@pytest.mark.parametrize(
+    "quote, quote_error",
+    [
+        (None, RuntimeError("info service down")),
+        ({"current_price": math.nan, "currency": "USD"}, None),
+        ({"current_price": 0, "currency": "USD"}, None),
+        ({"current_price": -5, "currency": "USD"}, None),
+        ({"current_price": None}, None),
+    ],
+    ids=["quote_down", "nan", "zero", "negative", "missing"],
+)
+def test_no_live_price_withholds_plan(monkeypatch, quote, quote_error):
+    out, llm = _run(monkeypatch, _output(), quote=quote, quote_error=quote_error)
+    assert not out["trader_tps_plan"]
+    assert out["trader_recommendation"] == "BUY"
+    assert "Trade plan withheld: no live price" in out["trader_investment_plan"]
+    assert any("Trade plan withheld" in t for t in out["trader_key_takeaways"])
+    prompt = llm.messages[1]["content"]
+    assert "CURRENT MARKET PRICE: unavailable" in prompt
+    assert "nan" not in prompt.split("CURRENT MARKET PRICE:")[1].split("\n")[0]
+    extra = _step_extra(out)
+    assert extra["tps_plan"] is None
+    assert extra["current_price"] is None
+    assert "no live price" in extra["tps_withheld_reason"]
+
+
+def test_incoherent_long_plan_is_withheld_with_both_reasons(monkeypatch):
+    out, _ = _run(
+        monkeypatch,
+        _output(entry=150.0, stop=160.0, tp1="140 sell 50%"),
+        quote={"current_price": 151.0, "currency": "USD"},
+    )
+    assert not out["trader_tps_plan"]
+    assert out["trader_recommendation"] == "BUY"
+    report = out["trader_investment_plan"]
+    assert "Trade plan withheld:" in report
+    assert "long stop 160 is not below entry 150" in report
+    assert "long take-profit tp1 140 is not above entry 150" in report
+    extra = _step_extra(out)
+    assert extra["tps_plan"] is None
+    assert len(extra["tps_sanity_warnings"]) == 2
+    # The narrative the LLM wrote is kept; only the plan is held back.
+    assert report.startswith("Buy on strength with a tight stop.")

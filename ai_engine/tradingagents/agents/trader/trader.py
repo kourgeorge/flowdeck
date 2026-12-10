@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessage, BaseMessage
 from pydantic import BaseModel, Field
 
 from ai_engine.llm_provider import structured_output
+from ai_engine.processing.numbers import to_positive_price
 
 from ..analysts.helpers import _UsageCaptureCallback, _capture_usage
 from ..utils.trace_utils import make_agent_step
@@ -230,9 +231,11 @@ def create_trader(llm, memory):
         try:
             require_info_service()
             quote = get_quote(company_name) or {}
-            cp = quote.get("current_price")
+            # A NaN or 0 quote used to be printed as "CURRENT MARKET PRICE: nan USD" and the
+            # plan anchored on it; treat anything that is not a positive finite number as no price.
+            cp = to_positive_price(quote.get("current_price"))
             if cp is not None:
-                current_price = float(cp)
+                current_price = cp
                 currency = (quote.get("currency") or "").strip()
                 as_of = quote.get("last_update_time")
                 price_line = (
@@ -299,6 +302,7 @@ def create_trader(llm, memory):
         recommendation = None
         tps_plan_yaml = ""
         tps_sanity_warnings: List[str] = []
+        tps_withheld_reason: Optional[str] = None
         usage_meta = None
         usage_cb = _UsageCaptureCallback()
         try:
@@ -311,20 +315,33 @@ def create_trader(llm, memory):
                 usage_meta = _capture_usage(usage_cb.last_message, llm)
             recommendation = getattr(structured_response, "recommendation", None)
             tps_obj = getattr(structured_response, "tps_plan", None)
-            if tps_obj is not None:
-                tps_plan_yaml = _tps_to_json(tps_obj)
-                tps_sanity_warnings = _tps_sanity_warnings(tps_obj, current_price)
-                if tps_sanity_warnings:
-                    logger.warning(
-                        f"[Trader] TPS plan for {company_name} may be inconsistent "
-                        f"(current price {current_price}): {'; '.join(tps_sanity_warnings)}"
-                    )
             trader_key_takeaways = list(
                 getattr(structured_response, "key_takeaways", None) or []
             )[:5]
             trader_key_takeaways = [
                 str(t).strip() for t in trader_key_takeaways if str(t).strip()
             ]
+            if tps_obj is not None:
+                tps_sanity_warnings = _tps_sanity_warnings(tps_obj, current_price)
+                # Refuse rather than guess: a plan built without a live price has levels the
+                # model invented (the schema forces a stop even when told not to), and a plan
+                # whose stop/target point the wrong way would lose money if followed. Both
+                # used to be published with the warnings only in the log.
+                withheld_reasons = ([] if current_price is not None else ["no live price"])
+                withheld_reasons += tps_sanity_warnings
+                if withheld_reasons:
+                    tps_withheld_reason = "; ".join(withheld_reasons)
+                    logger.warning(
+                        f"[Trader] Withholding TPS plan for {company_name} "
+                        f"(current price {current_price}): {tps_withheld_reason}"
+                    )
+                    withheld_line = f"Trade plan withheld: {tps_withheld_reason}"
+                    trader_investment_plan = (
+                        f"{trader_investment_plan.rstrip()}\n\n{withheld_line}"
+                    )
+                    trader_key_takeaways = [withheld_line] + trader_key_takeaways[:4]
+                else:
+                    tps_plan_yaml = _tps_to_json(tps_obj)
             result_message = AIMessage(content=trader_investment_plan)
         except Exception:
             raw_result = llm.invoke(messages)
@@ -363,6 +380,7 @@ def create_trader(llm, memory):
                             "key_takeaways": trader_key_takeaways,
                             "current_price": current_price,
                             "tps_sanity_warnings": tps_sanity_warnings or None,
+                            "tps_withheld_reason": tps_withheld_reason,
                         },
                     )
                 ]
