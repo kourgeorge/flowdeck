@@ -166,7 +166,9 @@ class MarketDataLayer:
         return {k.replace("quote:", ""): raw[k] for k in raw}
 
     def get_historical(self, ticker: str, period: str = "6mo", interval: str = "1d") -> Dict[str, Any]:
-        return _cached(f"historical:{ticker.upper()}:{period}:{interval}", DATA_CACHE_TTL_HISTORICAL,
+        # Raises on a Yahoo outage instead of answering count 0 (T-274); v2 skips the empty
+        # answers v1 cached when yfinance hid a failed request behind an empty table.
+        return _cached(f"historical:v2:{ticker.upper()}:{period}:{interval}", DATA_CACHE_TTL_HISTORICAL,
                       lambda: yf_get_historical(ticker, period=period, interval=interval))
 
     def get_news(self, ticker: str, lookback_days: int = 7) -> Dict[str, Any]:

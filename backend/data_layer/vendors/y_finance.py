@@ -1260,23 +1260,38 @@ def get_historical_app_format(ticker: str, period: str = "6mo", interval: str = 
     intraday_intervals = ("1m", "2m", "5m", "15m", "30m", "60m")
     use_last_trading_day = period == "1d" and interval in intraday_intervals
     ticker_obj = None
+    empty = {"ticker": ticker, "period": period, "interval": interval, "data": [], "count": 0}
     try:
         ticker_obj = yf.Ticker(ticker, session=get_yf_session())
+        # raise_errors=True, as in get_YFin_data_online (T-272): without it a Yahoo outage came
+        # back as an empty table, was cached for 15 min as count 0 and every chart, the event
+        # score, watchlist updates and the briefing read it as "no bars" (T-274).
         if use_last_trading_day:
             today = date.today()
             last_close = today - timedelta(days=3) if today.weekday() == 0 else today - timedelta(days=1)
             start = last_close.strftime("%Y-%m-%d")
             end = (last_close + timedelta(days=1)).strftime("%Y-%m-%d")
-            hist = ticker_obj.history(start=start, end=end, interval=interval)
+            hist = ticker_obj.history(start=start, end=end, interval=interval, raise_errors=True)
         else:
-            hist = ticker_obj.history(period=period, interval=interval)
-    except Exception:
-        return {"ticker": ticker, "period": period, "interval": interval, "data": [], "count": 0}
+            hist = ticker_obj.history(period=period, interval=interval, raise_errors=True)
+    except (YFTickerMissingError, YFInvalidPeriodError) as e:
+        # "Possibly delisted" also covers a request that failed inside yfinance; ask Yahoo
+        # once more before calling the range empty (see get_YFin_data_online).
+        try:
+            if ticker_obj is not None:
+                _check_chart_reachable(ticker_obj)
+        except Exception as probe_exc:
+            raise _provider_unavailable("price history", ticker, probe_exc) from e
+        return empty
+    except Exception as e:
+        if not _is_not_found_error(e):
+            raise _provider_unavailable("price history", ticker, e) from e
+        return empty
     finally:
         if ticker_obj is not None:
             close_orphaned_price_history_session(ticker_obj)
     if hist.empty:
-        return {"ticker": ticker, "period": period, "interval": interval, "data": [], "count": 0}
+        return empty
     data = []
     for date_idx, row in hist.iterrows():
         d = date_idx

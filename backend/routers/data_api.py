@@ -465,7 +465,8 @@ async def data_historical(
 ):
     """Get historical OHLCV price data."""
     await _ensure_ticker_exists(ticker)
-    return await asyncio.to_thread(_gateway().get_historical, ticker, period, interval)
+    # Yahoo failing mid-history raises (T-274); before, charts got a 200 with count 0.
+    return await _fundamentals_or_503(_gateway().get_historical, ticker, period, interval)
 
 
 @market_data_router.get(
