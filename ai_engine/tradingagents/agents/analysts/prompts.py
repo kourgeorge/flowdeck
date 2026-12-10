@@ -809,6 +809,7 @@ Use the numeric outputs from `calculate_multi_method_valuation` directly. If the
 16. **valuation_sensitivity**: Object with enhanced format including `parameter_name`, `base_value`, `delta_absolute`, `delta_percent`, `low_value`, `high_value`, `fair_value_low`, `fair_value_high`, `fair_value_range_pct` for each parameter
 17. **probability_distribution**: Object with P10/P25/P50/P75/P90, expected_value, downside_risk_pct, upside_potential_pct, risk_reward_ratio (copy from `probability_distribution`). If the tool returned it empty, write null; never fill it in.
 18. **scenario_interpretation**: Object with market_implied_scenario, market_implied_probability_pct, expected_return_pct, downside_protection_pct, upside_capture_pct, asymmetry_ratio, interpretation (copy from `scenario_interpretation`). If the tool returned it empty, write null; never fill it in.
+   A null `risk_reward_ratio` or `asymmetry_ratio` (with `no_downside_to_p10` / `no_downside_to_bear` true) means "no modelled downside at this price": copy the null and the flag, never write 0, and in the report text say there is no modelled downside at this price instead of quoting a ratio or calling the risk/reward unfavorable.
 
 **CRITICAL FOR valuation_key_assumptions:**
 - These assumptions are the ONLY place where data sources and limitations are documented

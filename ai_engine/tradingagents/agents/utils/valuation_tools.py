@@ -619,8 +619,12 @@ def calculate_multi_method_valuation_data(
                 "expected_value": fair_value_base,
                 "downside_risk_pct": ((current_price - fair_value_bear) / current_price * 100) if current_price > 0 else 0,
                 "upside_potential_pct": ((fair_value_bull - current_price) / current_price * 100) if current_price > 0 else 0,
-                "risk_reward_ratio": 1.0,
+                # The ratio was never computed here; a hard-coded 1.0 read as
+                # "balanced" whatever the numbers were. Leave it None.
+                "risk_reward_ratio": None,
             }
+            if probability_distribution["downside_risk_pct"] <= 0:
+                probability_distribution["no_downside_to_p10"] = True
 
         # Interpret scenarios with market expectations
         try:
@@ -640,9 +644,12 @@ def calculate_multi_method_valuation_data(
                 "expected_return_pct": ((fair_value_base - current_price) / current_price * 100) if current_price > 0 else 0,
                 "downside_protection_pct": ((current_price - fair_value_bear) / current_price * 100) if current_price > 0 else 0,
                 "upside_capture_pct": ((fair_value_bull - current_price) / current_price * 100) if current_price > 0 else 0,
-                "asymmetry_ratio": 1.0,
+                # Same as above: not computed, so None rather than a made-up 1.0.
+                "asymmetry_ratio": None,
                 "interpretation": f"Scenario interpretation calculation failed: {str(e)}. Using simplified analysis."
             }
+            if scenario_interpretation["downside_protection_pct"] <= 0:
+                scenario_interpretation["no_downside_to_bear"] = True
 
     debt_ratio_text = (
         "debt ratio unknown, no total debt reported"
