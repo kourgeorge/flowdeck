@@ -718,7 +718,10 @@ def get_insider_transactions_app_format(ticker: str, limit: int = 50) -> dict:
     try:
         raw_df = yf.Ticker(ticker, session=get_yf_session()).insider_transactions
     except Exception as e:
-        return {"ticker": ticker, "date": curr_date, "transactions": [], "count": 0, "error": str(e)}
+        # Returning an empty list here got cached for 15 min as "no insider activity" (T-264).
+        if _is_not_found_error(e):
+            return {"ticker": ticker, "date": curr_date, "transactions": [], "count": 0}
+        raise _provider_unavailable("insider transactions", ticker, e) from e
     if raw_df is None or raw_df.empty:
         return {"ticker": ticker, "date": curr_date, "transactions": [], "count": 0}
     df = raw_df.copy()
@@ -994,6 +997,19 @@ def get_yfinance_news(
     return json.dumps(get_ticker_news(ticker, start_date=start_date, end_date=end_date))
 
 
+def _no_analyst_coverage(ticker: str) -> dict:
+    return {
+        "ticker": ticker.upper(),
+        "recommendation": None,
+        "target_price": None,
+        "breakdown": {},
+        "total_analysts": 0,
+        "latest_date": None,
+        "financial_data": {},
+        "price_targets": {},
+    }
+
+
 def get_analyst_recommendations(
     ticker: Annotated[str, "ticker symbol of the company"]
 ) -> dict:
@@ -1010,16 +1026,7 @@ def get_analyst_recommendations(
         recommendations = ticker_obj.recommendations
         
         if recommendations is None or recommendations.empty:
-            return {
-                "ticker": ticker.upper(),
-                "recommendation": None,
-                "target_price": None,
-                "breakdown": {},
-                "total_analysts": 0,
-                "latest_date": None,
-                "financial_data": {},
-                "price_targets": {}
-            }
+            return _no_analyst_coverage(ticker)
         
         def _count_from_row(row: pd.Series, *keys: str) -> int:
             for key in keys:
@@ -1132,18 +1139,12 @@ def get_analyst_recommendations(
         }
         
     except Exception as e:
-        print(f"Error retrieving analyst recommendations for {ticker}: {e}")
-        return {
-            "ticker": ticker.upper(),
-            "recommendation": None,
-            "target_price": None,
-            "breakdown": {},
-            "total_analysts": 0,
-            "latest_date": None,
-            "financial_data": {},
-            "price_targets": {},
-            "error": str(e)
-        }
+        # This used to return "0 analysts, no price targets", which market.py cached for an
+        # hour, so one Yahoo error read as "no analyst coverage" on the ticker page, in
+        # valuation and in agents (T-264). Only Yahoo's own 404 is a real "no coverage".
+        if _is_not_found_error(e):
+            return _no_analyst_coverage(ticker)
+        raise _provider_unavailable("analyst recommendations", ticker, e) from e
 
 
 def _round_or_none(val: Any, digits: int = 2) -> Optional[float]:
