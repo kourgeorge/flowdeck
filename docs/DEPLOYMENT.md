@@ -145,7 +145,6 @@ User=www-data
 Group=www-data
 WorkingDirectory=/opt/flowdeck/backend
 
-EnvironmentFile=/opt/flowdeck/.env
 Environment=PYTHONPATH=/opt/flowdeck
 
 Environment=FLOWDECK_ANALYSIS_WORKERS=5
@@ -222,11 +221,12 @@ credential rotation, and payment checks in
 The container database, cache, and generated results now live under `/app/data`.
 Existing login tokens are invalidated and legacy API keys must be recreated.
 
-**Permissions:** Ensure the service user can read `.env` and write to `results/`:
+**Permissions:** Ensure the service user can read `backend/.env` (it holds `JWT_SECRET`) and write to `results/`:
 
 ```bash
 sudo chown -R www-data:www-data /opt/flowdeck/results /opt/flowdeck/backend
-sudo chmod 640 /opt/flowdeck/.env
+sudo chown www-data:www-data /opt/flowdeck/backend/.env
+sudo chmod 640 /opt/flowdeck/backend/.env
 ```
 
 ---
