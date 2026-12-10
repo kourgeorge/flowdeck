@@ -46,6 +46,10 @@ class PortfolioRiskProfile:
         self.beta_analysis: Dict[str, float] = {}
         self.risk_warnings: List[str] = []
         self.risk_score: float = 0.0  # 0-100 scale
+        # Tickers whose sector could not be found; left out of sector exposure,
+        # sector scoring and clusters.
+        self.sector_unknown: List[str] = []
+        self.sector_analysis_available: bool = True
         
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for state storage."""
@@ -58,76 +62,118 @@ class PortfolioRiskProfile:
             "beta_analysis": self.beta_analysis,
             "risk_warnings": self.risk_warnings,
             "risk_score": self.risk_score,
+            "sector_unknown": self.sector_unknown,
+            "sector_analysis_available": self.sector_analysis_available,
         }
+
+
+# Values the reports or the info service use when they have no real sector. Counting
+# them as a sector of their own turned a data outage into "100% exposed to Unknown"
+# (+30 risk points) and lumped unrelated stocks into one "moves together" cluster.
+_NO_SECTOR_VALUES = {"", "unknown", "n/a", "na", "none", "null", "-", "—"}
+
+# If more than this share of tickers has no sector, the sector picture is mostly
+# guesswork, so we say it is not available instead of scoring the few we know.
+_MAX_UNKNOWN_SECTOR_SHARE = 0.5
+
+
+def _clean_sector(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if value.lower() in _NO_SECTOR_VALUES:
+        return None
+    return value
+
+
+def _sector_from_reports(reports: Dict[str, Any]) -> Optional[str]:
+    for key in ("fundamentals_analyst", "market_analyst"):
+        content = reports.get(key)
+        if isinstance(content, dict):
+            sector = _clean_sector(content.get("sector")) or _clean_sector(content.get("Sector"))
+            if sector:
+                return sector
+
+    for content in reports.values():
+        if not isinstance(content, dict):
+            continue
+        sector = _clean_sector(content.get("sector")) or _clean_sector(content.get("Sector"))
+        if sector:
+            return sector
+        analysis = content.get("analysis", "")
+        if isinstance(analysis, str) and "sector:" in analysis.lower():
+            for line in analysis.split("\n"):
+                if "sector:" in line.lower():
+                    words = line.split(":", 1)[1].split()
+                    sector = _clean_sector(words[0]) if words else None
+                    if sector:
+                        return sector
+    return None
+
+
+def resolve_ticker_sectors(
+    tickers: List[str],
+    existing_reports: Dict[str, Dict[str, Any]],
+) -> Dict[str, Optional[str]]:
+    """
+    Work out each ticker's sector once (reports first, then the info service), so
+    sector exposure and correlation clusters use the same answer. None means unknown.
+    """
+    sectors: Dict[str, Optional[str]] = {}
+    for ticker in tickers:
+        key = ticker.upper()
+        if key in sectors:
+            continue
+        report_data = existing_reports.get(key, {}) or {}
+        reports = report_data.get("reports", {}) or {}
+        sector = _sector_from_reports(reports) if isinstance(reports, dict) else None
+        if sector is None:
+            logger.info(f"Sector not found in reports for {ticker}, fetching from info service...")
+            company_info = _fetch_company_info_from_service(ticker) or {}
+            sector = _clean_sector(company_info.get("sector"))
+            if sector:
+                logger.info(f"Found sector for {ticker}: {sector}")
+        sectors[key] = sector
+    return sectors
+
+
+def _unknown_sector_tickers(sectors: Dict[str, Optional[str]]) -> List[str]:
+    return [t for t, s in sectors.items() if s is None]
+
+
+def _sector_analysis_available(sectors: Dict[str, Optional[str]]) -> bool:
+    if not sectors:
+        return False
+    unknown = len(_unknown_sector_tickers(sectors))
+    return unknown / len(sectors) <= _MAX_UNKNOWN_SECTOR_SHARE
 
 
 def calculate_sector_exposure(
     tickers: List[str],
     existing_reports: Dict[str, Dict[str, Any]],
+    sectors: Optional[Dict[str, Optional[str]]] = None,
 ) -> Dict[str, float]:
     """
-    Calculate sector exposure percentages from portfolio.
-    Returns dict of sector -> percentage.
+    Sector -> percentage of the tickers whose sector is known. Tickers with no
+    sector are left out; if most have none, returns {} (not available).
     """
-    sector_counts = defaultdict(int)
-    total = len(tickers)
-    
-    if total == 0:
+    if sectors is None:
+        sectors = resolve_ticker_sectors(tickers, existing_reports)
+    if not _sector_analysis_available(sectors):
         return {}
-    
-    for ticker in tickers:
-        report_data = existing_reports.get(ticker.upper(), {})
-        reports = report_data.get("reports", {})
-        sector = "Unknown"
-        
-        # Try multiple locations for sector data in reports
-        # 1. fundamentals_analyst report
-        if "fundamentals_analyst" in reports:
-            fundamentals = reports["fundamentals_analyst"]
-            sector = fundamentals.get("sector") or fundamentals.get("Sector") or sector
-        
-        # 2. market_analyst report
-        if sector == "Unknown" and "market_analyst" in reports:
-            market = reports["market_analyst"]
-            sector = market.get("sector") or market.get("Sector") or sector
-        
-        # 3. Check in analysis field (some reports store it there)
-        if sector == "Unknown":
-            for report_type, report_content in reports.items():
-                if isinstance(report_content, dict):
-                    if "sector" in report_content:
-                        sector = report_content["sector"]
-                        break
-                    if "Sector" in report_content:
-                        sector = report_content["Sector"]
-                        break
-                    # Check in analysis text
-                    analysis = report_content.get("analysis", "")
-                    if isinstance(analysis, str) and "sector:" in analysis.lower():
-                        # Try to extract sector from analysis text
-                        for line in analysis.split("\n"):
-                            if "sector:" in line.lower():
-                                parts = line.split(":", 1)
-                                if len(parts) == 2:
-                                    sector = parts[1].strip().split()[0]
-                                    break
-        
-        # 4. Fallback: fetch directly from yfinance via info_fetcher
-        if sector == "Unknown":
-            logger.info(f"Sector not found in reports for {ticker}, fetching from yfinance...")
-            company_info = _fetch_company_info_from_service(ticker)
-            sector = company_info.get("sector", "Unknown")
-            if sector and sector != "N/A":
-                logger.info(f"Found sector for {ticker}: {sector}")
-        
-        sector_counts[sector] += 1
-    
-    # Convert to percentages
+
+    sector_counts: Dict[str, int] = defaultdict(int)
+    for sector in sectors.values():
+        if sector is not None:
+            sector_counts[sector] += 1
+    known = sum(sector_counts.values())
+    if known == 0:
+        return {}
+
     sector_exposure = {
-        sector: (count / total) * 100
+        sector: (count / known) * 100
         for sector, count in sector_counts.items()
     }
-    
     return dict(sorted(sector_exposure.items(), key=lambda x: x[1], reverse=True))
 
 
@@ -236,30 +282,21 @@ def calculate_beta_analysis(
 def identify_correlation_clusters(
     tickers: List[str],
     existing_reports: Dict[str, Dict[str, Any]],
+    sectors: Optional[Dict[str, Optional[str]]] = None,
 ) -> List[List[str]]:
     """
-    Identify groups of stocks that likely move together (same sector, similar business).
-    Returns list of clusters.
+    Groups of 2+ stocks in the same real sector (likely to move together).
+    Tickers with no known sector are never grouped.
     """
-    sector_groups = defaultdict(list)
-    
-    for ticker in tickers:
-        report_data = existing_reports.get(ticker.upper(), {})
-        reports = report_data.get("reports", {})
-        
-        fundamentals = reports.get("fundamentals_analyst", {})
-        sector = fundamentals.get("sector", "Unknown")
-        
-        if sector == "Unknown":
-            market = reports.get("market_analyst", {})
-            sector = market.get("sector", "Unknown")
-        
-        sector_groups[sector].append(ticker.upper())
-    
-    # Return clusters with 2+ stocks (correlated groups)
-    clusters = [group for group in sector_groups.values() if len(group) >= 2]
-    
-    return clusters
+    if sectors is None:
+        sectors = resolve_ticker_sectors(tickers, existing_reports)
+
+    sector_groups: Dict[str, List[str]] = defaultdict(list)
+    for ticker, sector in sectors.items():
+        if sector is not None:
+            sector_groups[sector].append(ticker)
+
+    return [group for group in sector_groups.values() if len(group) >= 2]
 
 
 def generate_risk_warnings(
@@ -271,6 +308,19 @@ def generate_risk_warnings(
     Returns list of warning strings.
     """
     warnings = []
+    
+    # Say plainly which sectors are missing rather than scoring them as a sector.
+    if tickers and not profile.sector_analysis_available:
+        warnings.append(
+            "Sector analysis is not available: sector unknown for "
+            f"{len(profile.sector_unknown)} of {len(set(t.upper() for t in tickers))} stocks "
+            f"({', '.join(profile.sector_unknown)})."
+        )
+    elif profile.sector_unknown:
+        warnings.append(
+            f"Sector unknown for: {', '.join(profile.sector_unknown)}. "
+            f"These stocks are left out of the sector exposure."
+        )
     
     # Sector concentration warning
     if profile.sector_exposure:
@@ -395,10 +445,13 @@ def analyze_portfolio_risk(
     profile = PortfolioRiskProfile()
     
     # Calculate all risk metrics
-    profile.sector_exposure = calculate_sector_exposure(tickers, existing_reports)
+    sectors = resolve_ticker_sectors(tickers, existing_reports)
+    profile.sector_unknown = _unknown_sector_tickers(sectors)
+    profile.sector_analysis_available = _sector_analysis_available(sectors)
+    profile.sector_exposure = calculate_sector_exposure(tickers, existing_reports, sectors)
     profile.concentration_risk = calculate_concentration_risk(tickers, existing_reports)
     profile.beta_analysis = calculate_beta_analysis(tickers, existing_reports)
-    profile.correlation_clusters = identify_correlation_clusters(tickers, existing_reports)
+    profile.correlation_clusters = identify_correlation_clusters(tickers, existing_reports, sectors)
     
     # Generate warnings and risk score
     profile.risk_warnings = generate_risk_warnings(profile, tickers)
