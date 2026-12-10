@@ -1,0 +1,301 @@
+"""
+Tool-call handling and usage totals in run_self_contained_analyst.
+
+The tool-running block runs in two places: the main ReAct loop and the one extra
+cycle after the "you never called the calculator" nudge. Both must treat a
+calculator call the same way (a success sets the snapshot the structured output is
+checked against, a failure clears it and feeds the error back to the model), and
+every LLM call's usage must end up in the report's totals.
+"""
+
+from typing import Any, Dict, List, Optional
+
+import pytest
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.runnables import RunnableLambda
+from pydantic import BaseModel, Field
+
+from ai_engine.tradingagents.agents.analysts import self_contained_analyst as sca
+
+
+class _Output(BaseModel):
+    report: str = Field(description="report")
+    valuation_score: int = Field(ge=1, le=5, description="score")
+    fair_value_bear: Optional[float] = None
+    fair_value_bull: Optional[float] = None
+
+
+class _FakeLLM:
+    """Pops one canned AIMessage per think step; callable for the narrative fallback.
+
+    Every message the chain is given is recorded, so tests can see the exact
+    ToolMessages that were fed back to the model.
+    """
+
+    def __init__(self, think: List[AIMessage], narrative: Optional[List[AIMessage]] = None):
+        self._think = list(think)
+        self._narrative = list(narrative or [])
+        self.seen_inputs: List[Any] = []
+
+    def bind_tools(self, tools):
+        response = self._think.pop(0)
+
+        def _respond(prompt_value, **kwargs):
+            self.seen_inputs.append(list(prompt_value.to_messages()))
+            return response
+
+        return RunnableLambda(_respond)
+
+    def __call__(self, prompt_value):
+        self.seen_inputs.append(list(prompt_value.to_messages()))
+        return self._narrative.pop(0)
+
+
+def _build_prompt(**kwargs):
+    from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+
+    return ChatPromptTemplate.from_messages([
+        ("system", "Test analyst for {ticker}."),
+        MessagesPlaceholder(variable_name="messages"),
+    ]).partial(ticker=kwargs["ticker"])
+
+
+def _usage(n: int) -> Dict[str, Any]:
+    return {
+        "input_tokens": n,
+        "output_tokens": 2 * n,
+        "total_tokens": 3 * n,
+        "cost_usd": n / 1000,
+        "per_call": [{"model": f"m{n}", "input_tokens": n}],
+    }
+
+
+def _msg(usage_n: int, tool_calls=None, content: str = "") -> AIMessage:
+    # The fake usage is carried on the message so the patched _capture_usage can
+    # return a distinct, known amount per LLM call.
+    return AIMessage(content=content, tool_calls=tool_calls or [], response_metadata={"n": usage_n})
+
+
+def _calc_call(call_id: str = "call_1") -> List[Dict[str, Any]]:
+    return [{
+        "name": "calculate_multi_method_valuation",
+        "args": {"ticker": "TEST"},
+        "id": call_id,
+        "type": "tool_call",
+    }]
+
+
+_GOOD_PAYLOAD = '{"valuation_available": true, "fair_value_bear": null, "fair_value_bull": 180.0}'
+
+
+def _good_tool():
+    def calculate_multi_method_valuation(ticker: str) -> str:
+        return _GOOD_PAYLOAD
+    return calculate_multi_method_valuation
+
+
+def _failing_tool():
+    def calculate_multi_method_valuation(ticker: str) -> str:
+        raise RuntimeError("boom")
+    return calculate_multi_method_valuation
+
+
+@pytest.fixture
+def patched(monkeypatch):
+    def fake_capture(message, llm):
+        n = (getattr(message, "response_metadata", None) or {}).get("n")
+        return _usage(n) if n else None
+
+    final = {"usage": _usage(100), "result": _Output(
+        report="Real report.", valuation_score=3, fair_value_bear=90.0, fair_value_bull=180.0,
+    )}
+
+    def fake_structured(chain, messages, **kwargs):
+        final["messages"] = list(messages["messages"])
+        res = final["result"]
+        if res is None:
+            return None, None, None, [], None
+        return res.report, res.valuation_score, final["usage"], ["t"], res
+
+    monkeypatch.setattr(sca, "_capture_usage", fake_capture)
+    monkeypatch.setattr(sca, "structured_output", lambda llm, cls: RunnableLambda(lambda x: x))
+    monkeypatch.setattr(sca, "try_structured_response", fake_structured)
+    return final
+
+
+def _run(llm, tool, max_iterations=2):
+    return sca.run_self_contained_analyst(
+        state={"trade_date": "2026-12-10", "company_of_interest": "TEST"},
+        llm=llm,
+        tools=[tool],
+        prompt_builder=_build_prompt,
+        structured_output_class=_Output,
+        score_field="valuation_score",
+        report_field="valuation_report",
+        agent_name="Valuation Analyst",
+        max_iterations=max_iterations,
+    )
+
+
+def _tool_steps(result):
+    return [
+        s for s in result["report_steps_by_report"]["valuation_report"]
+        if s.get("kind") == "tool_result"
+    ]
+
+
+def _comparable(step: Dict[str, Any]) -> Dict[str, Any]:
+    # Only the iteration number (and the capture time) should differ between the paths.
+    return {k: v for k, v in step.items() if k not in ("iteration", "captured_at")}
+
+
+def _tool_messages(final: Dict[str, Any]) -> List[ToolMessage]:
+    """ToolMessages in the history handed to the final structured-output call."""
+    return [m for m in final["messages"] if isinstance(m, ToolMessage)]
+
+
+def _main_loop_llm():
+    return _FakeLLM([_msg(1, _calc_call()), _msg(2)])
+
+
+def _nudge_llm():
+    return _FakeLLM([_msg(1), _msg(2, _calc_call())])
+
+
+@pytest.mark.parametrize("make_llm,iteration", [(_main_loop_llm, 1), (_nudge_llm, 3)])
+def test_successful_calculator_call_sets_snapshot(patched, make_llm, iteration):
+    llm = make_llm()
+    result = _run(llm, _good_tool())
+
+    # The snapshot was set: the tool's null bear overrides the model's 90.0, while
+    # the bull value the tool did compute is kept.
+    assert result["fair_value_bear"] is None
+    assert result["fair_value_bull"] == 180.0
+    assert result["valuation_report"] == "Real report."
+    assert result["valuation_score"] == 3
+
+    steps = _tool_steps(result)
+    assert len(steps) == 1
+    assert steps[0]["status"] == "completed"
+    assert steps[0]["iteration"] == iteration
+    assert steps[0]["summary"] == "calculate_multi_method_valuation returned successfully"
+    assert result["report_resources"], "tool result should be recorded as a resource"
+
+
+def test_failing_calculator_in_main_loop_clears_snapshot_and_reports_error(patched):
+    # First call succeeds (snapshot set), the retry raises: the latest call wins.
+    llm = _FakeLLM([_msg(1, _calc_call("a")), _msg(2, _calc_call("b")), _msg(3)])
+    tools_seq = iter([_GOOD_PAYLOAD, RuntimeError("boom")])
+
+    def calculate_multi_method_valuation(ticker: str) -> str:
+        item = next(tools_seq)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    result = _run(llm, calculate_multi_method_valuation, max_iterations=3)
+
+    assert "unavailable" in result["valuation_report"].lower()
+    assert "calculate_multi_method_valuation tool failed: boom" in result["valuation_report"]
+    assert result["valuation_score"] is None
+    # Snapshot cleared: the enforcement step does not see the earlier null bear, and
+    # the unavailable gate blanks both instead.
+    assert result["fair_value_bull"] is None
+
+    tool_msgs = _tool_messages(patched)
+    assert [m.content for m in tool_msgs] == [_GOOD_PAYLOAD, "Error: boom"]
+    assert [m.tool_call_id for m in tool_msgs] == ["a", "b"]
+
+
+def test_tool_call_block_is_identical_in_main_loop_and_nudge(patched):
+    for tool_factory in (_good_tool, _failing_tool):
+        main_llm, nudge_llm = _main_loop_llm(), _nudge_llm()
+        main = _run(main_llm, tool_factory())
+        main_msgs = _tool_messages(patched)
+        nudge = _run(nudge_llm, tool_factory())
+        nudge_msgs = _tool_messages(patched)
+        assert [(m.content, m.tool_call_id, m.name) for m in main_msgs] == [
+            (m.content, m.tool_call_id, m.name) for m in nudge_msgs
+        ]
+        assert len(main_msgs) == 1
+
+        main_steps, nudge_steps = _tool_steps(main), _tool_steps(nudge)
+        assert [_comparable(s) for s in main_steps] == [_comparable(s) for s in nudge_steps]
+        assert main_steps[0]["iteration"] == 1
+        assert nudge_steps[0]["iteration"] == 3
+
+        if tool_factory is _failing_tool:
+            assert main_msgs[0].content == "Error: boom"
+            assert main_steps[0]["status"] == "error"
+            assert main_steps[0]["summary"] == "calculate_multi_method_valuation failed"
+            assert "calculate_multi_method_valuation tool failed: boom" in main["valuation_report"]
+            assert main["valuation_report"] == nudge["valuation_report"]
+            assert main["report_resources"] == [] and nudge["report_resources"] == []
+
+
+def test_unknown_tool_name_is_skipped(patched):
+    llm = _FakeLLM([_msg(1, [{"name": "nope", "args": {}, "id": "x", "type": "tool_call"}]), _msg(2), _msg(3)])
+    result = _run(llm, _good_tool(), max_iterations=2)
+    assert _tool_steps(result) == []
+    # Never called -> nudge ran (third think response) and the report is blanked.
+    assert "never called" in result["valuation_report"]
+
+
+def _expected_total(ns):
+    return {
+        "input_tokens": sum(ns),
+        "output_tokens": sum(2 * n for n in ns),
+        "total_tokens": sum(3 * n for n in ns),
+        "cost_usd": pytest.approx(sum(n / 1000 for n in ns)),
+        "per_call": [{"model": f"m{n}", "input_tokens": n} for n in ns],
+    }
+
+
+def test_usage_totals_sum_main_loop_nudge_and_final(patched):
+    # Main loop calls a non-calculator tool so the nudge still runs.
+    other_call = [{"name": "other_tool", "args": {"ticker": "T"}, "id": "a", "type": "tool_call"}]
+    llm = _FakeLLM([_msg(1, other_call), _msg(2), _msg(4, _calc_call("b"))])
+
+    def other_tool(ticker: str) -> str:
+        return "ok"
+
+    def calculate_multi_method_valuation(ticker: str) -> str:
+        return _GOOD_PAYLOAD
+
+    result = sca.run_self_contained_analyst(
+        state={"trade_date": "2026-12-10", "company_of_interest": "TEST"},
+        llm=llm,
+        tools=[other_tool, calculate_multi_method_valuation],
+        prompt_builder=_build_prompt,
+        structured_output_class=_Output,
+        score_field="valuation_score",
+        report_field="valuation_report",
+        agent_name="Valuation Analyst",
+        max_iterations=2,
+    )
+    total = result["report_usage"]["valuation_report"]
+    assert total == _expected_total([1, 2, 4, 100])
+
+
+def test_usage_totals_include_narrative_fallback_attempts(patched):
+    patched["result"] = None  # structured output fails -> narrative fallback
+    llm = _FakeLLM(
+        think=[_msg(1, _calc_call()), _msg(2)],
+        narrative=[_msg(8, content=""), _msg(16, content="Narrative report.")],
+    )
+    result = _run(llm, _good_tool())
+
+    assert result["valuation_report"] == "Narrative report."
+    assert isinstance(llm.seen_inputs[-1][-1], HumanMessage)
+    total = result["report_usage"]["valuation_report"]
+    assert total == _expected_total([1, 2, 8, 16])
+    fallback_step = result["report_steps_by_report"]["valuation_report"][-1]
+    # The step records the last attempt's usage (make_agent_step drops per_call).
+    assert fallback_step["usage"]["input_tokens"] == 16
+
+
+def test_calls_without_usage_add_nothing(patched):
+    patched["usage"] = None
+    llm = _FakeLLM([_msg(0, _calc_call()), _msg(5)])
+    result = _run(llm, _good_tool())
+    assert result["report_usage"]["valuation_report"] == _expected_total([5])
