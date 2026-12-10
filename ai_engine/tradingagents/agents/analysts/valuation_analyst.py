@@ -67,7 +67,13 @@ class ValuationProbabilityDistribution(BaseModel):
     expected_value: float = Field(description="Probability-weighted expected value")
     downside_risk_pct: float = Field(description="Distance from current to P10 (%)")
     upside_potential_pct: float = Field(description="Distance from current to P90 (%)")
-    risk_reward_ratio: float = Field(description="Upside/Downside ratio")
+    risk_reward_ratio: Optional[float] = Field(
+        default=None,
+        description="Upside/Downside ratio. Null when the price is at or below P10 (no modelled downside); copy null, never write 0.",
+    )
+    no_downside_to_p10: Optional[bool] = Field(
+        default=None, description="True when the price is at or below P10, so there is no modelled downside."
+    )
 
 
 class ScenarioInterpretation(BaseModel):
@@ -77,7 +83,13 @@ class ScenarioInterpretation(BaseModel):
     expected_return_pct: float = Field(description="Probability-weighted expected return (%)")
     downside_protection_pct: float = Field(description="Cushion to bear case (%)")
     upside_capture_pct: float = Field(description="Potential to bull case (%)")
-    asymmetry_ratio: float = Field(description="Upside/downside ratio")
+    asymmetry_ratio: Optional[float] = Field(
+        default=None,
+        description="Upside/downside ratio. Null when the price is at or below the bear case (no modelled downside); copy null, never write 0.",
+    )
+    no_downside_to_bear: Optional[bool] = Field(
+        default=None, description="True when the price is at or below the bear case, so there is no modelled downside."
+    )
     interpretation: str = Field(description="What this means for investors")
 
 

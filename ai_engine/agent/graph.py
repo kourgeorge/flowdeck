@@ -53,6 +53,7 @@ from langgraph.prebuilt import ToolNode
 
 from ai_engine.agent.state import AgentState
 from ai_engine.agent.llm_budget import LLMBudgetExceeded
+from ai_engine.processing.llm_json import parse_llm_json_object
 
 logger = logging.getLogger(__name__)
 
@@ -151,23 +152,18 @@ def _parse_json_object(response: Any, what: str) -> Dict[str, Any]:
     """
     Read an LLM reply that should be a single JSON object.
 
-    Models often wrap JSON in a ``` or ```json fence, so that is stripped
-    first. Raises (json.JSONDecodeError or ValueError) on bad JSON or on valid
-    JSON that isn't an object; callers catch this and fall back. `what` names
-    the reply in the error message, e.g. "plan reply".
+    Thin wrapper on parse_llm_json_object (shared with watchlist research) that
+    adds `what` (e.g. "plan reply") to the not-an-object error. Raises
+    json.JSONDecodeError on bad JSON or ValueError on non-object JSON; callers
+    catch this and fall back.
     """
     content = response.content if isinstance(response.content, str) else str(response.content)
-    content = content.strip()
-    if content.startswith("```"):
-        content = content.split("```")[1]
-        if content.startswith("json"):
-            content = content[4:]
-        content = content.strip()
-
-    result = json.loads(content)
-    if not isinstance(result, dict):
-        raise ValueError(f"{what} is not a JSON object: {type(result).__name__}")
-    return result
+    try:
+        return parse_llm_json_object(content)
+    except json.JSONDecodeError:
+        raise
+    except ValueError as exc:
+        raise ValueError(f"{what} is {exc}") from exc
 
 
 def _analyze_task_complexity(
