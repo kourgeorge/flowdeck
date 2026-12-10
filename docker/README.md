@@ -18,25 +18,29 @@ This guide helps you quickly get Flowdeck running with Docker.
 
 This will:
 - Create required `data/` and `logs/` directories
-- Copy `.env.example` to `.env`
+- Copy `.env.example` to `docker/.env` (Compose reads `.env` next to `compose.yml`, not at the repo root)
 - Configure `.gitignore`
 
 ### 2. Configure Environment
 
-Edit `.env` and add your API keys:
+Edit `docker/.env` and add your API keys:
 
 ```bash
 # Required
 OPENAI_API_KEY=sk-your-key-here
 ALPHA_VANTAGE_API_KEY=your-key-here
-JWT_SECRET=$(openssl rand -hex 32)
+JWT_SECRET=paste-output-of-openssl-rand-hex-32  # .env files do not run $(...)
+FRONTEND_URL=https://your-domain  # defaults to http://localhost:3000
 
 # Optional (for full features)
 GOOGLE_CLIENT_ID=your-google-client-id
 GOOGLE_CLIENT_SECRET=your-google-client-secret
 PAYPAL_CLIENT_ID=your-paypal-client-id
 PAYPAL_CLIENT_SECRET=your-paypal-client-secret
+SHARE_SECRET_KEY=your-fernet-key  # share links; empty turns sharing off
 ```
+
+Only variables listed in `docker/compose.yml` reach the containers.
 
 ### 3. Start Services
 
@@ -112,6 +116,6 @@ docker compose -f docker/compose.yml logs frontend
 ## Support
 
 - Check logs: `docker compose -f docker/compose.yml logs -f`
-- Verify configuration: `cat .env`
+- Verify configuration: `cat docker/.env`
 - Test backend: `docker compose -f docker/compose.yml exec backend curl -f http://localhost:8002/health`
 - Test frontend: `curl http://localhost:3000/health`
