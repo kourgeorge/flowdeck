@@ -74,8 +74,9 @@ async def _get_quote_or_503(ticker: str):
 
 
 async def _fundamentals_or_503(fn, *args, **kwargs):
-    # Yahoo down while fetching fundamentals/statements/charts raises a subclass of
-    # QuoteProviderUnavailable (T-211). Answer the same retryable 503 as the quote, not a
+    # Yahoo down while fetching fundamentals/statements/charts (T-211) or analyst
+    # recommendations/insider transactions (T-264) raises a subclass of
+    # QuoteProviderUnavailable. Answer the same retryable 503 as the quote, not a
     # 200 with empty data that callers read as "this company has no financials".
     try:
         return await asyncio.to_thread(fn, *args, **kwargs)
@@ -366,7 +367,7 @@ async def data_insider_transactions(
 ):
     """Get latest insider transactions for a ticker."""
     await _ensure_ticker_exists(ticker)
-    return await asyncio.to_thread(_gateway().get_insider_transactions, ticker, limit)
+    return await _fundamentals_or_503(_gateway().get_insider_transactions, ticker, limit)
 
 
 @fundamentals_router.get(
@@ -594,7 +595,7 @@ async def data_reddit_company_social(
 async def data_analyst_recommendations(ticker: str):
     """Get analyst recommendations from YahooQuery."""
     await _ensure_ticker_exists(ticker)
-    return await asyncio.to_thread(_gateway().get_analyst_recommendations, ticker)
+    return await _fundamentals_or_503(_gateway().get_analyst_recommendations, ticker)
 
 
 @event_signals_router.get(

@@ -31,9 +31,16 @@ class AnalystRecommendationsTool(BaseTool):
 
     def execute(self, ctx: ExecutionContext, *, ticker: str, **_) -> ToolResult:
         try:
-            from ai_engine.tradingagents.agents.utils.fundamental_data_tools import get_analysts_recommendation
+            from ai_engine.tradingagents.agents.utils.fundamental_data_tools import (
+                ANALYST_OUTAGE_TEXT,
+                get_analysts_recommendation,
+            )
 
             data = get_analysts_recommendation.invoke({"ticker": ticker.upper()})
+            # ok=False so the chat agent says it could not look this up, instead of
+            # reporting an outage as "no analysts cover this stock" (T-264).
+            if data == ANALYST_OUTAGE_TEXT:
+                return ToolResult(ok=False, error={"code": "DATA_UNAVAILABLE", "message": ANALYST_OUTAGE_TEXT})
             return ToolResult(ok=True, data=data)
         except Exception as exc:
             return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})

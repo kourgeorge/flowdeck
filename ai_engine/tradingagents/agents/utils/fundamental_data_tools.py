@@ -5,9 +5,17 @@ import json
 from ...datasources.info_service_client import (
     get_fundamentals as get_fundamentals_via_service,
     get_financial_statements,
-    get_analyst_recommendations,
     StatementsUnavailable,
     require_info_service,
+    _get,
+    _get_info_service_base_url,
+    _is_outage,
+)
+
+ANALYST_OUTAGE_TEXT = (
+    "Analyst recommendations could not be loaded right now (data provider unavailable). "
+    "This does not mean the company has no analyst coverage; do not read it as no "
+    "coverage or draw conclusions about analyst sentiment from this."
 )
 
 _INDEX_ETF_QUOTE_TYPES = frozenset({"ETF", "ETN", "INDEX", "MUTUALFUND", "FUND"})
@@ -205,7 +213,15 @@ def get_analysts_recommendation(
     """
     require_info_service()
     ticker_upper = ticker.upper()
-    data = get_analyst_recommendations(ticker_upper)
+    # Not info_service_client.get_analyst_recommendations: it turns every failure into
+    # None, and None was reported as "no analyst data", so a Yahoo outage (backend 503,
+    # T-264) read as "no analyst coverage".
+    try:
+        data = _get(None, _get_info_service_base_url(), f"/api/data/analyst-recommendations/{ticker_upper}")
+    except Exception as exc:
+        if _is_outage(exc):
+            return ANALYST_OUTAGE_TEXT
+        data = None
     if data is not None:
         return json.dumps(data, default=str)
     return json.dumps({"ticker": ticker_upper, "error": "No analyst recommendation data available"})

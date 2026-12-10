@@ -12,6 +12,12 @@ import datetime
 
 from ai_engine.agent.tool import BaseTool, ExecutionContext, ToolResult, ToolSpec
 
+INSIDER_OUTAGE_TEXT = (
+    "Insider transactions could not be loaded right now (data provider unavailable). "
+    "This does not mean there was no insider activity; do not draw conclusions about "
+    "insider buying or selling from this."
+)
+
 # ---------------------------------------------------------------------------
 # InsiderTransactionsTool
 # ---------------------------------------------------------------------------
@@ -45,4 +51,10 @@ class InsiderTransactionsTool(BaseTool):
             data = get_insider_transactions.invoke({"ticker": ticker.upper(), "curr_date": today})
             return ToolResult(ok=True, data=data)
         except Exception as exc:
+            from ai_engine.tradingagents.datasources.info_service_client import _is_outage
+
+            # The backend answers 503 when Yahoo is down (T-264); a raw "503 Server Error"
+            # message gave the model nothing to say, so name it as a temporary outage.
+            if _is_outage(exc):
+                return ToolResult(ok=False, error={"code": "DATA_UNAVAILABLE", "message": INSIDER_OUTAGE_TEXT})
             return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
