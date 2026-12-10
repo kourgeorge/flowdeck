@@ -29,11 +29,6 @@ _cache_lock = threading.Lock()
 # filing download it once: the second waits, then finds it in the cache.
 _load_locks: dict = {}
 
-# No longer used; kept because T-263's test fixture resets these two names
-# with monkeypatch.setattr, which fails if they are missing.
-_current_explorer: Optional[SECFilingExplorer] = None
-_current_key: Optional[tuple] = None
-
 
 def _clear_explorer_cache() -> None:
     with _cache_lock:
