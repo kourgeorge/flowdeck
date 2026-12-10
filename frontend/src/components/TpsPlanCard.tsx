@@ -1,8 +1,11 @@
 import { useState } from 'react';
 
 interface TpsPlanCardProps {
-  tpsPlan: string;
+  tpsPlan?: string | null;
   title?: string;
+  // Why the Trader held the plan back (no live price, or stop/target pointing the wrong
+  // way). Shown instead of an empty card so a missing plan is not mistaken for "no trade".
+  withheldReason?: string | null;
 }
 
 function formatTpsPlan(tpsPlan: string): string {
@@ -13,9 +16,20 @@ function formatTpsPlan(tpsPlan: string): string {
   }
 }
 
-export default function TpsPlanCard({ tpsPlan, title = 'TPS v0.1' }: TpsPlanCardProps) {
+export default function TpsPlanCard({ tpsPlan, title = 'TPS v0.1', withheldReason }: TpsPlanCardProps) {
   const [copied, setCopied] = useState(false);
-  const displayText = formatTpsPlan(tpsPlan);
+  const hasPlan = !!tpsPlan && tpsPlan.trim().length > 0;
+  const displayText = hasPlan ? formatTpsPlan(tpsPlan) : '';
+
+  if (!hasPlan) {
+    const reason = withheldReason?.replace(/^\s*Trade plan withheld:\s*/i, '').trim();
+    if (!reason) return null;
+    return (
+      <div className="rounded-lg border border-amber-700/60 bg-amber-950/20 px-4 py-3 text-sm text-amber-200">
+        <span className="font-semibold">Trade plan withheld:</span> {reason}
+      </div>
+    );
+  }
 
   const handleCopy = () => {
     if (!navigator?.clipboard?.writeText) return;
