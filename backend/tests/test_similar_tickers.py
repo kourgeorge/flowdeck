@@ -93,3 +93,72 @@ class TestSimilarTickers(unittest.TestCase):
         self.assertEqual(row["fifty_two_week_high"], 468.35)
         mock_get_sector_info_batch.assert_called_once_with(["MSFT"])
 
+
+
+# --- T-278: peer prices are live, not frozen in the 24h similar-tickers cache ---
+
+_SECTOR_LIST = (
+    ["AAA", "BBB"],
+    {
+        "AAA": {"name": "Aaa", "sector": "Tech", "industry": "Chips", "quoteType": "EQUITY", "market_cap": 2},
+        "BBB": {
+            "name": "Bbb", "sector": "Tech", "industry": "Chips", "quoteType": "EQUITY", "market_cap": 1,
+            **{f: 1.0 for f in (
+                "trailing_pe", "forward_pe", "trailing_eps", "forward_eps", "ebitda", "revenue",
+                "profit_margin", "gross_margin", "operating_margin", "ebitda_margin", "beta",
+                "dividend_yield", "fifty_two_week_high", "fifty_two_week_low", "target_mean_price",
+            )},
+        },
+    },
+)
+
+
+def _setup(monkeypatch, quote_answers):
+    from data_layer import market
+    from data_layer.vendors import yahoo_query
+
+    store: dict = {}
+
+    def fake_cached(key, ttl, fetch):
+        if key not in store:
+            store[key] = fetch()
+        return store[key]
+
+    monkeypatch.setattr(market, "_cached", fake_cached)
+    monkeypatch.setattr(yahoo_query, "_load_major_tickers_and_cache", lambda: _SECTOR_LIST)
+    lookups = {"n": 0}
+    real = yahoo_query.get_similar_tickers
+
+    def counting(*args, **kwargs):
+        lookups["n"] += 1
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(yahoo_query, "get_similar_tickers", counting)
+    answers = iter(quote_answers)
+    monkeypatch.setattr(market.MarketDataLayer, "get_quotes_batch", lambda self, symbols: next(answers))
+    return market.MarketDataLayer(), store, lookups
+
+
+def test_peer_price_is_live_while_peer_list_comes_from_cache(monkeypatch):
+    layer, store, lookups = _setup(monkeypatch, [
+        {"BBB": {"current_price": 400.0, "daily_change_percent": 1.0}},
+        {"BBB": {"current_price": 350.0, "daily_change_percent": -12.5}},
+    ])
+    first = layer.get_similar_tickers("AAA")
+    second = layer.get_similar_tickers("AAA")
+    assert first["similar_tickers"][0]["current_price"] == 400.0
+    assert second["similar_tickers"][0]["current_price"] == 350.0
+    assert second["similar_tickers"][0]["change_percent"] == -12.5
+    assert lookups["n"] == 1
+    (cached,) = store.values()
+    assert all(row["current_price"] is None for row in cached["similar_tickers"])
+    assert all(row["change_percent"] is None for row in cached["similar_tickers"])
+
+
+def test_failed_quote_is_not_frozen(monkeypatch):
+    layer, _store, _lookups = _setup(monkeypatch, [
+        {"BBB": None},
+        {"BBB": {"current_price": 350.0, "daily_change_percent": 0.5}},
+    ])
+    assert layer.get_similar_tickers("AAA")["similar_tickers"][0]["current_price"] is None
+    assert layer.get_similar_tickers("AAA")["similar_tickers"][0]["current_price"] == 350.0

@@ -160,7 +160,7 @@ The data layer uses explicit keys such as:
 - `charts:v2:{ticker}:{freq}`
 - `analyst:v8:{ticker}`
 - `future_events:v3:{ticker}`
-- `similar_tickers:v3:{ticker}:{limit}:{offset}`
+- `similar_tickers:v4:{ticker}:{limit}:{offset}` — peer list and fundamentals only; peer prices are added after the cache from the 5-minute `quote:{ticker}` entries
 - `insider_transactions:v3:{ticker}:{limit}`
 - `indicators:{ticker}:{indicator}:{curr_date}:{look_back_days}`
 

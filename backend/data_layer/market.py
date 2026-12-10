@@ -325,8 +325,34 @@ class MarketDataLayer:
         return result
 
     def get_similar_tickers(self, ticker: str, limit: int = 10, offset: int = 0) -> Dict[str, Any]:
-        return _cached(f"similar_tickers:v3:{ticker.upper()}:{limit}:{offset}", DATA_CACHE_TTL_SIMILAR_TICKERS,
-                      lambda: yahoo_query.get_similar_tickers(ticker, limit=limit, offset=offset, get_quotes_batch=self.get_quotes_batch))
+        # Only the slow-changing peer list (sector, industry, fundamentals) is cached for 24h.
+        # Prices are filled after the cache from the 5-min quote cache: v3 froze peers'
+        # prices for a day next to a live price for the stock itself (T-278), so v4 skips it.
+        result = _cached(f"similar_tickers:v4:{ticker.upper()}:{limit}:{offset}", DATA_CACHE_TTL_SIMILAR_TICKERS,
+                         lambda: yahoo_query.get_similar_tickers(ticker, limit=limit, offset=offset))
+        rows = result.get("similar_tickers") if isinstance(result, dict) else None
+        if not rows:
+            return result
+        symbols = [r["ticker"] for r in rows if isinstance(r, dict) and r.get("ticker")]
+        try:
+            quotes = self.get_quotes_batch(symbols) if symbols else {}
+        except Exception as e:
+            logger.warning("Similar tickers quote fetch failed for %s: %s", ticker, e)
+            quotes = {}
+        live_rows = []
+        for row in rows:
+            if not isinstance(row, dict):
+                live_rows.append(row)
+                continue
+            q = quotes.get(row.get("ticker")) if isinstance(quotes, dict) else None
+            # Copies, so the cached dict is never changed. A failed quote leaves None
+            # rather than an old price.
+            live_rows.append({
+                **row,
+                "current_price": q.get("current_price") if isinstance(q, dict) else None,
+                "change_percent": q.get("daily_change_percent") if isinstance(q, dict) else None,
+            })
+        return {**result, "similar_tickers": live_rows}
 
     def get_daily_market_movers(self, count: int = 8) -> Dict[str, Any]:
         return _cached(f"market_movers:{count}", DATA_CACHE_TTL_MARKET_MOVERS,
