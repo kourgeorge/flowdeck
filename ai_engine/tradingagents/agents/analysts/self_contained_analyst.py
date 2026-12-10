@@ -74,6 +74,33 @@ def _valuation_unavailable_reason(snapshot: Any) -> str:
     return ""
 
 
+# Fields where the tool's "n/a" answer (None, or {} for the dicts) must win over
+# whatever the model wrote. Since T-231 calculate_valuation_summary returns a null
+# bear/bull fair value when any weighted method has no real value in that case, and
+# then leaves the distribution and scenario interpretation empty. Models still fill
+# these with plausible numbers (the prompt used to call them REQUIRED floats), so
+# the prompt alone is not enough: refuse to show a number the tool would not compute.
+_TOOL_NULL_FIELDS = ("fair_value_bear", "fair_value_bull")
+_TOOL_EMPTY_DICT_FIELDS = ("probability_distribution", "scenario_interpretation")
+
+
+def _enforce_tool_na_scenarios(extra_state: Dict[str, Any], snapshot: Any) -> Dict[str, Any]:
+    """Overwrite model output with None / {} where the valuation tool returned that.
+
+    Only fields the tool actually returned are touched: a missing key (the index/ETF
+    path has no distribution) says nothing about what the model may show.
+    """
+    if not isinstance(snapshot, dict):
+        return extra_state
+    for field in _TOOL_NULL_FIELDS:
+        if field in snapshot and snapshot[field] is None and field in extra_state:
+            extra_state[field] = None
+    for field in _TOOL_EMPTY_DICT_FIELDS:
+        if field in snapshot and not snapshot[field] and field in extra_state:
+            extra_state[field] = {}
+    return extra_state
+
+
 def _format_tool_output_preview(snapshot: Any, max_chars: int = 4500) -> str:
     """Create a compact preview for UI inspection while keeping the full snapshot separately."""
     try:
@@ -200,6 +227,9 @@ def run_self_contained_analyst(
     # model that skips it entirely isn't indistinguishable from one whose tool call
     # succeeded.  Only meaningful when that tool is in tool_map (valuation analyst).
     valuation_tool_called: bool = False
+    # Parsed output of the latest calculate_multi_method_valuation call, so the
+    # structured output can be checked against it (_enforce_tool_na_scenarios).
+    valuation_snapshot: Any = None
     
     # ReAct loop - all happens internally
     for iteration in range(max_iterations):
@@ -275,8 +305,9 @@ def run_self_contained_analyst(
                     if tool_name == "calculate_multi_method_valuation":
                         valuation_tool_called = True
                         # The tool returns a JSON string, so parse before inspecting.
+                        valuation_snapshot = _parse_tool_output_snapshot(tool_result)
                         valuation_unavailable_reason = _valuation_unavailable_reason(
-                            _parse_tool_output_snapshot(tool_result)
+                            valuation_snapshot
                         )
                     resources_used.extend(
                         build_tool_resource_snapshots(tool_name, tool_args, tool_result)
@@ -305,6 +336,7 @@ def run_self_contained_analyst(
                         valuation_unavailable_reason = (
                             f"calculate_multi_method_valuation tool failed: {e}"
                         )
+                        valuation_snapshot = None
                     tool_results.append(
                         ToolMessage(
                             content=f"Error: {str(e)}",
@@ -396,8 +428,9 @@ def run_self_contained_analyst(
                         )
                         if tool_name == "calculate_multi_method_valuation":
                             valuation_tool_called = True
+                            valuation_snapshot = _parse_tool_output_snapshot(tool_result)
                             valuation_unavailable_reason = _valuation_unavailable_reason(
-                                _parse_tool_output_snapshot(tool_result)
+                                valuation_snapshot
                             )
                         resources_used.extend(
                             build_tool_resource_snapshots(tool_name, tool_args, tool_result)
@@ -425,6 +458,7 @@ def run_self_contained_analyst(
                             valuation_unavailable_reason = (
                                 f"calculate_multi_method_valuation tool failed: {e}"
                             )
+                            valuation_snapshot = None
                         tool_results.append(
                             ToolMessage(
                                 content=f"Error: {str(e)}",
@@ -486,6 +520,7 @@ def run_self_contained_analyst(
                 extra_state = {}
             for key in ("report", report_field, score_field, "key_takeaways"):
                 extra_state.pop(key, None)
+            extra_state = _enforce_tool_na_scenarios(extra_state, valuation_snapshot)
         # Without trustworthy deterministic output the LLM invents plausible-looking
         # numbers (or, worse, copies unfilled template placeholders like "$XX"
         # verbatim). Blank every fabricated field to the same shape the deterministic
