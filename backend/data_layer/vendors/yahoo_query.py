@@ -177,10 +177,16 @@ def get_daily_market_movers(count: int = 8) -> Dict[str, Any]:
     screen_ids = ["day_gainers", "day_losers", "most_actives"]
     try:
         raw = Screener().get_screeners(screen_ids, count=count)
-    except Exception:
-        return {"gainers": [], "losers": [], "most_active": []}
+    except Exception as e:
+        # Empty lists here looked like "no movers today": the 5-minute refresher in
+        # market.py saved them over good gainers/losers and the Market page went blank
+        # for the whole outage (T-280). Raise so the refresher keeps the old entry and
+        # the on-request cache stores nothing.
+        raise _provider_unavailable("market movers", "screener", e) from e
     if not isinstance(raw, dict):
-        return {"gainers": [], "losers": [], "most_active": []}
+        raise _provider_unavailable(
+            "market movers", "screener", TypeError(f"unexpected yahooquery answer {str(raw)[:200]}")
+        )
     gainers_data = raw.get("day_gainers")
     losers_data = raw.get("day_losers")
     most_actives_data = raw.get("most_actives")

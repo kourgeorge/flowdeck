@@ -507,6 +507,17 @@ class MarketDataLayer:
         refresh_cached(key, DATA_CACHE_TTL_MARKET_OVERVIEW, lambda: value)
 
     def refresh_market_movers_cache(self) -> None:
+        # Same reason as _store_if_priced: refresh_cached always writes, so an outage
+        # (a raise) or Yahoo's all-empty screener answer used to replace good movers
+        # with blank lists every 5 minutes (T-280). Keep the old entry until it expires.
         for count in (8, 16, 24):
-            refresh_cached(f"market_movers:{count}", DATA_CACHE_TTL_MARKET_MOVERS,
-                          (lambda c: lambda: yahoo_query.get_daily_market_movers(c))(count))
+            key = f"market_movers:{count}"
+            try:
+                value = yahoo_query.get_daily_market_movers(count)
+            except FundamentalsProviderUnavailable as e:
+                logger.warning("Market movers refresh failed for %s (%s); keeping the cached entry", key, e)
+                continue
+            if not any((value or {}).get(k) for k in ("gainers", "losers", "most_active")):
+                logger.warning("Market movers refresh got empty lists for %s; keeping the cached entry", key)
+                continue
+            refresh_cached(key, DATA_CACHE_TTL_MARKET_MOVERS, lambda v=value: v)
