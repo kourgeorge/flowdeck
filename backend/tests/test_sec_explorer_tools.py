@@ -49,9 +49,11 @@ def fake_backend(monkeypatch):
 
     monkeypatch.setattr(isc, "_get", fake_get)
     monkeypatch.setattr(isc, "_get_info_service_base_url", lambda: "http://info.test")
-    monkeypatch.setattr(tools, "_current_explorer", None)
-    monkeypatch.setattr(tools, "_current_key", None)
-    return state
+    # Start and end every test with an empty filing cache, so a good ACME
+    # filing cached by one test cannot answer another test's "first load fails".
+    tools._clear_explorer_cache()
+    yield state
+    tools._clear_explorer_cache()
 
 
 def _all_tool_calls():
@@ -96,7 +98,7 @@ def test_every_tool_refuses_when_filing_unavailable(fake_backend):
         out = call()
         assert UNLOADED in out, f"{name} returned {out!r}"
         assert "do not draw conclusions" in out
-    assert tools._current_explorer is None
+    assert not tools._explorers
 
 
 def test_empty_text_with_filing_metadata_also_refused(fake_backend):

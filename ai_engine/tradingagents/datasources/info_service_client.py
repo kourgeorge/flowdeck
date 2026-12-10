@@ -215,14 +215,30 @@ def get_extended_info(ticker: str, base_url: Optional[str] = None) -> Optional[D
         return None
 
 
-def get_analyst_recommendations(ticker: str, base_url: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    """Fetch analyst recommendations from info service."""
+class AnalystDataUnavailable(RuntimeError):
+    """The data service could not be reached or answered 5xx for analyst recommendations."""
+
+
+def get_analyst_recommendations(
+    ticker: str,
+    base_url: Optional[str] = None,
+    raise_on_outage: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """Fetch analyst recommendations from info service.
+
+    Returns None on any error by default. With raise_on_outage=True, a timeout,
+    connection error or HTTP 5xx (the backend's 503 for a Yahoo outage, T-264)
+    raises AnalystDataUnavailable, so the caller does not read an outage as
+    "no analyst coverage" (404 still returns None).
+    """
     base_url = base_url or _get_info_service_base_url()
     if not base_url:
         return None
     try:
         return _get(None, base_url, f"/api/data/analyst-recommendations/{ticker.upper()}")
-    except Exception:
+    except Exception as exc:
+        if raise_on_outage and _is_outage(exc):
+            raise AnalystDataUnavailable(f"analyst recommendations for {ticker.upper()}: {exc}") from exc
         return None
 
 

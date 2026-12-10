@@ -749,8 +749,14 @@ export default function ReportViewer({ content, score, scoreLabel, keyTakeaways,
           </ul>
         </div>
       )}
-      {reportType === 'trader_investment_plan' && tpsPlan && tpsPlan.trim().length > 0 && (
-        <TpsPlanCard tpsPlan={tpsPlan} title="TPS v0.1 — Structured Trading Plan" />
+      {reportType === 'trader_investment_plan' && (
+        // With no plan the Trader puts "Trade plan withheld: ..." first in the takeaways;
+        // the card shows it (or nothing, for older reports that simply have no plan).
+        <TpsPlanCard
+          tpsPlan={tpsPlan}
+          title="TPS v0.1 — Structured Trading Plan"
+          withheldReason={keyTakeaways?.find((t) => /^\s*Trade plan withheld:/i.test(t)) ?? null}
+        />
       )}
       {reportType === 'investment_plan' && (bullViewpoint?.length || bearViewpoint?.length || neutralViewpoint?.length) ? (
         <div className="rounded-lg border border-slate-600 bg-slate-900/40 p-4 space-y-4">
