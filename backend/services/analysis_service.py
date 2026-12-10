@@ -41,16 +41,30 @@ from ai_engine.llm_provider import get_config_from_env
 
 
 def _has_sec_data(ticker: str) -> bool:
-    """Return True only if the ticker has SEC EDGAR data (10-K/10-Q filings). Run SEC analyst only then."""
+    """Return False only when EDGAR says the ticker is not a filer or has no filings.
+
+    When sec.gov is down we cannot tell, so keep the SEC analyst: the run is already
+    paid for, and the analyst reports an unloadable filing honestly (T-205, T-263).
+    Dropping it used to look exactly like "this company has no SEC filings" (T-283).
+    """
     try:
         from data_layer import get_data_gateway
         result = get_data_gateway().get_edgar_filings(ticker)
-        if result.get("error"):
-            return False
-        filings = result.get("filings") or []
-        return len(filings) > 0
-    except Exception:
+    except Exception as e:
+        logger.warning(
+            "SEC EDGAR check failed ticker=%s, keeping SEC analyst: %s: %s",
+            ticker, type(e).__name__, e,
+        )
+        return True
+    if result.get("unavailable"):
+        logger.warning(
+            "SEC EDGAR unavailable ticker=%s, keeping SEC analyst: %s", ticker, result.get("error")
+        )
+        return True
+    if result.get("error"):
         return False
+    filings = result.get("filings") or []
+    return len(filings) > 0
 
 
 # Keys that indicate real company fundamental data (from get_fundamentals_core / yfinance info)
