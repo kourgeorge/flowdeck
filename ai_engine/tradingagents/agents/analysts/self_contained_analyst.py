@@ -82,6 +82,14 @@ def _valuation_unavailable_reason(snapshot: Any) -> str:
 # the prompt alone is not enough: refuse to show a number the tool would not compute.
 _TOOL_NULL_FIELDS = ("fair_value_bear", "fair_value_bull")
 _TOOL_EMPTY_DICT_FIELDS = ("probability_distribution", "scenario_interpretation")
+# Per-method scenarios can be None on their own (a bear DCF that does not cover net
+# debt). Blanking only the headline fair_value_bear (T-240) still let the model's
+# invented dcf.bear reach the report card and the API.
+_TOOL_METHOD_FIELDS = ("dcf", "pe_comps", "ev_ebitda")
+_SCENARIO_KEYS = ("bear", "base", "bull")
+# calculate_valuation_summary builds these deterministically from the method values,
+# so the model has nothing to add; its copy was the source of made-up summary rows.
+_TOOL_SUMMARY_KEYS = ("rows", "weighted_avg")
 
 
 def _enforce_tool_na_scenarios(extra_state: Dict[str, Any], snapshot: Any) -> Dict[str, Any]:
@@ -98,6 +106,20 @@ def _enforce_tool_na_scenarios(extra_state: Dict[str, Any], snapshot: Any) -> Di
     for field in _TOOL_EMPTY_DICT_FIELDS:
         if field in snapshot and not snapshot[field] and field in extra_state:
             extra_state[field] = {}
+    for field in _TOOL_METHOD_FIELDS:
+        tool_method = snapshot.get(field)
+        model_method = extra_state.get(field)
+        if not isinstance(tool_method, dict) or not isinstance(model_method, dict):
+            continue
+        for scenario in _SCENARIO_KEYS:
+            if scenario in tool_method and tool_method[scenario] is None:
+                model_method[scenario] = None
+    tool_summary = snapshot.get("valuation_summary")
+    model_summary = extra_state.get("valuation_summary")
+    if isinstance(tool_summary, dict) and isinstance(model_summary, dict):
+        for key in _TOOL_SUMMARY_KEYS:
+            if key in tool_summary:
+                model_summary[key] = _json_safe(tool_summary[key])
     return extra_state
 
 
