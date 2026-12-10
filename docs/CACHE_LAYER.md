@@ -154,10 +154,17 @@ The data layer uses explicit keys such as:
 
 - `quote_full:{ticker}`
 - `historical:{ticker}:{period}:{interval}`
-- `news:{ticker}:{vendor_version}:{lookback_days}` — `vendor_version` is currently the fixed literal `yfinance`; there is no vendor selection
-- `future_events:{ticker}`
+- `news:{ticker}:{vendor_version}:{lookback_days}` — `vendor_version` is `CACHE_VERSION` from `backend/data_layer/vendors/yahoo_news.py` (currently `yahoo-search-v1`); there is no vendor selection
+- `fundamentals:v2:{ticker}`
+- `fs:v2:{ticker}:{statement_type}:{freq}`
+- `charts:v2:{ticker}:{freq}`
+- `analyst:v6:{ticker}`
+- `future_events:v3:{ticker}`
+- `similar_tickers:v3:{ticker}:{limit}:{offset}`
 - `insider_transactions:{ticker}:{limit}`
 - `indicators:{ticker}:{indicator}:{curr_date}:{look_back_days}`
+
+The version part (`v2`, `v3`, `v6`, `yahoo-search-v1`) is bumped whenever old cached values must stop being served. Check [backend/data_layer/market.py](../backend/data_layer/market.py) for the current version rather than trusting a number copied here.
 
 ### Processing-layer keys
 
@@ -165,7 +172,9 @@ The processing layer uses [backend/services/platform_cache.py](../backend/servic
 
 Example shape:
 
-- `platform:processing_ticker_events:v1:{ticker}:{as_of_date}:{history_period}:{history_interval}:...`
+- `platform:processing_ticker_events:v3:{ticker}:{as_of_date}:{history_period}:{history_interval}:...`
+
+The `v3` is `_TICKER_EVENT_CACHE_VERSION` in `ai_engine/processing/service.py`.
 
 This keeps derived outputs separate from raw data keys while reusing the same cache backend.
 
