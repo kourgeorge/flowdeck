@@ -62,22 +62,52 @@ def delete_analysis(db, execution_id: int):
     db.commit()
 
 
-def delete_user(db, user_id: int, actor_id: int):
+_ADMIN_MESSAGES = {
+    "running_analysis": "Stop this analysis and wait for it to finish before deleting it",
+    "running_chat": "Wait for this user's active chat to finish before deleting the account",
+    "last_admin": "The last administrator cannot be deleted",
+}
+_OWN_ACCOUNT_MESSAGES = {
+    "running_analysis": "Stop this analysis and wait for it to finish before deleting your account",
+    "running_chat": "Wait for your active chat to finish before deleting your account",
+    "last_admin": "The last administrator cannot delete their account",
+}
+
+
+def prepare_user_deletion(db, user_id: int, *, own_account: bool = False):
+    """Run every check that must pass before a user row may be deleted.
+
+    Deleting the user cascades to their executions, the AnalysisJob holding
+    the one-run lock and running ChatTurn rows, while the worker thread keeps
+    paying for LLM calls with nobody left to bill. So both the admin delete and
+    the user's own DELETE /api/auth/account refuse until that work is finished.
+    Leaves the deletion and commit to the caller; on refusal nothing is changed
+    (the caller rolls back the row lock).
+    """
+    messages = _OWN_ACCOUNT_MESSAGES if own_account else _ADMIN_MESSAGES
     # Serialize last-admin checks as well as cascading work/ledger changes.
     db.execute(text("UPDATE users SET id=id WHERE is_admin=true OR id=:id"), {"id": user_id})
     user = db.query(User).filter_by(id=user_id).populate_existing().first()
     if user is None:
         raise LookupError("User not found")
-    if user_id == actor_id:
-        raise AdminConflict("You cannot delete your own administrator account")
     if user.is_admin and db.query(User).filter_by(is_admin=True).count() <= 1:
-        raise AdminConflict("The last administrator cannot be deleted")
+        raise AdminConflict(messages["last_admin"])
     executions = db.query(Execution).filter_by(creator_id=user_id).all()
     for execution in executions:
-        _require_terminal(db, execution)
+        try:
+            _require_terminal(db, execution)
+        except AdminConflict:
+            raise AdminConflict(messages["running_analysis"]) from None
     if db.query(ChatTurn).filter_by(user_id=user_id, status="running").first():
-        raise AdminConflict("Wait for this user's active chat to finish before deleting the account")
+        raise AdminConflict(messages["running_chat"])
     for execution in executions:
         _settle_failed_execution(db, execution)
+    return user
+
+
+def delete_user(db, user_id: int, actor_id: int):
+    if user_id == actor_id:
+        raise AdminConflict("You cannot delete your own administrator account")
+    user = prepare_user_deletion(db, user_id)
     db.delete(user)
     db.commit()

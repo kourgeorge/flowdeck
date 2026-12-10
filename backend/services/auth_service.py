@@ -19,6 +19,7 @@ from auth import (
 )
 from config import MAJOR_TICKERS
 from models.db_models import User
+from services.admin_actions import AdminConflict, prepare_user_deletion
 from services.email_service import send_welcome_email
 from services.subscription_service import subscribe_many
 from services.user_profile_service import ensure_profile_exists
@@ -117,13 +118,26 @@ def delete_account(user: User, password: Optional[str], db: Session) -> None:
     """
     Delete the current user's account. Irreversible.
     For password users, password must be provided and correct.
-    Raises AuthError(400, ...) or AuthError(401, ...) on validation failure.
+    Raises AuthError(400, ...) or AuthError(401, ...) on validation failure, and
+    AuthError(409, ...) while the user's analysis or chat is still running or
+    they are the last administrator; nothing is deleted then.
     """
     if user.hashed_password:
         if not password:
             raise AuthError(400, "Password required for account deletion")
         if not verify_password(password, user.hashed_password):
             raise AuthError(401, "Invalid password")
+    # Same checks as the admin delete: the cascade would remove a running
+    # analysis, its one-run lock and running chat turns while the worker keeps
+    # spending on LLM calls.
+    try:
+        user = prepare_user_deletion(db, user.id, own_account=True)
+    except (AdminConflict, LookupError) as exc:
+        db.rollback()
+        raise AuthError(404 if isinstance(exc, LookupError) else 409, str(exc)) from exc
+    except Exception:
+        db.rollback()
+        raise
     db.delete(user)
     db.commit()
 
