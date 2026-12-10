@@ -151,11 +151,6 @@ def get_ticker_data(ticker: str, start_date: str, end_date: str, base_url: Optio
     return str(data)
 
 
-def get_stock_data(ticker: str, start_date: str, end_date: str, base_url: Optional[str] = None) -> str:
-    """Backward-compatible alias for get_ticker_data."""
-    return get_ticker_data(ticker=ticker, start_date=start_date, end_date=end_date, base_url=base_url)
-
-
 _DEFAULT_FUNDAMENTALS_TIMEOUT_SECONDS = 90
 _fundamentals_timeout: ContextVar[Optional[float]] = ContextVar("fundamentals_timeout", default=None)
 
