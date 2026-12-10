@@ -83,11 +83,25 @@ Same response shape: `access_token`, `token_type`, `user_id`, `email`.
 ### Delete account
 
 ```bash
-DELETE /api/auth/account
-Authorization: Bearer YOUR_ACCESS_TOKEN
+curl -X DELETE https://flowdeck.biz/api/auth/account \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"password": "your-secure-password"}'
 ```
 
-Returns **204**. This is irreversible. Needs a signed-in session (JWT): an API key gets **403**.
+A JSON body is always required. Accounts with a password send `{"password": "..."}`; Google-only accounts
+(no password) send `{}`. Sending no body at all gets **422** ("Field required").
+
+This is irreversible. Answers:
+
+| Status | Meaning |
+|--------|---------|
+| **204** | Account deleted. No response body. |
+| **400** | Password account, but no `password` in the body. |
+| **401** | Wrong password, or the access token is missing or invalid. |
+| **403** | Called with an API key. This needs a signed-in session (JWT). |
+| **409** | Nothing was deleted: one of your analyses or chats is still running (wait for it to finish, or stop it), or you are the last administrator. |
+| **422** | No JSON body sent. |
 
 **Recommended:** Store the token in environment variable `FLOWDECK_ACCESS_TOKEN` or in your secrets store. Use it in all authenticated requests:
 
@@ -1039,7 +1053,7 @@ API keys do **not** work on the analysis WebSocket — its `?token=` parameter i
 | GET | `/api/share/{token}` | No | Public shared report or digest view |
 | POST | `/api/auth/register` | No | Register (email, password) |
 | POST | `/api/auth/login` | No | Login (email, password) |
-| DELETE | `/api/auth/account` | Yes | Delete account (204) |
+| DELETE | `/api/auth/account` | Yes | Delete account. Body `{"password": "..."}` (`{}` for Google-only); 204, or 400/401/403/409 |
 | GET | `/api/tickers/widgets` | No | Widget data (tickers, date, pagination, events) |
 | GET | `/api/tickers/event-summaries` | No | Batch `dominant_events` + `event_count` (both `null` when `available` is `false`; `error` says why) |
 | GET | `/api/tickers/{ticker}` | Optional | Ticker page (auth records the view) |

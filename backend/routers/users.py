@@ -13,7 +13,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr
 from sqlalchemy.orm import Session
 
-from auth import get_current_user_session_only
+from auth import SESSION_REQUIRED_MESSAGE, get_current_user_session_only
 from config import get_frontend_url
 from database import get_db
 from models.db_models import User, OAuthState
@@ -79,7 +79,32 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
         raise _auth_error_to_http(e)
 
 
-@router.delete("/account", status_code=status.HTTP_204_NO_CONTENT)
+def _error_example(description: str, detail: str) -> dict:
+    return {"description": description, "content": {"application/json": {"example": {"detail": detail}}}}
+
+
+# Listed by hand because these come from AuthError / reject_api_key, which
+# FastAPI cannot see; without them the spec showed only 204 and 422, and agents
+# reading it sent no body and never learned about the 409 guard from T-251.
+DELETE_ACCOUNT_RESPONSES = {
+    400: _error_example(
+        "Password users must send their password in the body.",
+        "Password required for account deletion",
+    ),
+    401: _error_example("The password is wrong, or the session token is missing or invalid.", "Invalid password"),
+    403: _error_example("Called with an API key; this needs a signed-in session (JWT).", SESSION_REQUIRED_MESSAGE),
+    409: _error_example(
+        "Nothing was deleted: an analysis or chat is still running, or this is the last administrator.",
+        "Stop this analysis and wait for it to finish before deleting your account",
+    ),
+}
+
+
+@router.delete(
+    "/account",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=DELETE_ACCOUNT_RESPONSES,
+)
 def delete_account(
     req: DeleteAccountRequest,
     current_user: User = Depends(get_current_user_session_only),
