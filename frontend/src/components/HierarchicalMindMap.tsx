@@ -268,12 +268,19 @@ export default function HierarchicalMindMap({ ticker, companyName, recommendatio
                 <p className="text-sm text-slate-500">No researcher viewpoints in this report.</p>
               ) : null}
 
-              {selectedReportKey === 'trader_investment_plan' && selectedData.tps_plan && selectedData.tps_plan.trim().length > 0 && (
-                <div className="space-y-3 pt-2 border-t border-gray-700">
-                  <h4 className="text-[0.72rem] font-bold uppercase tracking-wide text-slate-500">TPS</h4>
-                  <TpsPlanCard tpsPlan={selectedData.tps_plan!} />
-                </div>
-              )}
+              {selectedReportKey === 'trader_investment_plan' && (() => {
+                const hasPlan = !!selectedData.tps_plan && selectedData.tps_plan.trim().length > 0;
+                // The Trader puts "Trade plan withheld: ..." first in the takeaways when it
+                // holds the plan back; show that instead of silently dropping the section.
+                const withheld = (selectedData.key_takeaways ?? []).find((t) => /^\s*Trade plan withheld:/i.test(t));
+                if (!hasPlan && !withheld) return null;
+                return (
+                  <div className="space-y-3 pt-2 border-t border-gray-700">
+                    <h4 className="text-[0.72rem] font-bold uppercase tracking-wide text-slate-500">TPS</h4>
+                    <TpsPlanCard tpsPlan={selectedData.tps_plan} withheldReason={withheld ?? null} />
+                  </div>
+                );
+              })()}
 
               {selectedReportKey === 'final_trade_decision' && (selectedData.risky_viewpoint?.length || selectedData.safe_viewpoint?.length || selectedData.neutral_viewpoint?.length) ? (
                 <div className="rounded-lg border border-slate-600 bg-slate-900/40 p-4 space-y-4">
