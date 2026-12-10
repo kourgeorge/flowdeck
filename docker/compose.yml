@@ -28,7 +28,8 @@ services:
       - DEEP_THINK_MODEL=${DEEP_THINK_MODEL:-}
       - QUICK_THINK_MODEL=${QUICK_THINK_MODEL:-}
 
-      # API Keys (set these in .env file)
+      # API Keys (set these in docker/.env, the file Compose reads next to
+      # this compose.yml; a .env at the repo root is NOT read)
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - ALPHA_VANTAGE_API_KEY=${ALPHA_VANTAGE_API_KEY}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
@@ -55,6 +56,13 @@ services:
       # Application settings
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3003,http://localhost:80}
       - JWT_SECRET=${JWT_SECRET:?Set a strong random JWT_SECRET of at least 32 characters}
+      # Public address of the site, used for Google login, PayPal redirects and
+      # share/email links. Without it the backend falls back to localhost:3003,
+      # which is not even the port this file publishes (3000).
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}
+      # Fernet key for share links (backend/services/share_service.py); empty
+      # means sharing is turned off rather than using a made-up key.
+      - SHARE_SECRET_KEY=${SHARE_SECRET_KEY:-}
       - ENABLE_DAILY_SYNC=${ENABLE_DAILY_SYNC:-false}
       - ENABLE_MARKET_OVERVIEW_CACHE_REFRESH=${ENABLE_MARKET_OVERVIEW_CACHE_REFRESH:-true}
       - ENABLE_DIGEST_SCHEDULER=${ENABLE_DIGEST_SCHEDULER:-false}

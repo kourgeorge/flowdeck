@@ -123,3 +123,89 @@ def test_guard_ignores_fields_the_tool_did_not_return():
     out = _enforce_tool_na_scenarios(dict(state), {"fair_value_bull": None})
     assert out == state
     assert _enforce_tool_na_scenarios(dict(state), "not json") == state
+
+
+def _summary_row(method, bear, base, bull, weight, implied):
+    return {"method": method, "bear": bear, "base": base, "bull": bull,
+            "weight": weight, "implied_value": implied}
+
+
+def test_enforce_clears_method_and_summary_scenarios():
+    # Reproduces the scout report: the tool has dcf.bear and weighted_avg.bear None,
+    # the model wrote 75 / 75 / 80 for them.
+    tool = _tool_returning({
+        "valuation_available": True,
+        "fair_value_bear": None,
+        "fair_value_base": 150.0,
+        "fair_value_bull": 180.0,
+        "dcf": {"bear": None, "base": 150.0, "bull": 190.0},
+        "pe_comps": {"bear": 115.0, "base": 155.0, "bull": 195.0},
+        "ev_ebitda": {"bear": 105.0, "base": 145.0, "bull": None},
+        "valuation_summary": {
+            "method_weights": {"DCF": 1.0},
+            "scenario_weights": {"bear": 0.25, "base": 0.5, "bull": 0.25},
+            "rows": [_summary_row("DCF", None, 150.0, 190.0, 1.0, None)],
+            "weighted_avg": {"bear": None, "base": 150.0, "bull": 190.0,
+                             "weight": 1.0, "implied_value": None},
+        },
+    })
+    model_output = _healthy_valuation_output()
+    model_output.fair_value_bear = 75.0
+    model_output.dcf.bear = 75.0
+    model_output.ev_ebitda.bull = 200.0
+    model_output.valuation_summary.rows[0].bear = 75.0
+    model_output.valuation_summary.weighted_avg.bear = 80.0
+
+    result = _run(tool, model_output)
+
+    assert result["fair_value_bear"] is None
+    assert result["dcf"]["bear"] is None
+    assert result["ev_ebitda"]["bull"] is None
+    assert result["valuation_summary"]["rows"][0]["bear"] is None
+    assert result["valuation_summary"]["weighted_avg"]["bear"] is None
+    # Values the tool did compute are kept.
+    assert result["dcf"]["base"] == 150.0
+    assert result["dcf"]["bull"] == 190.0
+    assert result["pe_comps"] == {"bear": 115.0, "base": 155.0, "bull": 195.0}
+    assert result["ev_ebitda"]["bear"] == 105.0
+    assert result["valuation_summary"]["rows"][0]["base"] == 150.0
+    assert result["valuation_summary"]["weighted_avg"]["base"] == 150.0
+    assert result["valuation_summary"]["weighted_avg"]["bull"] == 190.0
+
+
+def test_enforce_drops_summary_row_for_method_the_tool_left_out():
+    snapshot = {
+        "valuation_summary": {
+            "rows": [_summary_row("DCF", 110.0, 150.0, 190.0, 1.0, 150.0)],
+            "weighted_avg": {"bear": 110.0, "base": 150.0, "bull": 190.0,
+                             "weight": 1.0, "implied_value": 150.0},
+        },
+    }
+    state = {"valuation_summary": {
+        "rows": [
+            _summary_row("DCF", 110.0, 150.0, 190.0, 1.0, 150.0),
+            _summary_row("EV/EBITDA", 90.0, 120.0, 140.0, 0.0, 118.0),  # invented
+        ],
+        "weighted_avg": {"bear": 110.0, "base": 150.0, "bull": 190.0,
+                         "weight": 1.0, "implied_value": 150.0},
+    }}
+    out = _enforce_tool_na_scenarios(state, snapshot)
+    assert [row["method"] for row in out["valuation_summary"]["rows"]] == ["DCF"]
+
+
+def test_enforce_leaves_method_and_summary_alone_when_tool_did_not_return_them():
+    state = {
+        "dcf": {"bear": 75.0, "base": 150.0, "bull": 190.0},
+        "valuation_summary": {"rows": [_summary_row("DCF", 75.0, 150.0, 190.0, 1.0, 150.0)],
+                              "weighted_avg": {"bear": 80.0}},
+    }
+    expected = json.loads(json.dumps(state))
+    # No dcf / valuation_summary keys; and a dcf dict missing its bear key.
+    assert _enforce_tool_na_scenarios(json.loads(json.dumps(state)), {"fair_value_bear": None}) == expected
+    assert _enforce_tool_na_scenarios(
+        json.loads(json.dumps(state)), {"dcf": {"base": None}, "valuation_summary": {}}
+    ) == {**expected, "dcf": {"bear": 75.0, "base": None, "bull": 190.0}}
+    # The unavailable path returns a string summary: leave the model's table to that guard.
+    assert _enforce_tool_na_scenarios(
+        json.loads(json.dumps(state)), {"valuation_summary": "Valuation unavailable: x"}
+    ) == expected
