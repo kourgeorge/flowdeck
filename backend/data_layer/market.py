@@ -75,6 +75,14 @@ def _cached(key: str, ttl: float, fetch: Callable[[], T]) -> T:
     return get_cached(key, ttl, fetch)
 
 
+class _EmptyMovers(Exception):
+    """Yahoo answered, but every movers list was empty: nothing worth caching."""
+
+
+def _has_movers(value: Any) -> bool:
+    return isinstance(value, dict) and any(value.get(k) for k in ("gainers", "losers", "most_active"))
+
+
 def _news_cache_key(ticker: str, lookback_days: int) -> str:
     # Bypass empty feeds cached by the retired Yahoo NCP endpoint.
     return f"news:{ticker.strip().upper()}:{CACHE_VERSION}:{lookback_days}"
@@ -355,8 +363,22 @@ class MarketDataLayer:
         return {**result, "similar_tickers": live_rows}
 
     def get_daily_market_movers(self, count: int = 8) -> Dict[str, Any]:
-        return _cached(f"market_movers:{count}", DATA_CACHE_TTL_MARKET_MOVERS,
-                      lambda: yahoo_query.get_daily_market_movers(count))
+        # The vendor raises during a Yahoo outage (T-280), but the /market-movers route
+        # in routers/data_api.py does not map that to a 503 yet, so letting it through
+        # would turn main's 200-with-empty-lists into a 500. Answer empty lists without
+        # caching them, so the next request (or the 5-minute refresher) can fill the
+        # entry as soon as Yahoo is back. Same for Yahoo's all-empty answer.
+        def fetch() -> Dict[str, Any]:
+            value = yahoo_query.get_daily_market_movers(count)
+            if not _has_movers(value):
+                raise _EmptyMovers()
+            return value
+
+        try:
+            return _cached(f"market_movers:{count}", DATA_CACHE_TTL_MARKET_MOVERS, fetch)
+        except (FundamentalsProviderUnavailable, _EmptyMovers) as e:
+            logger.warning("Market movers unavailable for count=%s (%s); not caching", count, e if str(e) else "empty lists")
+            return {"gainers": [], "losers": [], "most_active": []}
 
     def get_company_officers(self, ticker: str) -> Dict[str, Any]:
         return _cached(f"company_officers:v2:{ticker.upper()}", DATA_CACHE_TTL_COMPANY, lambda: yf_get_company_officers(ticker))
@@ -517,7 +539,7 @@ class MarketDataLayer:
             except FundamentalsProviderUnavailable as e:
                 logger.warning("Market movers refresh failed for %s (%s); keeping the cached entry", key, e)
                 continue
-            if not any((value or {}).get(k) for k in ("gainers", "losers", "most_active")):
+            if not _has_movers(value):
                 logger.warning("Market movers refresh got empty lists for %s; keeping the cached entry", key)
                 continue
             refresh_cached(key, DATA_CACHE_TTL_MARKET_MOVERS, lambda v=value: v)
