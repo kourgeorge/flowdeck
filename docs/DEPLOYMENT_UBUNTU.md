@@ -160,16 +160,15 @@ There is no separate `backend/requirements.txt`; use the root `requirements.txt`
 
 ### Environment variables
 
-Create `.env` in project root (for systemd) and `backend/.env`:
+Create `backend/.env`. The backend loads only this file, so put everything here: `JWT_SECRET`, the API keys, and the production settings (see Production Configuration Checklist).
 
 ```bash
-cp .env.example .env
 cp backend/.env.example backend/.env
-nano .env
+openssl rand -hex 32   # use the output as JWT_SECRET
 nano backend/.env
 ```
 
-Add real values to both. Root `.env` provides API keys for systemd. `backend/.env` is loaded by the app and should include production settings (see Production Configuration Checklist).
+`JWT_SECRET` is required and must be at least 32 characters. The backend will not start without it. A root `.env` is optional: use it only if your own systemd unit has an `EnvironmentFile=` line that points to it.
 
 ```env
 # Production: required for CORS (do not rely on localhost defaults)
@@ -505,8 +504,9 @@ sudo chmod 640 /opt/flowdeck/.env
 
 | Variable | Location | Production | Description |
 |----------|----------|------------|-------------|
-| `OPENAI_API_KEY` | Root `.env` | Required | Required for agents |
-| `ALPHA_VANTAGE_API_KEY` | Root `.env` | Required | Market/fundamental data |
+| `JWT_SECRET` | Backend `.env` | Required | At least 32 characters (`openssl rand -hex 32`). The backend refuses to start without it. |
+| `OPENAI_API_KEY` | Backend `.env` | Required | Required for agents |
+| `ALPHA_VANTAGE_API_KEY` | Backend `.env` | Required | Market/fundamental data |
 | `CORS_ORIGINS` | Backend `.env` | `https://your-domain.com,...` | **Required.** Comma-separated frontend origins. Do not use localhost. |
 | `FRONTEND_URL` | Backend `.env` | `https://your-domain.com` | **Required in production.** Public website address, used for Google login and PayPal redirects and for share and email links. Defaults to `http://localhost:3003`. |
 | `BACKEND_URL` | Backend `.env` | `http://127.0.0.1:8002` | Internal URL for analysis service and cron (loopback on same server) |
@@ -583,7 +583,7 @@ sudo systemctl restart stock-dashboard-backend stock-dashboard-frontend
 
 - [ ] Ubuntu 22.04+, Python 3.11, Node.js 22 LTS (22.12 or newer)
 - [ ] Repository cloned and dependencies installed
-- [ ] Root `.env` with API keys; `backend/.env` with production `CORS_ORIGINS`, `FRONTEND_URL`, `BACKEND_URL`
+- [ ] `backend/.env` with `JWT_SECRET` (32+ characters), API keys, and production `CORS_ORIGINS`, `FRONTEND_URL`, `BACKEND_URL`
 - [ ] Frontend built with production `VITE_API_URL` (or `''` for same-origin) via `npm run build`
 - [ ] systemd service for backend (bind to 0.0.0.0 when gateway is on another host, with `--forwarded-allow-ips` set to the gateway IP)
 - [ ] Caddy on gateway configured (see section 5.5)

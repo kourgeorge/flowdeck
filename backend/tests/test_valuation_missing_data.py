@@ -477,7 +477,7 @@ def test_valuation_and_dcf_inputs_agree_on_current_fcf(monkeypatch, payload, exp
 
     statements = payload["statements"]
 
-    def fake_statements(ticker, statement_type, freq):
+    def fake_statements(ticker, statement_type, freq, **_kw):
         key = "annualReports" if freq == "annual" else "quarterlyReports"
         data = statements.get(statement_type, {}).get("data", {})
         return {"statements": {statement_type: {"data": {key: data.get(key, [])}}}}
@@ -491,3 +491,17 @@ def test_valuation_and_dcf_inputs_agree_on_current_fcf(monkeypatch, payload, exp
     assert valuation["inputs"]["fcf_estimated"] is False
     assert dcf["dcf_inputs"]["current_fcf"] == pytest.approx(valuation["inputs"]["current_fcf"])
     assert dcf["data_sources"]["current_fcf"] == [expected_source]
+
+
+def test_get_statements_always_asks_for_outage_errors(monkeypatch):
+    # T-268 dropped the signature check that left the flag off for fakes that
+    # did not take it; the flag must now reach every stand-in unconditionally.
+    seen = []
+
+    def fake_statements(ticker, statement_type, freq, **kw):
+        seen.append(kw)
+        return {}
+
+    monkeypatch.setattr(vt, "get_financial_statements", fake_statements)
+    vt._get_statements("ABC", "cashflow", "annual")
+    assert seen == [{"raise_on_outage": True}]

@@ -4,7 +4,6 @@ Valuation tools for calculating fair value using multiple methods.
 
 from langchain_core.tools import tool
 from typing import Annotated, Optional, Dict, Any, List, Tuple
-import inspect
 import json
 import logging
 import math
@@ -36,20 +35,12 @@ STATEMENTS_OUTAGE_ERROR = (
 def _get_statements(ticker: str, statement_type: str, freq: str) -> Optional[Dict[str, Any]]:
     """get_financial_statements with raise_on_outage=True (raises StatementsUnavailable).
 
-    Looks the function up at call time so a stand-in patched onto this module is
-    used; older stand-ins that do not take the flag are called without it.
+    Always passes the flag: a stand-in that silently dropped it would turn outage
+    detection off, so test fakes must accept it (e.g. via **_kw).
     """
-    fetch = get_financial_statements
-    try:
-        params = inspect.signature(fetch).parameters
-        takes_flag = "raise_on_outage" in params or any(
-            p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
-        )
-    except (TypeError, ValueError):
-        takes_flag = False
-    if takes_flag:
-        return fetch(ticker, statement_type=statement_type, freq=freq, raise_on_outage=True)
-    return fetch(ticker, statement_type=statement_type, freq=freq)
+    return get_financial_statements(
+        ticker, statement_type=statement_type, freq=freq, raise_on_outage=True
+    )
 
 
 def _statements_outage_json(ticker: str) -> str:
