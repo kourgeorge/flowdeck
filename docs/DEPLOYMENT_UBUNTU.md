@@ -94,9 +94,9 @@ When using Miniconda, replace `source .venv/bin/activate` with `conda activate f
 ## 2. Install Node.js (for frontend build)
 
 ```bash
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt install -y nodejs
-node --version   # Should show v20.x
+node --version   # Should show v22.12 or newer
 npm --version
 ```
 
@@ -581,7 +581,7 @@ sudo systemctl restart stock-dashboard-backend stock-dashboard-frontend
 
 ## Summary Checklist
 
-- [ ] Ubuntu 22.04+, Python 3.11, Node.js 20
+- [ ] Ubuntu 22.04+, Python 3.11, Node.js 22 LTS (22.12 or newer)
 - [ ] Repository cloned and dependencies installed
 - [ ] Root `.env` with API keys; `backend/.env` with production `CORS_ORIGINS`, `FRONTEND_URL`, `BACKEND_URL`
 - [ ] Frontend built with production `VITE_API_URL` (or `''` for same-origin) via `npm run build`

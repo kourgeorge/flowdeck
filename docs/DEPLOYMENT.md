@@ -11,7 +11,7 @@ This guide covers deploying Flowdeck (backend + frontend) on a Linux server. For
 | **Backend** | Python FastAPI app (port 8002). Serves API + WebSockets, runs TradingAgents analysis. |
 | **Frontend** | Static React build. Served by Nginx; no Node process in production. |
 
-**Requirements:** Python 3.11+ (3.11.5 or newer; 3.11 recommended), Node.js 18+ (for build only), 4 GB RAM minimum (8 GB for heavy analysis).
+**Requirements:** Python 3.11+ (3.11.5 or newer; 3.11 recommended), Node.js 22 LTS (22.12 or newer; for build only), 4 GB RAM minimum (8 GB for heavy analysis).
 
 ---
 
@@ -19,7 +19,7 @@ This guide covers deploying Flowdeck (backend + frontend) on a Linux server. For
 
 - Linux server (Ubuntu 20.04+ or similar)
 - `python3.11`, `python3.11-venv`, `git`, `curl`, `build-essential`
-- Node.js 18+ (for building the frontend once)
+- Node.js 22 LTS (22.12 or newer; for building the frontend once)
 
 ---
 

@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
     "test:admin": "node scripts/check-admin.cjs",
     "test:ownership": "node scripts/check-request-ownership.cjs",
