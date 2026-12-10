@@ -503,7 +503,9 @@ async def data_indicators(
 ):
     """Get technical indicators (RSI, MACD, Bollinger Bands, etc.) for agents."""
     await _ensure_ticker_exists(ticker)
-    data = await asyncio.to_thread(
+    # No prices loadable (Yahoo down, no cached history) raises since T-281; before, it came
+    # back as a 200 table of blank values that the market analyst read as real indicators.
+    data = await _fundamentals_or_503(
         _gateway().get_indicators,
         ticker.upper(),
         indicator,

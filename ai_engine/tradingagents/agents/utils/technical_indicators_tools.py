@@ -1,7 +1,12 @@
 from langchain_core.tools import tool
 from typing import Annotated
 
-from ...datasources.info_service_client import get_indicators as get_indicators_via_service, require_info_service
+from ...datasources.info_service_client import (
+    INDICATORS_UNAVAILABLE_TEXT,
+    IndicatorsUnavailable,
+    get_indicators as get_indicators_via_service,
+    require_info_service,
+)
 
 # Names the data vendors accept (backend/data_layer/vendors/y_finance.py). Models still guess
 # generic names like "sma" despite the prompt listing these, and the backend answers a bad
@@ -36,4 +41,8 @@ def get_indicators(
             f"Use exactly one of: {', '.join(SUPPORTED_INDICATORS)}."
         )
     require_info_service()
-    return get_indicators_via_service(symbol, indicator, curr_date, look_back_days)
+    try:
+        return get_indicators_via_service(symbol, indicator, curr_date, look_back_days)
+    except IndicatorsUnavailable:
+        # A fixed sentence, not a blank table, so the model reports the gap instead of guessing.
+        return INDICATORS_UNAVAILABLE_TEXT

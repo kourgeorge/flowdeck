@@ -164,7 +164,7 @@ The data layer uses explicit keys such as:
 - `insider_transactions:v3:{ticker}:{limit}`
 - `fund_info:v2:{ticker}`
 - `company_officers:v2:{ticker}`
-- `indicators:{ticker}:{indicator}:{curr_date}:{look_back_days}`
+- `indicators:v2:{ticker}:{indicator}:{curr_date}:{look_back_days}`
 
 The version part (`v2`, `v3`, `v8`, `yahoo-search-v1`) is bumped whenever old cached values must stop being served. Check [backend/data_layer/market.py](../backend/data_layer/market.py) for the current version rather than trusting a number copied here.
 

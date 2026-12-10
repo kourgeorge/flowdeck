@@ -1,4 +1,5 @@
 import logging
+import os
 from typing import Annotated, Optional
 
 # Import from vendor-specific modules
@@ -209,6 +210,11 @@ def _route(method: str, *args, **kwargs):
             if vendor in primary_vendors:
                 logger.info("Vendor '%s' not supported for method '%s', falling back to next vendor", vendor, method)
             continue
+        # Without a key every Alpha Vantage call fails, and get_indicator turns that into an
+        # "Error retrieving ..." string that would be cached as the answer (T-281).
+        if vendor == "alpha_vantage" and not os.getenv("ALPHA_VANTAGE_API_KEY", "").strip():
+            logger.debug("Skipping 'alpha_vantage' for %s: ALPHA_VANTAGE_API_KEY not set", method)
+            continue
 
         vendor_impl = VENDOR_METHODS[method][vendor]
         is_primary_vendor = vendor in primary_vendors
@@ -265,6 +271,14 @@ def _route(method: str, *args, **kwargs):
                         vendor,
                         method,
                     )
+                    continue
+            # Alpha Vantage's get_indicator answers every failure (bad key, empty response,
+            # missing column) with an "Error ..." string instead of raising; that is not data.
+            if method == "get_indicators" and len(vendor_results) == 1:
+                single = vendor_results[0]
+                if isinstance(single, str) and single.lstrip().startswith("Error"):
+                    logger.warning("Vendor '%s' returned an error for %s: %s", vendor, method, single[:200])
+                    vendor_errors.append(f"{vendor}: {single[:200]}")
                     continue
             results.extend(vendor_results)
             successful_vendor = vendor

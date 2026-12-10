@@ -384,7 +384,8 @@ class MarketDataLayer:
         return _cached(f"company_officers:v2:{ticker.upper()}", DATA_CACHE_TTL_COMPANY, lambda: yf_get_company_officers(ticker))
 
     def get_indicators(self, ticker: str, indicator: str, curr_date: str, look_back_days: int = 30) -> str:
-        return _cached(f"indicators:{ticker.upper()}:{indicator}:{curr_date}:{look_back_days}", DATA_CACHE_TTL_INDICATORS,
+        # v2 (T-281): a Yahoo outage used to be cached here as a table of blank values.
+        return _cached(f"indicators:v2:{ticker.upper()}:{indicator}:{curr_date}:{look_back_days}", DATA_CACHE_TTL_INDICATORS,
                       lambda: interface_get_indicators(ticker, indicator, curr_date, look_back_days))
 
     def get_global_news(self, curr_date: str, lookback_days: int = 7, limit: int = 10, query: Optional[str] = None) -> str:

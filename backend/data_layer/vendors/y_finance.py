@@ -260,17 +260,32 @@ def get_stock_stats_indicators_window(
         for date_str, value in date_values:
             ind_string += f"{date_str}: {value}\n"
         
+    except QuoteProviderUnavailable:
+        # No prices could be loaded (T-281). The per-day path below downloads the same
+        # history again for every day and turned each failure into "", so a Yahoo outage
+        # came back as a well-formed RSI/MACD table with no numbers, cached for 15 min.
+        # Raising lets _route try Alpha Vantage and the router answer 503.
+        raise
     except Exception as e:
         print(f"Error getting bulk stockstats data: {e}")
-        # Fallback to original implementation if bulk method fails
+        # The prices loaded but the bulk maths failed. The per-day path runs the same
+        # stockstats maths on the same cached frame, so it rarely does better; kept only
+        # as a last try, and a table with no values at all is refused below.
         ind_string = ""
+        any_value = False
         curr_date_dt = datetime.strptime(curr_date, "%Y-%m-%d")
         while curr_date_dt >= before:
             indicator_value = get_stockstats_indicator(
                 symbol, indicator, curr_date_dt.strftime("%Y-%m-%d")
             )
+            if indicator_value and not indicator_value.startswith("N/A"):
+                any_value = True
             ind_string += f"{curr_date_dt.strftime('%Y-%m-%d')}: {indicator_value}\n"
             curr_date_dt = curr_date_dt - relativedelta(days=1)
+        if not any_value:
+            raise RuntimeError(
+                f"{indicator} could not be computed for {symbol.upper()}: {type(e).__name__}: {e}"
+            ) from e
 
     result_str = (
         f"## {indicator} values from {before.strftime('%Y-%m-%d')} to {end_date}:\n\n"
@@ -324,13 +339,11 @@ def _get_stock_stats_bulk(
             if downloaded.empty:
                 raise ValueError("No valid rows after dropna")
             return downloaded.to_csv(index=False)
-        except Exception:
+        except Exception as exc:
             fallback = get_cached_raw(cache_key)
             if fallback:
                 return fallback
-            raise Exception(
-                f"Stockstats fail: no valid cached YFinance data available for {symbol}"
-            )
+            raise _provider_unavailable("price history for indicators", symbol, exc) from exc
 
     csv_str = get_cached(cache_key, DATA_CACHE_TTL_VENDOR_OHLCV, _fetch_ohlcv)
     data = pd.read_csv(io.StringIO(csv_str))
@@ -377,6 +390,10 @@ def get_stockstats_indicator(
             curr_date,
         )
     except Exception as e:
+        # StockstatsUtils raises this when no prices could be downloaded or found in the
+        # cache. That is an outage, not a blank day, so it must not become "" (T-281).
+        if str(e).startswith("Stockstats fail:"):
+            raise _provider_unavailable("price history for indicators", symbol, e) from e
         print(
             f"Error getting stockstats indicator data for indicator {indicator} on {curr_date}: {e}"
         )

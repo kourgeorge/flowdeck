@@ -518,6 +518,16 @@ def require_info_service() -> None:
         )
 
 
+INDICATORS_UNAVAILABLE_TEXT = (
+    "Technical indicators could not be loaded right now (the market data provider is "
+    "unavailable). Do not infer or estimate indicator values; say they are unavailable."
+)
+
+
+class IndicatorsUnavailable(RuntimeError):
+    """The data service could not be reached or answered 5xx for technical indicators."""
+
+
 def get_indicators(
     ticker: str,
     indicator: str,
@@ -530,7 +540,14 @@ def get_indicators(
     if not base_url:
         raise ValueError("Info service URL not configured (set INFO_SERVICE_URL or config info_service_url)")
     params = {"indicator": indicator, "curr_date": curr_date, "look_back_days": look_back_days}
-    data = _get(None, base_url, f"/api/data/indicators/{ticker.upper()}", params=params, timeout=90)
+    try:
+        data = _get(None, base_url, f"/api/data/indicators/{ticker.upper()}", params=params, timeout=90)
+    except Exception as e:
+        # The backend answers 503 when no prices could be loaded (T-281); before, it sent a
+        # table of blank values and the analyst wrote about RSI/MACD it never saw.
+        if _is_outage(e):
+            raise IndicatorsUnavailable(INDICATORS_UNAVAILABLE_TEXT) from e
+        raise
     if isinstance(data, dict) and "data" in data:
         return data["data"]
     return str(data)
