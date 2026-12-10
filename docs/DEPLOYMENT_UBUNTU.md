@@ -168,7 +168,7 @@ openssl rand -hex 32   # use the output as JWT_SECRET
 nano backend/.env
 ```
 
-`JWT_SECRET` is required and must be at least 32 characters. The backend will not start without it. A root `.env` is optional: use it only if your own systemd unit has an `EnvironmentFile=` line that points to it.
+`JWT_SECRET` is required and must be at least 32 characters. The backend will not start without it. Do not create a root `.env` for the backend; it is not read.
 
 ```env
 # Production: required for CORS (do not rely on localhost defaults)
@@ -396,9 +396,6 @@ User=www-data
 Group=www-data
 WorkingDirectory=/opt/flowdeck/backend
 
-# Load .env from project root
-EnvironmentFile=/opt/flowdeck/.env
-
 # Python path for tradingagents package
 Environment=PYTHONPATH=/opt/flowdeck
 
@@ -416,7 +413,7 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
-**Important:** Binding to `0.0.0.0` is required so Caddy on the gateway can proxy requests. Because that also opens port 8002 to the LAN, limit it to the gateway with the firewall (section 9). Adjust `User`/`Group` and paths to match your setup. Ensure the user has read access to `results/` and `.env`.
+**Important:** Binding to `0.0.0.0` is required so Caddy on the gateway can proxy requests. Because that also opens port 8002 to the LAN, limit it to the gateway with the firewall (section 9). Adjust `User`/`Group` and paths to match your setup. Ensure the user has read access to `results/` and `backend/.env`. The app loads `backend/.env` itself, so the unit needs no `EnvironmentFile=` line.
 
 **Miniconda users:** Replace `ExecStart` with your conda Python path, e.g. `/home/YOUR_USER/miniconda3/envs/flowdeck/bin/python`. Ensure `User` matches the account where Miniconda is installed.
 
@@ -495,7 +492,8 @@ Ensure the service user can read/write where needed:
 # If using www-data
 sudo chown -R www-data:www-data /opt/flowdeck/results
 sudo chown -R www-data:www-data /opt/flowdeck/backend
-sudo chmod 640 /opt/flowdeck/.env
+sudo chown www-data:www-data /opt/flowdeck/backend/.env
+sudo chmod 640 /opt/flowdeck/backend/.env
 ```
 
 ---
@@ -590,5 +588,5 @@ sudo systemctl restart stock-dashboard-backend stock-dashboard-frontend
 - [ ] npm preview and backend systemd services running
 - [ ] Caddy on gateway handles SSL automatically
 - [ ] Firewall on Flowdeck server: 22 open; 8002 and 4173 open only to the gateway
-- [ ] Permissions on `results/` and `.env`
+- [ ] Permissions on `results/` and `backend/.env` (the service user must be able to read it)
 - [ ] Cron or in-process daily sync (optional)
