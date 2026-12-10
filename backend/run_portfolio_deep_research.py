@@ -6,8 +6,11 @@ Usage:
   python backend/run_portfolio_deep_research.py --tickers AAPL,MSFT,GOOGL --query "Compare growth and risks"
   python backend/run_portfolio_deep_research.py --tickers NVDA,AMD "Deep dive on semiconductor exposure"
 
-API keys are loaded from backend/.env (SERPAPI_KEY, LLM provider keys, INFO_SERVICE_URL).
+API keys are loaded from backend/.env (SERPAPI_KEY, LLM provider keys, INFO_SERVICE_URL,
+FLOWDECK_API_KEY).
 Requires: SERPAPI_KEY for web search; OPENAI_API_KEY or Azure keys for LLM.
+FLOWDECK_API_KEY (a user API key, fd_live_...) is needed to use existing platform reports;
+without it the run goes on without them and says so.
 """
 
 import argparse
