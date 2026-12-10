@@ -185,6 +185,52 @@ def _add_usage(total: Dict[str, Any], usage: Any) -> None:
         total[key] += usage.get(key, 0)
 
 
+_UNAVAILABLE_NULL_FIELDS = ("fair_value_base", "fair_value_bull", "fair_value_bear", "current_discount_pct")
+_UNAVAILABLE_METHOD_FIELDS = ("dcf", "pe_comps", "ev_ebitda")
+_UNAVAILABLE_EMPTY_DICT_FIELDS = (
+    "valuation_score_breakdown",
+    "valuation_bridge",
+    "valuation_sensitivity",
+    "probability_distribution",
+    "scenario_interpretation",
+)
+_UNAVAILABLE_BLANK_FIELDS = (
+    _UNAVAILABLE_NULL_FIELDS
+    + _UNAVAILABLE_METHOD_FIELDS
+    + _UNAVAILABLE_EMPTY_DICT_FIELDS
+    + ("valuation_conviction",)
+)
+
+
+def _blank_unavailable_valuation(extra_state: Dict[str, Any], ticker: str, reason: str) -> str:
+    """Blank every fabricated valuation field in extra_state and return the refusal report.
+
+    Without trustworthy deterministic output the LLM invents plausible-looking
+    numbers (or, worse, copies unfilled template placeholders like "$XX" verbatim).
+    Fields go to the same shape the deterministic tool itself returns for
+    "unavailable" (_valuation_unavailable() in valuation_tools.py) so the analyst and
+    tool layers agree, and the report body is replaced entirely rather than just
+    flagged: there is no reliable number in it to salvage. Only fields already in
+    extra_state are touched.
+    """
+    for field in _UNAVAILABLE_NULL_FIELDS:
+        if field in extra_state:
+            extra_state[field] = None
+    for field in _UNAVAILABLE_METHOD_FIELDS:
+        if field in extra_state:
+            extra_state[field] = {"bear": None, "base": None, "bull": None}
+    for field in _UNAVAILABLE_EMPTY_DICT_FIELDS:
+        if field in extra_state:
+            extra_state[field] = {}
+    if "valuation_conviction" in extra_state:
+        extra_state["valuation_conviction"] = "UNAVAILABLE"
+    extra_state["valuation_key_assumptions"] = [f"⚠️ VALUATION_UNAVAILABLE: {reason}"]
+    return (
+        f"Valuation for {ticker} is unavailable: {reason}. "
+        "No fair-value estimate could be computed from real data, so none is shown."
+    )
+
+
 @dataclass
 class _ValuationToolState:
     """What the latest calculate_multi_method_valuation call left behind.
@@ -515,41 +561,12 @@ def run_self_contained_analyst(
             for key in ("report", report_field, score_field, "key_takeaways"):
                 extra_state.pop(key, None)
             extra_state = _enforce_tool_na_scenarios(extra_state, valuation.snapshot)
-        # Without trustworthy deterministic output the LLM invents plausible-looking
-        # numbers (or, worse, copies unfilled template placeholders like "$XX"
-        # verbatim). Blank every fabricated field to the same shape the deterministic
-        # tool itself returns for "unavailable" (_valuation_unavailable() in
-        # valuation_tools.py) so the analyst and tool layers agree, and replace the
-        # report body entirely rather than just flagging it — there is no reliable
-        # number in it to salvage.
         if valuation.unavailable_reason:
-            note = f"⚠️ VALUATION_UNAVAILABLE: {valuation.unavailable_reason}"
             # score_field (valuation_score) was already popped out of extra_state above,
             # so blanking it there is a no-op — the returned score comes from the local
             # `score` variable below instead.
             score = None
-            for fv_field in ("fair_value_base", "fair_value_bull", "fair_value_bear", "current_discount_pct"):
-                if fv_field in extra_state:
-                    extra_state[fv_field] = None
-            for method_field in ("dcf", "pe_comps", "ev_ebitda"):
-                if method_field in extra_state:
-                    extra_state[method_field] = {"bear": None, "base": None, "bull": None}
-            for empty_dict_field in (
-                "valuation_score_breakdown",
-                "valuation_bridge",
-                "valuation_sensitivity",
-                "probability_distribution",
-                "scenario_interpretation",
-            ):
-                if empty_dict_field in extra_state:
-                    extra_state[empty_dict_field] = {}
-            if "valuation_conviction" in extra_state:
-                extra_state["valuation_conviction"] = "UNAVAILABLE"
-            extra_state["valuation_key_assumptions"] = [note]
-            report = (
-                f"Valuation for {ticker} is unavailable: {valuation.unavailable_reason}. "
-                "No fair-value estimate could be computed from real data, so none is shown."
-            )
+            report = _blank_unavailable_valuation(extra_state, ticker, valuation.unavailable_reason)
         agent_steps.append(
             make_agent_step(
                 agent=agent_name,
@@ -575,6 +592,44 @@ def run_self_contained_analyst(
             "report_steps_by_report": {report_field: agent_steps},
         }
     
+    # Structured output failed (common on the LiteLLM chatgpt/ route, which ignores
+    # json_schema). If the calculator gave no valuation, a narrative reply would just
+    # be the model's own made-up fair value ("NVDA fair value is $250 ... Undervalued")
+    # and the research manager and trader would read it as the valuation. Refuse here
+    # too, without the narrative call, and return the same shape as the structured path.
+    if valuation.unavailable_reason:
+        logger.warning(
+            f"{agent_name} structured output failed and no valuation is available; "
+            "skipping narrative fallback"
+        )
+        # Seed the blankable fields the output schema has, so they come back blanked
+        # exactly as on the structured path instead of missing.
+        extra_state = {f: None for f in _UNAVAILABLE_BLANK_FIELDS if f in model_fields}
+        report = _blank_unavailable_valuation(extra_state, ticker, valuation.unavailable_reason)
+        agent_steps.append(
+            make_agent_step(
+                agent=agent_name,
+                phase="analysis",
+                kind="report_synthesis",
+                report_key=report_field,
+                status="completed",
+                summary=f"{agent_name} refused to report a valuation: none was computed",
+                output_preview=report,
+                usage=None,
+                extra={"score": None, "key_takeaways": []},
+            )
+        )
+        return {
+            report_field: report,
+            score_field: None,
+            takeaways_state_key: [],
+            **extra_state,
+            "report_usage": {report_field: total_usage},
+            "report_resources": resources_used,
+            "report_resources_by_report": {report_field: resources_used},
+            "report_steps_by_report": {report_field: agent_steps},
+        }
+
     # Fallback: generate narrative response
     logger.warning(f"{agent_name} falling back to narrative response")
     fallback_report = ""
