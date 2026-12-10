@@ -437,7 +437,11 @@ def get_edgar_full_text(
         "filing": None,
         "text": "",
         "char_count": 0,
-        "error": data.get("error", "No filing available"),
+        # The backend answers {"filings": [], "error": None} when SEC.gov fails
+        # or the ticker has no filing of this form; a None error here would let
+        # callers treat an empty text as a real (empty) filing.
+        "error": (data.get("error") if isinstance(data, dict) else None)
+        or f"No {form or 'SEC'} filing available",
     }
 
 

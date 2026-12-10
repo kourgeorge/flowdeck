@@ -55,11 +55,14 @@ class SECFilingExplorer:
         Returns:
             List of matches with context
         """
+        flags = 0 if case_sensitive else re.IGNORECASE
         try:
-            flags = 0 if case_sensitive else re.IGNORECASE
             regex = re.compile(pattern, flags=flags)
         except re.error:
-            return []
+            # Agents often pass plain text such as "Microsoft (Azure" or
+            # "*competition"; search it literally instead of silently
+            # returning no matches.
+            regex = re.compile(re.escape(pattern), flags=flags)
         
         matches = []
         for i, line in enumerate(self.lines):
