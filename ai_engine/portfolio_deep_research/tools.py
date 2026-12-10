@@ -32,6 +32,42 @@ def _info_service_base() -> Optional[str]:
     return url or None
 
 
+# POST /api/data/reports/batch requires a signed-in user. This CLI agent has no
+# login, so without a user API key every call got 401 and the run went on as if
+# no platform reports existed.
+MISSING_API_KEY_NOTE = "FLOWDECK_API_KEY not set: existing platform reports will not be used"
+REPORTS_UNAVAILABLE_NOTE = "reports could not be loaded"
+
+
+def reports_api_key() -> Optional[str]:
+    key = os.environ.get("FLOWDECK_API_KEY", "").strip()
+    return key or None
+
+
+def reports_auth_headers() -> dict:
+    """Headers for the reports API; empty when FLOWDECK_API_KEY is not set."""
+    key = reports_api_key()
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
+def redact_api_key(text: str) -> str:
+    """Strip the API key from an error text before it is logged or shown."""
+    key = reports_api_key()
+    return text.replace(key, "***") if key else text
+
+
+def describe_reports_error(exc: Exception) -> str:
+    import urllib.error
+
+    if isinstance(exc, urllib.error.HTTPError):
+        msg = f"HTTP {exc.code}"
+        if exc.code == 401:
+            msg += " (FLOWDECK_API_KEY was refused)"
+    else:
+        msg = f"{type(exc).__name__}: {exc}"
+    return redact_api_key(msg)[:300]
+
+
 # --- get_latest_reports: fetch existing deep-agent reports from backend ---
 
 
@@ -54,12 +90,22 @@ def get_latest_reports(tickers: str) -> str:
     if not ticker_list:
         raise ValueError("No tickers provided. Use comma-separated symbols, e.g. AAPL,MSFT.")
 
+    headers = reports_auth_headers()
+    if not headers:
+        return MISSING_API_KEY_NOTE
+
     url = f"{base}/api/data/reports/batch"
     data = json.dumps({"tickers": ticker_list}).encode("utf-8")
     req = urllib.request.Request(url, data=data, method="POST")
     req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        out = json.loads(resp.read().decode())
+    for name, value in headers.items():
+        req.add_header(name, value)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            out = json.loads(resp.read().decode())
+    except Exception as e:  # noqa: BLE001
+        # Say it plainly so the model does not read a failed call as "no reports exist".
+        return f"{', '.join(ticker_list)}: {REPORTS_UNAVAILABLE_NOTE} ({describe_reports_error(e)})."
 
     result = out.get("tickers") or {}
     lines = []

@@ -40,7 +40,14 @@ from .prompts import (
 )
 from .source_quality import apply_reliability_to_evidence
 from .state import Claim, ResearchState
-from .tools import get_all_tools, get_latest_reports
+from .tools import (
+    MISSING_API_KEY_NOTE,
+    REPORTS_UNAVAILABLE_NOTE,
+    describe_reports_error,
+    get_all_tools,
+    get_latest_reports,
+    reports_auth_headers,
+)
 from .portfolio_risk_profiler import analyze_portfolio_risk
 from .portfolio_interrogator import generate_portfolio_questions
 
@@ -161,6 +168,31 @@ async def plan(state: ResearchState, config: RunnableConfig) -> Dict[str, Any]:
     return {"plan": plan_list[:15]}
 
 
+def _unavailable_reports(tickers: list, reason: str) -> Dict[str, Dict[str, Any]]:
+    return {
+        t.upper(): {
+            "reports_unavailable": True,
+            "reports_error": reason,
+            "report_date": None,
+            "reports": {},
+            "summary": "",
+        }
+        for t in tickers
+    }
+
+
+def _reports_unavailable_note(existing_reports: Dict[str, Dict[str, Any]]) -> str:
+    """One line for the final output naming the tickers whose reports could not be loaded."""
+    failed = [t for t, d in existing_reports.items() if (d or {}).get("reports_unavailable")]
+    if not failed:
+        return ""
+    reason = (existing_reports[failed[0]] or {}).get("reports_error") or "unknown error"
+    return (
+        f"\n\n**Note:** existing platform {REPORTS_UNAVAILABLE_NOTE} for {', '.join(failed)} "
+        f"({reason}). This report does not use them.\n"
+    )
+
+
 async def load_existing_reports(state: ResearchState, config: RunnableConfig) -> Dict[str, Any]:
     """Fetch latest reports for each ticker from backend; store in existing_reports."""
     tickers = state.get("tickers") or []
@@ -171,17 +203,28 @@ async def load_existing_reports(state: ResearchState, config: RunnableConfig) ->
     cfg = _get_config(config)
     base = (cfg.info_service_url or os.environ.get("INFO_SERVICE_URL") or "http://localhost:8002").strip().rstrip("/")
     existing = {}
-    if base:
+    headers = reports_auth_headers()
+    if not headers:
+        logger.warning(MISSING_API_KEY_NOTE)
+        existing = _unavailable_reports(tickers, "FLOWDECK_API_KEY not set")
+    elif base:
         try:
             data = json.dumps({"tickers": [t.upper() for t in tickers[:50]]}).encode("utf-8")
             req = urllib.request.Request(f"{base}/api/data/reports/batch", data=data, method="POST")
             req.add_header("Content-Type", "application/json")
+            for name, value in headers.items():
+                req.add_header(name, value)
             with urllib.request.urlopen(req, timeout=30) as resp:
                 out = json.loads(resp.read().decode())
             for t, info in (out.get("tickers") or {}).items():
                 existing[t.upper()] = {"report_date": info.get("report_date"), "reports": info.get("reports") or {}, "summary": ""}
-        except Exception as e:
-            existing = {t.upper(): {"summary": f"Failed to fetch: {e}", "reports": {}} for t in tickers}
+        except Exception as e:  # noqa: BLE001
+            # A 401 used to fill every ticker with empty reports plus a "Failed to fetch"
+            # summary, which downstream steps read as "this ticker has no reports".
+            # Flag it instead so the gap is visible and stated in the final output.
+            reason = describe_reports_error(e)
+            logger.warning("Existing platform reports could not be loaded: %s", reason)
+            existing = _unavailable_reports(tickers, reason)
     if not existing:
         tickers_str = ",".join(tickers[:50])
         result = get_latest_reports.invoke({"tickers": tickers_str})
@@ -533,6 +576,8 @@ async def deliver(state: ResearchState, config: RunnableConfig) -> Dict[str, Any
     
     # Add risk profile and questions to agent output (convert markdown to HTML)
     import markdown
+
+    reports_note = _reports_unavailable_note(existing_reports)
     
     risk_section = ""
     risk_section_html = ""
@@ -582,6 +627,8 @@ async def deliver(state: ResearchState, config: RunnableConfig) -> Dict[str, Any
         # Enhance narrative with risk profile and questions (use HTML versions)
         enhanced_narrative = narrative_output.get("narrative") or final
         enhanced_narrative += risk_section_html + questions_section_html
+        if reports_note:
+            enhanced_narrative += markdown.markdown(reports_note)
         
         agent_output = {
             "title": narrative_output.get("title") or "Portfolio Deep Research Report",
@@ -595,10 +642,13 @@ async def deliver(state: ResearchState, config: RunnableConfig) -> Dict[str, Any
         }
         report_date = datetime.utcnow().strftime("%Y-%m-%d")
         html = build_html(agent_output, payload, specs, report_date=report_date)
-        return {"final_report_html": html, "figure_specs": specs, "figure_data": figure_data, "payload": payload}
+        out = {"final_report_html": html, "figure_specs": specs, "figure_data": figure_data, "payload": payload}
+        if reports_note:
+            out["final_answer"] = final + reports_note
+        return out
     except Exception:
         # Fallback: use markdown versions for plain text output
-        return {"final_report_html": None, "final_answer": final + risk_section + questions_section}
+        return {"final_report_html": None, "final_answer": final + risk_section + questions_section + reports_note}
     finally:
         logger.info("Step: deliver — done")
 
