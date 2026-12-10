@@ -45,7 +45,16 @@ class _CoveredTicker:
         pass
 
 
+class _EmptyYahooData:
+    """Yahoo answered 200 with empty modules (T-271 double-checks an empty table this way)."""
+
+    def get_raw_json(self, url, params=None, timeout=30):
+        return {"quoteSummary": {"result": [{params["modules"]: {}}], "error": None}}
+
+
 class _UncoveredTicker(_CoveredTicker):
+    ticker = "ZZZZ"
+    _data = _EmptyYahooData()
     info: dict = {}
     recommendations = pd.DataFrame()
     insider_transactions = pd.DataFrame()

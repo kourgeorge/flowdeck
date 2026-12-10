@@ -4,6 +4,7 @@ from datetime import datetime
 from dateutil.relativedelta import relativedelta
 import yfinance as yf
 import pandas as pd
+from yfinance.exceptions import YFDataException
 
 from ai_engine.processing.numbers import to_finite_float
 from .yf_session import close_orphaned_price_history_session, get_yf_session
@@ -19,6 +20,35 @@ class FundamentalsProviderUnavailable(QuoteProviderUnavailable):
 
 def _provider_unavailable(what: str, ticker: str, exc: BaseException) -> FundamentalsProviderUnavailable:
     return FundamentalsProviderUnavailable(f"{what} unavailable for {ticker.upper()}: {type(exc).__name__}: {exc}")
+
+
+class _YahooEmptyError(Exception):
+    """Yahoo answered 200 but with an error body and no result."""
+
+
+def _quote_summary_module(ticker_obj: Any, module: str) -> dict:
+    """Fetch one quoteSummary module straight through yfinance's YfData, which raises HTTPError.
+
+    yfinance 0.2.63 swallows HTTP errors in Quote._fetch and Holders._fetch_and_parse and hands
+    back an empty table, so a Yahoo 500 on `.recommendations` / `.insider_transactions` looked
+    exactly like "no coverage" and got cached (T-271). We only call this once the table is
+    empty, to tell "Yahoo answered with nothing" apart from "the request failed". Returns {}
+    when Yahoo answered but the module is absent (a real empty answer)."""
+    from yfinance.const import _BASE_URL_
+
+    symbol = str(getattr(ticker_obj, "ticker", "") or "").upper()
+    result = ticker_obj._data.get_raw_json(
+        f"{_BASE_URL_}/v10/finance/quoteSummary/{symbol}",
+        params={"modules": module, "corsDomain": "finance.yahoo.com", "formatted": "false", "symbol": symbol},
+    )
+    summary = (result or {}).get("quoteSummary") or {}
+    results = summary.get("result") or []
+    if not results:
+        error = summary.get("error") or {}
+        if "not found" in str(error.get("code", "")).lower():
+            return {}
+        raise _YahooEmptyError(f"quoteSummary {module} returned no result: {error or result!r}")
+    return results[0].get(module) or {}
 
 # Make stockstats import optional - only needed for technical indicators
 try:
@@ -716,7 +746,18 @@ def get_insider_transactions_app_format(ticker: str, limit: int = 50) -> dict:
         return val
 
     try:
-        raw_df = yf.Ticker(ticker, session=get_yf_session()).insider_transactions
+        ticker_obj = yf.Ticker(ticker, session=get_yf_session())
+        raw_df = ticker_obj.insider_transactions
+        if raw_df is None or raw_df.empty:
+            # yfinance also gives an empty table when Yahoo answered 500/429; ask again in a
+            # way that raises, and reuse yfinance's own parser if this time there is data.
+            module = _quote_summary_module(ticker_obj, "insiderTransactions")
+            if module.get("transactions"):
+                from yfinance.scrapers.holders import Holders
+
+                holders = Holders(ticker_obj._data, ticker)
+                holders._parse_insider_transactions(module)
+                raw_df = holders._insider_transactions
     except Exception as e:
         # Returning an empty list here got cached for 15 min as "no insider activity" (T-264).
         if _is_not_found_error(e):
@@ -1023,10 +1064,19 @@ def get_analyst_recommendations(
     """
     try:
         ticker_obj = yf.Ticker(ticker.upper(), session=get_yf_session())
-        recommendations = ticker_obj.recommendations
-        
+        try:
+            recommendations = ticker_obj.recommendations
+        except YFDataException:
+            # yfinance raises when the 200 answer has no "trend" key; our own fetch below
+            # reads that as no coverage instead of an outage.
+            recommendations = None
+
         if recommendations is None or recommendations.empty:
-            return _no_analyst_coverage(ticker)
+            # yfinance also gives an empty table when Yahoo answered 500/429 (T-271).
+            trend = _quote_summary_module(ticker_obj, "recommendationTrend").get("trend") or []
+            if not trend:
+                return _no_analyst_coverage(ticker)
+            recommendations = pd.DataFrame(trend)
         
         def _count_from_row(row: pd.Series, *keys: str) -> int:
             for key in keys:

@@ -220,8 +220,8 @@ class MarketDataLayer:
 
     def get_insider_transactions(self, ticker: str, limit: int = 50) -> Dict[str, Any]:
         # The fetcher raises on a Yahoo outage and the cache never stores an exception (T-264);
-        # v2 skips the empty "error" payloads that the unversioned key cached from failures.
-        return _cached(f"insider_transactions:v2:{ticker.upper()}:{limit}", DATA_CACHE_TTL_INSIDER_TRANSACTIONS,
+        # v3 skips the empty lists v2 cached when yfinance hid a Yahoo HTTP error (T-271).
+        return _cached(f"insider_transactions:v3:{ticker.upper()}:{limit}", DATA_CACHE_TTL_INSIDER_TRANSACTIONS,
                       lambda: yf_get_insider_transactions(ticker, limit=limit))
 
     def get_company_info(self, ticker: str) -> Dict[str, Any]:
@@ -273,9 +273,9 @@ class MarketDataLayer:
                       lambda: interface_get_ticker_data(ticker, start_date, end_date))
 
     def get_analyst_recommendations(self, ticker: str) -> Dict[str, Any]:
-        # Raises on a Yahoo outage instead of answering "0 analysts" (T-264); v7 skips the
-        # failures that v6 cached for an hour as no coverage.
-        return _cached(f"analyst:v7:{ticker.upper()}", DATA_CACHE_TTL_ANALYST, lambda: yf_get_analyst_recommendations(ticker))
+        # Raises on a Yahoo outage instead of answering "0 analysts" (T-264); v8 skips the
+        # "0 analysts" v7 cached when yfinance hid a Yahoo HTTP error behind an empty table (T-271).
+        return _cached(f"analyst:v8:{ticker.upper()}", DATA_CACHE_TTL_ANALYST, lambda: yf_get_analyst_recommendations(ticker))
 
     def get_future_events(self, ticker: str) -> Dict[str, Any]:
         # yf_get_future_events raises when Yahoo fails, and the cache never stores an
