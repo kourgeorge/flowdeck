@@ -904,31 +904,38 @@ def get_extended_info(ticker: str) -> dict:
 def get_company_officers(ticker: str) -> dict:
     """Get company officers from yfinance. App API shape."""
     ticker = ticker.upper()
+    empty = {"ticker": ticker, "officers": [], "count": 0}
     try:
         t = yf.Ticker(ticker, session=get_yf_session())
         info = t.info
-        officers_data = info.get("companyOfficers") or []
-        officers = []
-        for officer in officers_data:
-            if not isinstance(officer, dict):
-                continue
-            name = officer.get("name")
-            title = officer.get("title")
-            if not name or not title:
-                continue
-            officers.append({
-                "name": name,
-                "title": title,
-                "age": officer.get("age"),
-                "year_born": officer.get("yearBorn"),
-                "fiscal_year": officer.get("fiscalYear"),
-                "total_pay": officer.get("totalPay"),
-                "exercised_value": officer.get("exercisedValue"),
-                "unexercised_value": officer.get("unexercisedValue"),
-            })
-        return {"ticker": ticker, "officers": officers, "count": len(officers)}
-    except Exception:
-        return {"ticker": ticker, "officers": [], "count": 0}
+    except Exception as e:
+        # An outage used to return "no officers", which market.py cached for 24h: the
+        # officers box went empty and the Polymarket keyword model lost the current
+        # executives for a day (T-279).
+        if _is_not_found_error(e):
+            return empty
+        raise _provider_unavailable("company officers", ticker, e) from e
+    if not isinstance(info, dict):
+        return empty
+    officers = []
+    for officer in info.get("companyOfficers") or []:
+        if not isinstance(officer, dict):
+            continue
+        name = officer.get("name")
+        title = officer.get("title")
+        if not name or not title:
+            continue
+        officers.append({
+            "name": name,
+            "title": title,
+            "age": officer.get("age"),
+            "year_born": officer.get("yearBorn"),
+            "fiscal_year": officer.get("fiscalYear"),
+            "total_pay": officer.get("totalPay"),
+            "exercised_value": officer.get("exercisedValue"),
+            "unexercised_value": officer.get("unexercisedValue"),
+        })
+    return {"ticker": ticker, "officers": officers, "count": len(officers)}
 
 
 def get_fund_info(ticker: str) -> dict:
@@ -940,24 +947,32 @@ def get_fund_info(ticker: str) -> dict:
     try:
         t = yf.Ticker(ticker, session=get_yf_session())
         info = t.info
-        out["totalAssets"] = info.get("totalAssets")
-        out["yield"] = info.get("yield")
-        out["category"] = info.get("category")
-        out["fundInception"] = info.get("fundInception")
-        out["expenseRatio"] = info.get("expenseRatio")
-        try:
-            fd = t.funds_data
-            if fd is not None:
-                out["description"] = getattr(fd, "description", None)
-                out["fund_overview"] = getattr(fd, "fund_overview", None)
-                th = getattr(fd, "top_holdings", None)
-                if th is not None and hasattr(th, "to_dict"):
-                    out["top_holdings"] = th.to_dict(orient="records")
-                out["sector_weightings"] = getattr(fd, "sector_weightings", None)
-                out["asset_classes"] = getattr(fd, "asset_classes", None)
-        except Exception:
-            pass
+    except Exception as e:
+        # Same as get_company_officers: an outage came back as an all-None fund box that
+        # was cached for 24h, so ETF pages showed no AUM or expense ratio all day (T-279).
+        if _is_not_found_error(e):
+            return out
+        raise _provider_unavailable("fund info", ticker, e) from e
+    if not isinstance(info, dict):
+        return out
+    out["totalAssets"] = info.get("totalAssets")
+    out["yield"] = info.get("yield")
+    out["category"] = info.get("category")
+    out["fundInception"] = info.get("fundInception")
+    out["expenseRatio"] = info.get("expenseRatio")
+    try:
+        fd = t.funds_data
+        if fd is not None:
+            out["description"] = getattr(fd, "description", None)
+            out["fund_overview"] = getattr(fd, "fund_overview", None)
+            th = getattr(fd, "top_holdings", None)
+            if th is not None and hasattr(th, "to_dict"):
+                out["top_holdings"] = th.to_dict(orient="records")
+            out["sector_weightings"] = getattr(fd, "sector_weightings", None)
+            out["asset_classes"] = getattr(fd, "asset_classes", None)
     except Exception:
+        # funds_data is the optional holdings part; plain stocks have none and the
+        # info fields above are still a real answer.
         pass
     return out
 

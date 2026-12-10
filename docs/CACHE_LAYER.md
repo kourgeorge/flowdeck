@@ -162,6 +162,8 @@ The data layer uses explicit keys such as:
 - `future_events:v3:{ticker}`
 - `similar_tickers:v4:{ticker}:{limit}:{offset}` — peer list and fundamentals only; peer prices are added after the cache from the 5-minute `quote:{ticker}` entries
 - `insider_transactions:v3:{ticker}:{limit}`
+- `fund_info:v2:{ticker}`
+- `company_officers:v2:{ticker}`
 - `indicators:{ticker}:{indicator}:{curr_date}:{look_back_days}`
 
 The version part (`v2`, `v3`, `v8`, `yahoo-search-v1`) is bumped whenever old cached values must stop being served. Check [backend/data_layer/market.py](../backend/data_layer/market.py) for the current version rather than trusting a number copied here.

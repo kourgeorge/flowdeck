@@ -404,7 +404,7 @@ async def data_extended(ticker: str):
 async def data_fund_info(ticker: str):
     """Get ETF/fund-specific data (AUM, expense ratio, category, holdings, sector weightings)."""
     await _ensure_ticker_exists(ticker)
-    return await asyncio.to_thread(_gateway().get_fund_info, ticker)
+    return await _fundamentals_or_503(_gateway().get_fund_info, ticker)
 
 
 @fundamentals_router.get(
@@ -741,7 +741,7 @@ async def data_similar_tickers(
 async def data_company_officers(ticker: str):
     """Get company officers/management team from Yahoo Finance."""
     await _ensure_ticker_exists(ticker)
-    return await asyncio.to_thread(_gateway().get_company_officers, ticker)
+    return await _fundamentals_or_503(_gateway().get_company_officers, ticker)
 
 
 

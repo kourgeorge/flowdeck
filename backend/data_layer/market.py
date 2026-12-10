@@ -279,7 +279,7 @@ class MarketDataLayer:
         return _cached(f"{_EXTENDED_KEY}{ticker.upper()}", DATA_CACHE_TTL_EXTENDED, lambda: yf_get_extended_info(ticker))
 
     def get_fund_info(self, ticker: str) -> Dict[str, Any]:
-        return _cached(f"fund_info:{ticker.upper()}", DATA_CACHE_TTL_FUND_INFO, lambda: yf_get_fund_info(ticker))
+        return _cached(f"fund_info:v2:{ticker.upper()}", DATA_CACHE_TTL_FUND_INFO, lambda: yf_get_fund_info(ticker))
 
     # The three fetchers below raise FundamentalsProviderUnavailable when Yahoo is down,
     # and the cache never stores an exception, so the next call retries. Before T-211 one
@@ -359,7 +359,7 @@ class MarketDataLayer:
                       lambda: yahoo_query.get_daily_market_movers(count))
 
     def get_company_officers(self, ticker: str) -> Dict[str, Any]:
-        return _cached(f"company_officers:{ticker.upper()}", DATA_CACHE_TTL_COMPANY, lambda: yf_get_company_officers(ticker))
+        return _cached(f"company_officers:v2:{ticker.upper()}", DATA_CACHE_TTL_COMPANY, lambda: yf_get_company_officers(ticker))
 
     def get_indicators(self, ticker: str, indicator: str, curr_date: str, look_back_days: int = 30) -> str:
         return _cached(f"indicators:{ticker.upper()}:{indicator}:{curr_date}:{look_back_days}", DATA_CACHE_TTL_INDICATORS,

@@ -41,7 +41,11 @@ async def _fetch_company_info(ticker: str) -> Optional[dict]:
         # Merge current officers list (names + titles) into company_info so the
         # LLM keyword generator uses real, up-to-date management rather than
         # relying on its training-data knowledge of former executives.
-        if not isinstance(officers_data, Exception):
+        if isinstance(officers_data, Exception):
+            # During a Yahoo outage the officers call raises (T-279); keywords still get
+            # built from the profile, just without current executives for this request.
+            logger.warning(f"Could not fetch company officers for {ticker}: {officers_data}")
+        else:
             officers_dict: Dict[str, Any] = officers_data  # type: ignore[assignment]
             officers = officers_dict.get("officers") or []
             info_dict["officers"] = [
