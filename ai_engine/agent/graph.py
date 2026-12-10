@@ -56,6 +56,22 @@ from ai_engine.agent.llm_budget import LLMBudgetExceeded
 
 logger = logging.getLogger(__name__)
 
+# Shown to the user when a chat turn fails. Exception text from providers and
+# data services carries internal host names and ports (e.g. urllib3's
+# "HTTPConnectionPool(host='info-service.internal', port=8000)"), so it only
+# goes to the log. ai_engine must not import backend, so the text lives here;
+# backend/services/chat_turn_service.py keeps the same wording.
+CHAT_ERROR_MESSAGE = "Sorry, something went wrong answering that. Please try again."
+
+
+def chat_error_text(exc: BaseException) -> str:
+    """Text safe to send to the user for a failed chat turn."""
+    # LLMBudgetExceeded is raised only by our own BudgetedLLM with a fixed
+    # sentence that tells the user what to do, so it may pass through.
+    if isinstance(exc, LLMBudgetExceeded):
+        return str(exc)
+    return CHAT_ERROR_MESSAGE
+
 
 # ---------------------------------------------------------------------------
 # Planning & Task Complexity Analysis
@@ -1106,7 +1122,7 @@ class FlowDeckAgent:
                 event_queue.put(("end", None))
             except Exception as exc:
                 logger.exception("FlowDeckAgent.stream | graph thread error | user_id=%s | %s", user_id, exc)
-                event_queue.put(("error", str(exc)))
+                event_queue.put(("error", chat_error_text(exc)))
                 event_queue.put(("end", None))
 
         thread = threading.Thread(target=run_graph, daemon=True)
@@ -1226,4 +1242,4 @@ class FlowDeckAgent:
 
         except Exception as exc:
             logger.exception("FlowDeckAgent.stream | error | user_id=%s | %s", user_id, exc)
-            yield f"data: {json.dumps({'type': 'error', 'content': str(exc)})}\n\n"
+            yield f"data: {json.dumps({'type': 'error', 'content': chat_error_text(exc)})}\n\n"

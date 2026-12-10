@@ -24,6 +24,11 @@ from dotenv import load_dotenv
 
 logger = logging.getLogger(__name__)
 
+# What a user sees when a chat turn fails for any reason the server did not
+# word itself. Same text as ai_engine.agent.graph.CHAT_ERROR_MESSAGE; repeated
+# here so importing it does not pull in the LangGraph agent.
+CHAT_ERROR_MESSAGE = "Sorry, something went wrong answering that. Please try again."
+
 # Load env from backend/.env and repo root .env
 _backend_dir = Path(__file__).parent.parent
 load_dotenv(dotenv_path=_backend_dir / ".env")
@@ -456,7 +461,9 @@ class ChatService:
                         yield event
         except Exception as e:
             logger.exception("chat_stream() error | user_id=%s | %s", user_id, e)
-            yield f"data: {json.dumps({'type': 'error', 'content': f'I encountered an error: {str(e)}. Please try again.'})}\n\n"
+            # The exception text can name internal hosts and ports (e.g. a
+            # ConnectionError from the info service), so it stays in the log above.
+            yield f"data: {json.dumps({'type': 'error', 'content': CHAT_ERROR_MESSAGE})}\n\n"
 
 
 # ---------------------------------------------------------------------------

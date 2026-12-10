@@ -29,12 +29,16 @@ This guide covers deploying Flowdeck using Docker and Docker Compose for local d
 git clone <your-repo-url>
 cd flowdeck
 
-# Copy environment file
-cp .env.example .env
+# Copy environment file. It must go in docker/, next to compose.yml:
+# Compose does not read a .env at the repo root.
+cp .env.example docker/.env
 
-# Edit .env with your API keys
-nano .env  # or use your preferred editor
+# Edit docker/.env with your API keys
+nano docker/.env  # or use your preferred editor
 ```
+
+Only the variables listed in the backend's `environment:` section of
+`docker/compose.yml` reach the containers; anything else in `docker/.env` is ignored.
 
 ### 2. Start Services
 
@@ -296,6 +300,9 @@ PAYPAL_CLIENT_ID=...
 PAYPAL_CLIENT_SECRET=...
 PAYPAL_MODE=sandbox  # or 'live'
 
+# Share links (a Fernet key; leave empty to turn sharing off)
+SHARE_SECRET_KEY=...  # Generate with: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+
 # Email Notifications (sent through AgentMail)
 AGENTMAIL_API_KEY=am_...
 AGENTMAIL_INBOX_ID=your-inbox@agentmail.to
@@ -308,7 +315,7 @@ AGENTMAIL_SMTP_PASSWORD=...  # only if different from the API key
 Email uses the `AGENTMAIL_*` names only. The backend does not read `SMTP_*`.
 Without `AGENTMAIL_API_KEY`, emails are silently skipped. Make sure these
 variables are passed into the container (for example with `--env-file` or in
-the `environment:` list of `docker/compose.yml`). A value in your `.env` file
+the `environment:` list of `docker/compose.yml`). A value in `docker/.env`
 does not reach the container on its own.
 
 ---
