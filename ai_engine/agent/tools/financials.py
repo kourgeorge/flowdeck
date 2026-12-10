@@ -10,6 +10,15 @@ from __future__ import annotations
 
 from ai_engine.agent.tool import BaseTool, ExecutionContext, ToolResult, ToolSpec
 
+
+def _statement_result(data: str) -> ToolResult:
+    from ai_engine.tradingagents.agents.utils.fundamental_data_tools import STATEMENTS_OUTAGE_TEXT
+    # An outage reported as ok=True was read by the chat agent as "this company has
+    # no balance sheet"; ok=False makes it a failed lookup the model says it could not do.
+    if data == STATEMENTS_OUTAGE_TEXT:
+        return ToolResult(ok=False, error={"code": "DATA_UNAVAILABLE", "message": STATEMENTS_OUTAGE_TEXT})
+    return ToolResult(ok=True, data=data)
+
 # ---------------------------------------------------------------------------
 # FundamentalsTool
 # ---------------------------------------------------------------------------
@@ -76,7 +85,7 @@ class BalanceSheetTool(BaseTool):
         try:
             from ai_engine.tradingagents.agents.utils.fundamental_data_tools import get_balance_sheet
             data = get_balance_sheet.invoke({"ticker": ticker.upper()})
-            return ToolResult(ok=True, data=data)
+            return _statement_result(data)
         except Exception as exc:
             return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
 
@@ -111,7 +120,7 @@ class CashflowTool(BaseTool):
         try:
             from ai_engine.tradingagents.agents.utils.fundamental_data_tools import get_cashflow
             data = get_cashflow.invoke({"ticker": ticker.upper()})
-            return ToolResult(ok=True, data=data)
+            return _statement_result(data)
         except Exception as exc:
             return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
 
@@ -146,7 +155,7 @@ class IncomeStatementTool(BaseTool):
         try:
             from ai_engine.tradingagents.agents.utils.fundamental_data_tools import get_income_statement
             data = get_income_statement.invoke({"ticker": ticker.upper()})
-            return ToolResult(ok=True, data=data)
+            return _statement_result(data)
         except Exception as exc:
             return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
 

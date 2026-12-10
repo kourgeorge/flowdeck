@@ -226,13 +226,36 @@ def get_analyst_recommendations(ticker: str, base_url: Optional[str] = None) -> 
         return None
 
 
+class StatementsUnavailable(RuntimeError):
+    """The data service could not be reached or answered 5xx for financial statements."""
+
+
+def _is_outage(exc: Exception) -> bool:
+    # The backend answers 503 when Yahoo is down (T-211) so an outage is not read as
+    # "this company has no financials"; timeouts and refused connections mean the same.
+    if requests is None:
+        return False
+    if isinstance(exc, (requests.Timeout, requests.ConnectionError)):
+        return True
+    if isinstance(exc, requests.HTTPError):
+        status = getattr(exc.response, "status_code", None)
+        return status is not None and status >= 500
+    return False
+
+
 def get_financial_statements(
     ticker: str,
     statement_type: str = "all",
     freq: str = "quarterly",
     base_url: Optional[str] = None,
+    raise_on_outage: bool = False,
 ) -> Optional[Dict[str, Any]]:
-    """Fetch financial statements (balance_sheet, cashflow, income_statement) from info service."""
+    """Fetch financial statements (balance_sheet, cashflow, income_statement) from info service.
+
+    Returns None on any error by default. With raise_on_outage=True, a timeout,
+    connection error or HTTP 5xx raises StatementsUnavailable instead, so the
+    caller can tell an outage apart from real "no data" (404 still returns None).
+    """
     base_url = base_url or _get_info_service_base_url()
     if not base_url:
         return None
@@ -243,7 +266,9 @@ def get_financial_statements(
             f"/api/data/financial-statements/{ticker.upper()}",
             params={"statement_type": statement_type, "freq": freq},
         )
-    except Exception:
+    except Exception as exc:
+        if raise_on_outage and _is_outage(exc):
+            raise StatementsUnavailable(f"financial statements for {ticker.upper()}: {exc}") from exc
         return None
 
 

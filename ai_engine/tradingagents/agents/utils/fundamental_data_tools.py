@@ -6,6 +6,7 @@ from ...datasources.info_service_client import (
     get_fundamentals as get_fundamentals_via_service,
     get_financial_statements,
     get_analyst_recommendations,
+    StatementsUnavailable,
     require_info_service,
 )
 
@@ -83,12 +84,33 @@ def is_etf_or_index(ticker: str) -> bool:
 
 
 
+STATEMENTS_OUTAGE_TEXT = (
+    "Financial statements could not be loaded right now (data provider unavailable). "
+    "This does not mean the company has no statements; do not draw conclusions about "
+    "its finances from this."
+)
+
+
 def _statement_to_str(statements: dict, key: str) -> str:
-    """Extract one statement from info service response and return as string."""
-    st = (statements or {}).get("statements", {}).get(key, {})
+    """Extract one statement from info service response and return as string ("" if none)."""
+    st = ((statements or {}).get("statements") or {}).get(key) or {}
+    data = st.get("data")
     if st.get("format") == "json":
-        return json.dumps(st.get("data"))
-    return str(st.get("data", ""))
+        if not data or (isinstance(data, dict) and not any(data.values())):
+            return ""
+        return json.dumps(data)
+    return str(data or "")
+
+
+def _load_statement(ticker: str, key: str, freq: str, no_data_text: str) -> str:
+    try:
+        data = get_financial_statements(ticker, statement_type=key, freq=freq, raise_on_outage=True)
+    except StatementsUnavailable:
+        # Without this the analyst got "No balance sheet data available" during a
+        # Yahoo/backend outage and wrote about a company with no balance sheet.
+        return STATEMENTS_OUTAGE_TEXT
+    text = _statement_to_str(data, key) if data is not None else ""
+    return text or no_data_text
 
 
 @tool
@@ -126,10 +148,7 @@ def get_balance_sheet(
         str: A formatted report containing balance sheet data
     """
     require_info_service()
-    data = get_financial_statements(ticker, statement_type="balance_sheet", freq=freq)
-    if data is not None:
-        return _statement_to_str(data, "balance_sheet")
-    return "No balance sheet data available"
+    return _load_statement(ticker, "balance_sheet", freq, "No balance sheet data available")
 
 
 @tool
@@ -149,10 +168,7 @@ def get_cashflow(
         str: A formatted report containing cash flow statement data
     """
     require_info_service()
-    data = get_financial_statements(ticker, statement_type="cashflow", freq=freq)
-    if data is not None:
-        return _statement_to_str(data, "cashflow")
-    return "No cash flow data available"
+    return _load_statement(ticker, "cashflow", freq, "No cash flow data available")
 
 
 @tool
@@ -172,10 +188,7 @@ def get_income_statement(
         str: A formatted report containing income statement data
     """
     require_info_service()
-    data = get_financial_statements(ticker, statement_type="income_statement", freq=freq)
-    if data is not None:
-        return _statement_to_str(data, "income_statement")
-    return "No income statement data available"
+    return _load_statement(ticker, "income_statement", freq, "No income statement data available")
 
 
 @tool
