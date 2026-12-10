@@ -4,7 +4,9 @@ import os
 import json
 import html
 import base64
+import logging
 import smtplib
+import socket
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.mime.image import MIMEImage
@@ -35,6 +37,13 @@ _jinja_env = Environment(
 _BRAND_PRIMARY = "#2563eb"   # blue-600
 _FONT_FAMILY = "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif"
 _EMAIL_LOGO_CID = "flowdeck-logo"
+
+logger = logging.getLogger(__name__)
+
+# smtplib waits forever when timeout is None. A mail server that accepts the
+# connection but never answers would then block the analysis worker pool, the
+# brief scheduler job and sign-up requests, so every send gets a time limit.
+SMTP_TIMEOUT_SECONDS = 30
 
 
 def _get_email_logo_data_uri() -> str:
@@ -427,6 +436,8 @@ def _send_via_smtp(
     timeout: Optional[float] = None,
 ) -> bool:
     """Send emails via SMTP. Returns True if at least one sent."""
+    if timeout is None:
+        timeout = SMTP_TIMEOUT_SECONDS
     user = _get_smtp_user()
     password = _get_smtp_password()
     host = _get_smtp_host()
@@ -461,6 +472,8 @@ def _send_via_smtp(
                 server.login(user, password)
                 server.sendmail(user, [email], msg.as_string())
             sent += 1
+        except (socket.timeout, TimeoutError):
+            logger.warning("SMTP send to %s timed out after %ss", host, timeout)
         except Exception:
             pass
     return sent > 0
