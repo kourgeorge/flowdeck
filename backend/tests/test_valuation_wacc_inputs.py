@@ -23,7 +23,7 @@ def _install(monkeypatch, fundamentals, balance_sheet=None):
         "interestExpense": "1500000000",
     }]
 
-    def fake_statements(ticker, statement_type, freq):
+    def fake_statements(ticker, statement_type, freq, **_kw):
         if statement_type == "income_statement":
             return {"statements": {"income_statement": {"data": {"annualReports": income}}}}
         if statement_type == "balance_sheet" and balance_sheet is not None:
