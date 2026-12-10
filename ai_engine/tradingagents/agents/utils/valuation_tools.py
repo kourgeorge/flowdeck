@@ -4,6 +4,7 @@ Valuation tools for calculating fair value using multiple methods.
 
 from langchain_core.tools import tool
 from typing import Annotated, Optional, Dict, Any, List, Tuple
+import inspect
 import json
 import logging
 import math
@@ -18,7 +19,44 @@ from ...datasources.info_service_client import (
     get_quote,
     get_financial_statements,
     require_info_service,
+    StatementsUnavailable,
 )
+
+# T-258 made get_financial_statements raise on a 5xx/timeout when asked. Without
+# that, an outage came back as None/{} and the valuation tools built a full fair
+# value from fallback guesses, labelled as if the company reports no cash flow.
+STATEMENTS_OUTAGE_REASON = "financial statements could not be loaded right now (data provider unavailable)"
+STATEMENTS_OUTAGE_ERROR = (
+    "Financial statements could not be loaded right now (data provider unavailable). "
+    "This is a temporary outage: do not treat the statement data as missing or "
+    "estimate figures from fallbacks."
+)
+
+
+def _get_statements(ticker: str, statement_type: str, freq: str) -> Optional[Dict[str, Any]]:
+    """get_financial_statements with raise_on_outage=True (raises StatementsUnavailable).
+
+    Looks the function up at call time so a stand-in patched onto this module is
+    used; older stand-ins that do not take the flag are called without it.
+    """
+    fetch = get_financial_statements
+    try:
+        params = inspect.signature(fetch).parameters
+        takes_flag = "raise_on_outage" in params or any(
+            p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
+    except (TypeError, ValueError):
+        takes_flag = False
+    if takes_flag:
+        return fetch(ticker, statement_type=statement_type, freq=freq, raise_on_outage=True)
+    return fetch(ticker, statement_type=statement_type, freq=freq)
+
+
+def _statements_outage_json(ticker: str) -> str:
+    return json.dumps(
+        {"ticker": ticker.upper(), "error": STATEMENTS_OUTAGE_ERROR, "data_unavailable_reason": "statements_outage"},
+        indent=2,
+    )
 
 # Re-exports: callers and tests import these names (including underscore ones) from here.
 from .valuation.statements import (  # noqa: F401
@@ -920,8 +958,11 @@ def get_growth_estimates(
     fundamentals = fundamentals_payload.get("fundamentals") or {}
     if not isinstance(fundamentals, dict):
         fundamentals = {}
-    income_data = get_financial_statements(ticker, statement_type="income_statement", freq="annual")
-    
+    try:
+        income_data = _get_statements(ticker, "income_statement", "annual")
+    except StatementsUnavailable:
+        return _statements_outage_json(ticker)
+
     # Extract analyst growth estimates from fundamentals
     revenue_growth_next_year = _first_numeric(fundamentals, "RevenueGrowthNextYear", "QuarterlyRevenueGrowthYOY")
     revenue_growth_next_5y = _first_numeric(fundamentals, "RevenueGrowth5Y", "RevenueGrowthNext5Y")
@@ -1015,9 +1056,12 @@ def get_wacc_inputs(
     fundamentals = fundamentals_payload.get("fundamentals") or {}
     if not isinstance(fundamentals, dict):
         fundamentals = {}
-    balance_sheet_data = get_financial_statements(ticker, statement_type="balance_sheet", freq="quarterly")
-    income_data = get_financial_statements(ticker, statement_type="income_statement", freq="annual")
-    
+    try:
+        balance_sheet_data = _get_statements(ticker, "balance_sheet", "quarterly")
+        income_data = _get_statements(ticker, "income_statement", "annual")
+    except StatementsUnavailable:
+        return _statements_outage_json(ticker)
+
     # Extract beta from fundamentals
     beta = _first_numeric(fundamentals, "Beta", "beta")
     beta_estimated = beta is None
@@ -1268,10 +1312,13 @@ def get_dcf_inputs(
     fundamentals = fundamentals_payload.get("fundamentals") or {}
     if not isinstance(fundamentals, dict):
         fundamentals = {}
-    cashflow_data = get_financial_statements(ticker, statement_type="cashflow", freq="annual")
-    cashflow_quarterly = get_financial_statements(ticker, statement_type="cashflow", freq="quarterly")
-    income_data = get_financial_statements(ticker, statement_type="income_statement", freq="annual")
-    balance_sheet_data = get_financial_statements(ticker, statement_type="balance_sheet", freq="quarterly")
+    try:
+        cashflow_data = _get_statements(ticker, "cashflow", "annual")
+        cashflow_quarterly = _get_statements(ticker, "cashflow", "quarterly")
+        income_data = _get_statements(ticker, "income_statement", "annual")
+        balance_sheet_data = _get_statements(ticker, "balance_sheet", "quarterly")
+    except StatementsUnavailable:
+        return _statements_outage_json(ticker)
     
     # Extract shares outstanding
     balance_sheet_annual = _statement_reports(balance_sheet_data, "balance_sheet", "annualReports") if balance_sheet_data else []
@@ -1513,7 +1560,13 @@ def calculate_multi_method_valuation(
     if current_price is None or current_price <= 0:
         return json.dumps({"ticker": ticker_upper, "error": "Unable to determine current price for valuation"}, indent=2)
 
-    statements_payload = get_financial_statements(ticker_upper, statement_type="all", freq="annual") or {}
+    try:
+        statements_payload = _get_statements(ticker_upper, "all", "annual") or {}
+    except StatementsUnavailable:
+        # Refuse rather than value the company from revenue x margin guesses.
+        return json.dumps(
+            _valuation_unavailable(ticker_upper, current_price, STATEMENTS_OUTAGE_REASON), indent=2
+        )
     recommendations = get_analyst_recommendations(ticker_upper) or {}
 
     result = calculate_multi_method_valuation_data(

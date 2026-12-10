@@ -3,6 +3,8 @@ SEC filing exploration tools - like file exploration tools for code.
 Agent can grep, read sections, get TOC, etc.
 """
 
+import re
+
 from langchain_core.tools import tool
 from typing import Annotated, Optional
 
@@ -44,6 +46,21 @@ def _normalize_form(form: str) -> str:
         ) from None
 
 
+class FilingUnavailable(Exception):
+    """The requested filing could not be fetched or does not exist."""
+
+    def __init__(self, form: str, reason: Optional[str] = None):
+        self.form = form
+        self.reason = reason
+        super().__init__(reason or f"No {form} filing available")
+
+    def message(self) -> str:
+        return (
+            f"The {self.form} filing could not be loaded (or does not exist for "
+            f"this ticker); do not draw conclusions about its contents."
+        )
+
+
 def _get_explorer(ticker: str, form: str) -> SECFilingExplorer:
     """
     Get or create an explorer for a specific (ticker, form) filing.
@@ -66,12 +83,16 @@ def _get_explorer(ticker: str, form: str) -> SECFilingExplorer:
     require_info_service()
     result = get_edgar_full_text(ticker, form=form)
 
-    if result.get("error"):
-        raise ValueError(f"Failed to load {form} filing: {result['error']}")
+    # An empty text means SEC.gov failed or there is no such filing. Never
+    # cache that: a stored empty explorer would make every later analysis in
+    # this worker report "no matches / no competitors" as if the filing said so.
+    text = result.get("text") or ""
+    if result.get("error") or not text.strip():
+        raise FilingUnavailable(form, result.get("error"))
 
     _current_explorer = SECFilingExplorer(
-        filing_text=result["text"],
-        filing_metadata=result["filing"],
+        filing_text=text,
+        filing_metadata=result.get("filing") or {},
     )
     _current_key = key
 
@@ -94,10 +115,20 @@ def grep_sec_filing(
         grep_sec_filing("AAPL", "10-K", "revenue growth")
         grep_sec_filing("MSFT", "10-Q", "regulatory|antitrust")
     """
-    explorer = _get_explorer(ticker, form)
+    try:
+        explorer = _get_explorer(ticker, form)
+    except FilingUnavailable as e:
+        return e.message()
     matches = explorer.grep(pattern, context, max_results)
     
     if not matches:
+        try:
+            re.compile(pattern)
+        except re.error as e:
+            return (
+                f"No matches for literal text '{pattern}' "
+                f"(the pattern was not a valid regex: {e})"
+            )
         return f"No matches for '{pattern}'"
     
     lines = [f"grep '{pattern}' - {len(matches)} matches:\n"]
@@ -124,7 +155,10 @@ def read_sec_section(
     Read specific section from SEC filing.
     Like reading a specific function/class from a code file.
     """
-    explorer = _get_explorer(ticker, form)
+    try:
+        explorer = _get_explorer(ticker, form)
+    except FilingUnavailable as e:
+        return e.message()
     content = explorer.find_section(section, max_chars)
     
     if content:
@@ -142,7 +176,10 @@ def get_sec_toc(
     Like listing all functions/classes in a code file.
     Use this FIRST to see what's in the filing.
     """
-    explorer = _get_explorer(ticker, form)
+    try:
+        explorer = _get_explorer(ticker, form)
+    except FilingUnavailable as e:
+        return e.message()
     sections = explorer.get_toc()
     
     if not sections:
@@ -165,7 +202,10 @@ def get_sec_stats(
     form: Annotated[str, "filing type: '10-K'/'10-Q' (US) or '20-F'/'6-K'/'40-F' (foreign private issuer)"],
 ) -> str:
     """Get filing statistics (size, word count, top terms)."""
-    explorer = _get_explorer(ticker, form)
+    try:
+        explorer = _get_explorer(ticker, form)
+    except FilingUnavailable as e:
+        return e.message()
     stats = explorer.get_stats()
     filing = explorer.metadata
     
@@ -189,7 +229,10 @@ def read_sec_lines(
     Read specific line range from filing.
     Like reading lines X-Y from a code file.
     """
-    explorer = _get_explorer(ticker, form)
+    try:
+        explorer = _get_explorer(ticker, form)
+    except FilingUnavailable as e:
+        return e.message()
     return explorer.get_lines(start, end)
 
 
@@ -216,7 +259,10 @@ def extract_competitors(
     Use this when you need to identify named competitors, assess competitive
     intensity, or evaluate the company's stated competitive position.
     """
-    explorer = _get_explorer(ticker, form)
+    try:
+        explorer = _get_explorer(ticker, form)
+    except FilingUnavailable as e:
+        return e.message()
     return explorer.extract_competitors()
 
 
@@ -244,7 +290,10 @@ def extract_tam_disclosures(
     Use this when you need to assess the company's stated market opportunity,
     growth potential, or industry size claims.
     """
-    explorer = _get_explorer(ticker, form)
+    try:
+        explorer = _get_explorer(ticker, form)
+    except FilingUnavailable as e:
+        return e.message()
     return explorer.extract_tam_disclosures()
 
 
@@ -269,7 +318,10 @@ def extract_customer_concentration(
     Use this when you need to assess revenue concentration risk, customer
     dependency, or supply-chain single-source vulnerabilities.
     """
-    explorer = _get_explorer(ticker, form)
+    try:
+        explorer = _get_explorer(ticker, form)
+    except FilingUnavailable as e:
+        return e.message()
     return explorer.extract_customer_concentration()
 
 
@@ -298,7 +350,10 @@ def extract_porter_signals(
     Use this to synthesize a Porter's Five Forces analysis grounded in the
     company's own disclosed risk language.
     """
-    explorer = _get_explorer(ticker, form)
+    try:
+        explorer = _get_explorer(ticker, form)
+    except FilingUnavailable as e:
+        return e.message()
     return explorer.extract_porter_signals()
 
 # Made with Bob
