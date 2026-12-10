@@ -4,6 +4,8 @@ Agent can grep, read sections, get TOC, etc.
 """
 
 import re
+import threading
+from collections import OrderedDict
 
 from langchain_core.tools import tool
 from typing import Annotated, Optional
@@ -12,10 +14,39 @@ from ...datasources.info_service_client import get_edgar_full_text, require_info
 from .sec_file_explorer import SECFilingExplorer
 
 
-# Cache current filing being explored, keyed by (ticker, form) so the 10-K and
-# 10-Q of the same company do not clobber each other.
+# Loaded filings, keyed by (ticker, form), most recently used last. Analyses
+# run in parallel threads (FLOWDECK_ANALYSIS_WORKERS, up to 5) and each one
+# alternates between its company's 10-K and 10-Q. A single shared slot made
+# those threads evict each other's filing on every call and re-download full
+# 10-Ks from SEC.gov (thousands of fetches instead of one per filing), and any
+# failed re-download then read as "could not be loaded" mid-analysis. 8 entries
+# covers 5 workers x 1-2 forms; a 10-K explorer holds a few MB of text.
+_CACHE_MAX = 8
+_explorers: "OrderedDict[tuple, SECFilingExplorer]" = OrderedDict()
+# Guards _explorers and _load_locks. Never held during a download.
+_cache_lock = threading.Lock()
+# One lock per (ticker, form) so two threads asking for the same uncached
+# filing download it once: the second waits, then finds it in the cache.
+_load_locks: dict = {}
+
+# No longer used; kept because T-263's test fixture resets these two names
+# with monkeypatch.setattr, which fails if they are missing.
 _current_explorer: Optional[SECFilingExplorer] = None
 _current_key: Optional[tuple] = None
+
+
+def _clear_explorer_cache() -> None:
+    with _cache_lock:
+        _explorers.clear()
+        _load_locks.clear()
+
+
+def _cached(key: tuple) -> Optional[SECFilingExplorer]:
+    """Return the cached explorer for key and mark it recently used. Caller holds _cache_lock."""
+    explorer = _explorers.get(key)
+    if explorer is not None:
+        _explorers.move_to_end(key)
+    return explorer
 
 
 _FORM_ALIASES = {
@@ -70,33 +101,44 @@ def _get_explorer(ticker: str, form: str) -> SECFilingExplorer:
     newest filing happens to be - business/competition disclosures live only in
     the annual report (10-K Item 1, or 20-F Item 4 for foreign private issuers).
     """
-    global _current_explorer, _current_key
-
     ticker = ticker.upper()
     form = _normalize_form(form)
     key = (ticker, form)
 
-    if _current_explorer and _current_key == key:
-        return _current_explorer
+    with _cache_lock:
+        explorer = _cached(key)
+        if explorer is not None:
+            return explorer
+        load_lock = _load_locks.setdefault(key, threading.Lock())
 
-    # Fetch full text of the requested form from backend (raw=true)
-    require_info_service()
-    result = get_edgar_full_text(ticker, form=form)
+    with load_lock:
+        # Another thread may have loaded it while we waited for load_lock.
+        with _cache_lock:
+            explorer = _cached(key)
+            if explorer is not None:
+                return explorer
 
-    # An empty text means SEC.gov failed or there is no such filing. Never
-    # cache that: a stored empty explorer would make every later analysis in
-    # this worker report "no matches / no competitors" as if the filing said so.
-    text = result.get("text") or ""
-    if result.get("error") or not text.strip():
-        raise FilingUnavailable(form, result.get("error"))
+        # Fetch full text of the requested form from backend (raw=true)
+        require_info_service()
+        result = get_edgar_full_text(ticker, form=form)
 
-    _current_explorer = SECFilingExplorer(
-        filing_text=text,
-        filing_metadata=result.get("filing") or {},
-    )
-    _current_key = key
+        # An empty text means SEC.gov failed or there is no such filing. Never
+        # cache that: a stored empty explorer would make every later analysis in
+        # this worker report "no matches / no competitors" as if the filing said so.
+        text = result.get("text") or ""
+        if result.get("error") or not text.strip():
+            raise FilingUnavailable(form, result.get("error"))
 
-    return _current_explorer
+        explorer = SECFilingExplorer(
+            filing_text=text,
+            filing_metadata=result.get("filing") or {},
+        )
+        with _cache_lock:
+            _explorers[key] = explorer
+            _explorers.move_to_end(key)
+            while len(_explorers) > _CACHE_MAX:
+                _explorers.popitem(last=False)
+        return explorer
 
 
 @tool
