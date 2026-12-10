@@ -836,20 +836,26 @@ def get_company_info(ticker: str) -> dict:
     try:
         t = yf.Ticker(ticker, session=get_yf_session())
         info = t.info
-        quote_type = info.get("quoteType")
-        if quote_type is None and ticker.startswith("^"):
-            quote_type = "INDEX"
-        return {
-            "name": info.get("longName") or info.get("shortName") or ticker,
-            "sector": info.get("sector", "N/A"),
-            "industry": info.get("industry", "N/A"),
-            "exchange": info.get("exchange", "N/A"),
-            "country": info.get("country", "N/A"),
-            "website": info.get("website", "N/A"),
-            "quoteType": quote_type,
-        }
-    except Exception:
+    except Exception as e:
+        # The N/A defaults are for a real answer without those fields. An outage returned
+        # them too, and market.py cached "name = ticker, sector N/A" for 24h (T-275).
+        if _is_not_found_error(e):
+            return default
+        raise _provider_unavailable("company profile", ticker, e) from e
+    if not isinstance(info, dict):
         return default
+    quote_type = info.get("quoteType")
+    if quote_type is None and ticker.startswith("^"):
+        quote_type = "INDEX"
+    return {
+        "name": info.get("longName") or info.get("shortName") or ticker,
+        "sector": info.get("sector", "N/A"),
+        "industry": info.get("industry", "N/A"),
+        "exchange": info.get("exchange", "N/A"),
+        "country": info.get("country", "N/A"),
+        "website": info.get("website", "N/A"),
+        "quoteType": quote_type,
+    }
 
 
 def get_extended_info(ticker: str) -> dict:
@@ -861,31 +867,38 @@ def get_extended_info(ticker: str) -> dict:
     try:
         t = yf.Ticker(ticker, session=get_yf_session())
         info = t.info
-        try:
-            hist = t.history(period="3mo")
-            avg_volume = int(hist["Volume"].mean()) if not hist.empty and "Volume" in hist.columns else None
-        except Exception:
-            avg_volume = None
-        finally:
-            close_orphaned_price_history_session(t)
-        return {
-            "beta": info.get("beta"),
-            "market_cap": info.get("marketCap"),
-            "revenue": info.get("totalRevenue"),
-            "gross_margin": info.get("grossMargins"),
-            "dividend_yield": info.get("dividendYield"),
-            "trailing_eps": info.get("trailingEps"),
-            "forward_eps": info.get("forwardEps"),
-            "average_volume": avg_volume,
-            "enterprise_value": info.get("enterpriseValue"),
-            "profit_margin": info.get("profitMargins"),
-            "operating_margin": info.get("operatingMargins"),
-            "ebitda": info.get("ebitda"),
-            "pe_ratio": info.get("trailingPE"),
-            "forward_pe": info.get("forwardPE"),
-        }
-    except Exception:
+    except Exception as e:
+        # Same as get_company_info: an outage cached as all-None metrics for 1h read as
+        # "no market cap, no margins" on every page that used them (T-275).
+        if _is_not_found_error(e):
+            return empty
+        raise _provider_unavailable("extended info", ticker, e) from e
+    if not isinstance(info, dict):
         return empty
+    try:
+        hist = t.history(period="3mo")
+        avg_volume = int(hist["Volume"].mean()) if not hist.empty and "Volume" in hist.columns else None
+    except Exception:
+        # Average volume is one optional field; the profile itself came back fine.
+        avg_volume = None
+    finally:
+        close_orphaned_price_history_session(t)
+    return {
+        "beta": info.get("beta"),
+        "market_cap": info.get("marketCap"),
+        "revenue": info.get("totalRevenue"),
+        "gross_margin": info.get("grossMargins"),
+        "dividend_yield": info.get("dividendYield"),
+        "trailing_eps": info.get("trailingEps"),
+        "forward_eps": info.get("forwardEps"),
+        "average_volume": avg_volume,
+        "enterprise_value": info.get("enterpriseValue"),
+        "profit_margin": info.get("profitMargins"),
+        "operating_margin": info.get("operatingMargins"),
+        "ebitda": info.get("ebitda"),
+        "pe_ratio": info.get("trailingPE"),
+        "forward_pe": info.get("forwardPE"),
+    }
 
 
 def get_company_officers(ticker: str) -> dict:

@@ -13,6 +13,9 @@ from typing import Any, Callable, Dict, List, Optional
 
 from ai_engine.processing.numbers import to_finite_float
 
+from .quote import _is_not_found_error
+from .y_finance import _provider_unavailable
+
 logger = logging.getLogger(__name__)
 
 
@@ -73,10 +76,17 @@ def get_company_info_batch(tickers: List[str]) -> Dict[str, Dict[str, Any]]:
     try:
         ticker_obj = YahooQueryTicker(symbols)
         raw = ticker_obj.get_modules("price quoteType summaryProfile")
-    except Exception:
-        return {t: _default_company_info(t) for t in symbols}
+    except Exception as e:
+        # A failed request is not "this company has no profile": market.py caches the answer
+        # for 24h, so N/A defaults here put name=ticker, sector N/A on the company page and in
+        # sector grouping for the whole day (T-275). Yahoo's own 404 is a real "unknown symbol".
+        if _is_not_found_error(e):
+            return {t: _default_company_info(t) for t in symbols}
+        raise _provider_unavailable("company profile", ",".join(symbols), e) from e
     if not isinstance(raw, dict):
-        return {t: _default_company_info(t) for t in symbols}
+        raise _provider_unavailable(
+            "company profile", ",".join(symbols), TypeError(f"unexpected yahooquery answer {str(raw)[:200]}")
+        )
     result: Dict[str, Dict[str, Any]] = {}
     for symbol in symbols:
         per = raw.get(symbol) or raw.get(symbol.upper()) or raw.get(symbol.lower())

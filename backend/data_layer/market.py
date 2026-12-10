@@ -58,6 +58,7 @@ from data_layer.vendors.y_finance import (
     get_insider_transactions_app_format as yf_get_insider_transactions,
     get_news_app_format as yf_get_news,
     get_company_officers as yf_get_company_officers,
+    FundamentalsProviderUnavailable,
 )
 
 logger = logging.getLogger(__name__)
@@ -128,10 +129,24 @@ def _has_any_price(value: Dict[str, Any]) -> bool:
     return False
 
 
+# v2 skips the "name = ticker, sector N/A" / all-None entries v1 cached during Yahoo outages (T-275).
+_COMPANY_KEY = "company:v2:"
+_EXTENDED_KEY = "extended:v2:"
+
+
+def _is_default_profile(ticker: str, info: Dict[str, Any]) -> bool:
+    return info.get("name") == ticker and info.get("sector") == "N/A"
+
+
 def _fetch_company_info(ticker: str) -> Dict[str, Any]:
-    batch = yahoo_query.get_company_info_batch([ticker])
-    info = batch.get(ticker)
-    if info and (info.get("sector") or info.get("industry") or info.get("name") != ticker):
+    """Raises FundamentalsProviderUnavailable when neither Yahoo client answered."""
+    ticker = ticker.upper()
+    try:
+        info = yahoo_query.get_company_info_batch([ticker]).get(ticker)
+    except FundamentalsProviderUnavailable as e:
+        logger.warning("yahooquery company profile failed for %s, trying yfinance: %s", ticker, e)
+        info = None
+    if info and not _is_default_profile(ticker, info):
         return info
     return yf_get_company_info(ticker)
 
@@ -227,26 +242,41 @@ class MarketDataLayer:
                       lambda: yf_get_insider_transactions(ticker, limit=limit))
 
     def get_company_info(self, ticker: str) -> Dict[str, Any]:
-        return _cached(f"company:{ticker.upper()}", DATA_CACHE_TTL_COMPANY, lambda: _fetch_company_info(ticker))
+        # The fetcher raises on an outage and the cache never stores an exception, so the
+        # next call tries again instead of serving N/A defaults for 24h (T-275).
+        return _cached(f"{_COMPANY_KEY}{ticker.upper()}", DATA_CACHE_TTL_COMPANY, lambda: _fetch_company_info(ticker))
 
     def get_company_info_batch(self, tickers: List[str]) -> Dict[str, Dict[str, Any]]:
+        """Profiles for the tickers that answered. A ticker both Yahoo clients failed on is
+        left out (and not cached); callers only use this to decorate lists with names/sectors."""
         if not tickers:
             return {}
         tickers = [t.upper() for t in tickers]
-        key_ttl = [(f"company:{t}", DATA_CACHE_TTL_COMPANY) for t in tickers]
+        key_ttl = [(f"{_COMPANY_KEY}{t}", DATA_CACHE_TTL_COMPANY) for t in tickers]
 
         def batch_fetch(missing: List[str]) -> Dict[str, Dict[str, Any]]:
-            to_fetch = [k.replace("company:", "") for k in missing]
-            batch = yahoo_query.get_company_info_batch(to_fetch)
+            to_fetch = [k[len(_COMPANY_KEY):] for k in missing]
+            try:
+                batch = yahoo_query.get_company_info_batch(to_fetch)
+            except FundamentalsProviderUnavailable as e:
+                logger.warning("yahooquery company profiles failed, trying yfinance per ticker: %s", e)
+                batch = {}
+            out: Dict[str, Dict[str, Any]] = {}
             for t in to_fetch:
-                if t not in batch or (batch[t].get("sector") == "N/A" and batch[t].get("name") == t):
-                    batch[t] = yf_get_company_info(t)
-            return {k: batch.get(k.replace("company:", ""), {}) for k in missing}
+                info = batch.get(t)
+                if not info or _is_default_profile(t, info):
+                    try:
+                        info = yf_get_company_info(t)
+                    except FundamentalsProviderUnavailable as e:
+                        logger.warning("company profile unavailable for %s: %s", t, e)
+                        continue
+                out[f"{_COMPANY_KEY}{t}"] = info
+            return out
         raw = get_cached_batch(key_ttl, batch_fetch)
-        return {k.replace("company:", ""): raw[k] for k in raw if raw.get(k)}
+        return {k[len(_COMPANY_KEY):]: raw[k] for k in raw if raw.get(k)}
 
     def get_extended_info(self, ticker: str) -> Dict[str, Any]:
-        return _cached(f"extended:{ticker.upper()}", DATA_CACHE_TTL_EXTENDED, lambda: yf_get_extended_info(ticker))
+        return _cached(f"{_EXTENDED_KEY}{ticker.upper()}", DATA_CACHE_TTL_EXTENDED, lambda: yf_get_extended_info(ticker))
 
     def get_fund_info(self, ticker: str) -> Dict[str, Any]:
         return _cached(f"fund_info:{ticker.upper()}", DATA_CACHE_TTL_FUND_INFO, lambda: yf_get_fund_info(ticker))

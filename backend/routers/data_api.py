@@ -75,7 +75,8 @@ async def _get_quote_or_503(ticker: str):
 
 async def _fundamentals_or_503(fn, *args, **kwargs):
     # Yahoo down while fetching fundamentals/statements/charts (T-211) or analyst
-    # recommendations/insider transactions (T-264) raises a subclass of
+    # recommendations/insider transactions (T-264) or the company profile / extended
+    # info / similar tickers (T-275) raises a subclass of
     # QuoteProviderUnavailable. Answer the same retryable 503 as the quote, not a
     # 200 with empty data that callers read as "this company has no financials".
     try:
@@ -379,7 +380,7 @@ async def data_insider_transactions(
 async def data_company(ticker: str):
     """Get company profile (name, sector, industry, exchange, country, website)."""
     await _ensure_ticker_exists(ticker)
-    return await asyncio.to_thread(_gateway().get_company_info, ticker)
+    return await _fundamentals_or_503(_gateway().get_company_info, ticker)
 
 
 @fundamentals_router.get(
@@ -391,7 +392,7 @@ async def data_company(ticker: str):
 async def data_extended(ticker: str):
     """Get extended metrics (beta, market cap, margins, PE, etc.)."""
     await _ensure_ticker_exists(ticker)
-    return await asyncio.to_thread(_gateway().get_extended_info, ticker)
+    return await _fundamentals_or_503(_gateway().get_extended_info, ticker)
 
 
 @fundamentals_router.get(
@@ -729,7 +730,7 @@ async def data_similar_tickers(
 ):
     """Get similar tickers based on sector/industry matching."""
     await _ensure_ticker_exists(ticker)
-    return await asyncio.to_thread(_gateway().get_similar_tickers, ticker, limit, offset)
+    return await _fundamentals_or_503(_gateway().get_similar_tickers, ticker, limit, offset)
 
 @fundamentals_router.get(
     "/company-officers/{ticker}",

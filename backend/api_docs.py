@@ -174,7 +174,7 @@ No published rate limits exist today. Back off on 5xx rather than assuming a spe
 | 403 | Signed-in session required (API key used on a session-only route) | `"This action needs a signed-in session. ..."` |
 | 404 | Ticker or resource not found | `"Ticker 'ZZZZ' not found. Check the symbol and try again."` |
 | 500 | Server-side failure | e.g. analysis pipeline failed to start |
-| 503 | Upstream data source unavailable, so it is **not** a "not found" or "no data"; retry after `Retry-After` seconds. Either the market data provider is down (we could not check the ticker or fetch its data, e.g. fundamentals, financial statements, financial charts, analyst recommendations, insider transactions, price history from `/api/data/ticker-data/{ticker}` and `/api/data/historical/{ticker}`), or Polymarket is down (`/api/polymarket/markets/relevant/{ticker}`, `/markets/trending`, `/market/{market_id}` and `/market/{market_id}/history`; there a 404 still means the market ID is unknown) | `"Market data provider unavailable, try again shortly"` or `"Polymarket data temporarily unavailable"` |
+| 503 | Upstream data source unavailable, so it is **not** a "not found" or "no data"; retry after `Retry-After` seconds. Either the market data provider is down (we could not check the ticker or fetch its data, e.g. fundamentals, financial statements, financial charts, analyst recommendations, insider transactions, company profile, extended info, similar tickers, price history from `/api/data/ticker-data/{ticker}` and `/api/data/historical/{ticker}`), or Polymarket is down (`/api/polymarket/markets/relevant/{ticker}`, `/markets/trending`, `/market/{market_id}` and `/market/{market_id}/history`; there a 404 still means the market ID is unknown) | `"Market data provider unavailable, try again shortly"` or `"Polymarket data temporarily unavailable"` |
 | 504 | Upstream section timed out | retry with a smaller `limit` or a shorter `range` |
 
 ## Streaming surfaces
@@ -353,8 +353,8 @@ def data_responses(
         responses[404] = {"content": {"application/json": {"example": ERR_404_TICKER}}}
         # The same quote lookup that gives the 404 gives this when the provider is down;
         # fundamentals/statements/charts (T-211) and analyst recommendations/insider
-        # transactions (T-264) and price history (T-272, T-274) also give it when their own
-        # Yahoo fetch fails.
+        # transactions (T-264), price history (T-272, T-274) and the company profile /
+        # extended info / similar tickers (T-275) also give it when their own Yahoo fetch fails.
         responses[503] = {"content": {"application/json": {"example": ERR_503_PROVIDER}}}
     if auth:
         responses[401] = {"content": {"application/json": {"example": ERR_401}}}
