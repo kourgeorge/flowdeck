@@ -19,6 +19,12 @@ from ...datasources.info_service_client import (
     get_financial_statements,
     require_info_service,
     StatementsUnavailable,
+    AnalystDataUnavailable,
+)
+
+ANALYST_OUTAGE_WARNING = (
+    "Analyst price targets could not be loaded (data provider outage); "
+    "multiples exclude analyst targets"
 )
 
 # T-258 made get_financial_statements raise on a 5xx/timeout when asked. Without
@@ -133,7 +139,13 @@ def calculate_multi_method_valuation_data(
     fundamentals: Dict[str, Any],
     statements_payload: Dict[str, Any],
     analyst_recommendations: Optional[Dict[str, Any]] = None,
+    analyst_data_unavailable: bool = False,
 ) -> Dict[str, Any]:
+    """analyst_data_unavailable: the analyst endpoint had an outage (not "no coverage").
+    The multiples are still built from the company's own P/E and EV/EBITDA, but the
+    result says the analyst targets are missing, so a base case that moved without
+    them is not read as the full picture.
+    """
     if _is_index_or_etf(fundamentals):
         return _build_index_etf_valuation(
             ticker=ticker,
@@ -773,7 +785,15 @@ def calculate_multi_method_valuation_data(
         key_assumptions.append("⚠️ WARNING: Growth estimates unavailable - using conservative fallback (8%). Valuation reliability is LOW.")
     key_assumptions.extend(_rate_warnings(risk_free_label, risk_free_rate, market_risk_premium_source, market_risk_premium))
 
-    return {
+    analyst_price_targets: Dict[str, Any] = {"low": target_low, "average": target_avg, "high": target_high}
+    warnings: List[str] = []
+    if analyst_data_unavailable:
+        key_assumptions.append(ANALYST_OUTAGE_WARNING)
+        warnings.append(ANALYST_OUTAGE_WARNING)
+        # Plain None targets read as "no analyst coverage"; say they failed to load.
+        analyst_price_targets["unavailable"] = True
+
+    result = {
         "ticker": ticker.upper(),
         "current_price": current_price,
         "dcf": dcf,
@@ -806,7 +826,7 @@ def calculate_multi_method_valuation_data(
             "fcf_estimated": fcf_estimated,
             "ev_ebitda_multiple_defaulted": ebitda_available and ev_multiple_defaulted,
             "pe_multiple_defaulted": pe_available and pe_multiple_defaulted,
-            "analyst_price_targets": {"low": target_low, "average": target_avg, "high": target_high},
+            "analyst_price_targets": analyst_price_targets,
             "fcf_normalization": fcf_normalization_note,  # Include normalization details
             "is_high_growth": is_high_growth,
             "projection_years": projection_years,
@@ -815,6 +835,9 @@ def calculate_multi_method_valuation_data(
             "market_risk_premium_source": market_risk_premium_source,
         },
     }
+    if warnings:
+        result["warnings"] = warnings
+    return result
 
 
 def calculate_valuation_summary(
@@ -1558,7 +1581,15 @@ def calculate_multi_method_valuation(
         return json.dumps(
             _valuation_unavailable(ticker_upper, current_price, STATEMENTS_OUTAGE_REASON), indent=2
         )
-    recommendations = get_analyst_recommendations(ticker_upper) or {}
+    # Unlike a statements outage, still value: the company's own multiples are real
+    # data. But a quiet {} moved one base case from above the price to below it
+    # with no note, so the result must say the analyst targets are missing.
+    analyst_data_unavailable = False
+    try:
+        recommendations = get_analyst_recommendations(ticker_upper, raise_on_outage=True) or {}
+    except AnalystDataUnavailable:
+        recommendations = {}
+        analyst_data_unavailable = True
 
     result = calculate_multi_method_valuation_data(
         ticker=ticker_upper,
@@ -1566,6 +1597,7 @@ def calculate_multi_method_valuation(
         fundamentals=fundamentals if isinstance(fundamentals, dict) else {},
         statements_payload=statements_payload if isinstance(statements_payload, dict) else {},
         analyst_recommendations=recommendations if isinstance(recommendations, dict) else {},
+        analyst_data_unavailable=analyst_data_unavailable,
     )
     return json.dumps(result, indent=2)
 

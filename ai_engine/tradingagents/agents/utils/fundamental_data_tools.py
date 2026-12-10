@@ -7,9 +7,8 @@ from ...datasources.info_service_client import (
     get_financial_statements,
     StatementsUnavailable,
     require_info_service,
-    _get,
-    _get_info_service_base_url,
-    _is_outage,
+    get_analyst_recommendations,
+    AnalystDataUnavailable,
 )
 
 ANALYST_OUTAGE_TEXT = (
@@ -213,15 +212,12 @@ def get_analysts_recommendation(
     """
     require_info_service()
     ticker_upper = ticker.upper()
-    # Not info_service_client.get_analyst_recommendations: it turns every failure into
-    # None, and None was reported as "no analyst data", so a Yahoo outage (backend 503,
-    # T-264) read as "no analyst coverage".
+    # raise_on_outage: without it every failure came back as None, reported as "no
+    # analyst data", so a Yahoo outage (backend 503, T-264) read as "no analyst coverage".
     try:
-        data = _get(None, _get_info_service_base_url(), f"/api/data/analyst-recommendations/{ticker_upper}")
-    except Exception as exc:
-        if _is_outage(exc):
-            return ANALYST_OUTAGE_TEXT
-        data = None
+        data = get_analyst_recommendations(ticker_upper, raise_on_outage=True)
+    except AnalystDataUnavailable:
+        return ANALYST_OUTAGE_TEXT
     if data is not None:
         return json.dumps(data, default=str)
     return json.dumps({"ticker": ticker_upper, "error": "No analyst recommendation data available"})
