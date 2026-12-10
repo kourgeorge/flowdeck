@@ -7,6 +7,7 @@ internally without requiring external graph loops.
 
 import json
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List
 
@@ -172,6 +173,136 @@ def build_tool_resource_snapshots(
     return snapshots
 
 
+_USAGE_SUM_KEYS = ("input_tokens", "output_tokens", "total_tokens", "cost_usd")
+
+
+def _add_usage(total: Dict[str, Any], usage: Any) -> None:
+    """Add one LLM call's usage into the running total; a call without usage adds nothing."""
+    if not usage:
+        return
+    total["per_call"].extend(usage.get("per_call", []))
+    for key in _USAGE_SUM_KEYS:
+        total[key] += usage.get(key, 0)
+
+
+@dataclass
+class _ValuationToolState:
+    """What the latest calculate_multi_method_valuation call left behind.
+
+    Latest call wins, so a successful retry clears an earlier failure.
+    """
+
+    # Whether the calculator ran at all, so a model that skips it isn't
+    # indistinguishable from one whose call succeeded. Only meaningful when the
+    # tool is in tool_map (valuation analyst).
+    called: bool = False
+    # Parsed tool output, checked against the structured output by
+    # _enforce_tool_na_scenarios.
+    snapshot: Any = None
+    # "" means the tool produced usable output; otherwise a human-readable reason
+    # (tool errored, reported valuation_available=False, or was never called).
+    unavailable_reason: str = ""
+
+
+def _run_tool_calls(
+    tool_calls: List[Dict[str, Any]],
+    tool_map: Dict[str, Any],
+    *,
+    iteration: int,
+    valuation: _ValuationToolState,
+    agent_name: str,
+    report_field: str,
+    resources_used: List[Dict[str, Any]],
+    agent_steps: List[Dict[str, Any]],
+) -> List[ToolMessage]:
+    """Run the requested tools and return the ToolMessages to feed back to the model.
+
+    Shared by the main ReAct loop and the extra cycle after the calculator nudge, so
+    both record resources, steps and the valuation outcome the same way.
+    Tool names the model invented (not in tool_map) are skipped.
+    """
+    tool_results: List[ToolMessage] = []
+    for tool_call in tool_calls:
+        tool_name = tool_call["name"]
+        tool_args = tool_call["args"]
+        tool_id = tool_call["id"]
+
+        if tool_name not in tool_map:
+            continue
+        try:
+            tool_func = tool_map[tool_name]
+            # Call tool - handle both callable and LangChain tool objects
+            if hasattr(tool_func, 'invoke'):
+                tool_result = tool_func.invoke(tool_args)
+            else:
+                tool_result = tool_func(**tool_args)
+
+            tool_results.append(
+                ToolMessage(
+                    content=str(tool_result),
+                    tool_call_id=tool_id,
+                    name=tool_name,
+                )
+            )
+            if tool_name == "calculate_multi_method_valuation":
+                valuation.called = True
+                # The tool returns a JSON string, so parse before inspecting.
+                valuation.snapshot = _parse_tool_output_snapshot(tool_result)
+                valuation.unavailable_reason = _valuation_unavailable_reason(
+                    valuation.snapshot
+                )
+            resources_used.extend(
+                build_tool_resource_snapshots(tool_name, tool_args, tool_result)
+            )
+            # Create a single combined step with both input and output
+            agent_steps.append(
+                make_agent_step(
+                    agent=agent_name,
+                    phase="analysis",
+                    kind="tool_result",
+                    report_key=report_field,
+                    iteration=iteration,
+                    status="completed",
+                    summary=f"{tool_name} returned successfully",
+                    tool_name=tool_name,
+                    tool_args=tool_args,
+                    observation_preview=_format_tool_output_preview(
+                        _parse_tool_output_snapshot(tool_result)
+                    ),
+                )
+            )
+        except Exception as e:
+            logger.error(f"{agent_name} tool {tool_name} failed: {e}")
+            if tool_name == "calculate_multi_method_valuation":
+                valuation.called = True
+                valuation.unavailable_reason = (
+                    f"calculate_multi_method_valuation tool failed: {e}"
+                )
+                valuation.snapshot = None
+            tool_results.append(
+                ToolMessage(
+                    content=f"Error: {str(e)}",
+                    tool_call_id=tool_id,
+                    name=tool_name,
+                )
+            )
+            agent_steps.append(
+                make_agent_step(
+                    agent=agent_name,
+                    phase="analysis",
+                    kind="tool_result",
+                    report_key=report_field,
+                    iteration=iteration,
+                    status="error",
+                    summary=f"{tool_name} failed",
+                    tool_name=tool_name,
+                    tool_args=tool_args,
+                    observation_preview=str(e),
+                )
+            )
+    return tool_results
+
+
 def run_self_contained_analyst(
     state: Dict[str, Any],
     llm: Any,
@@ -239,19 +370,7 @@ def run_self_contained_analyst(
     total_usage = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "per_call": []}
     resources_used = []
     agent_steps = []
-    # Empty string means the deterministic valuation tool produced usable output.
-    # Set to a human-readable reason when the tool errored, reported
-    # valuation_available=False, or (see valuation_tool_called below) was never
-    # called at all.  Latest tool call wins, so a successful retry clears an
-    # earlier failure.
-    valuation_unavailable_reason: str = ""
-    # Tracks whether calculate_multi_method_valuation actually ran this turn, so a
-    # model that skips it entirely isn't indistinguishable from one whose tool call
-    # succeeded.  Only meaningful when that tool is in tool_map (valuation analyst).
-    valuation_tool_called: bool = False
-    # Parsed output of the latest calculate_multi_method_valuation call, so the
-    # structured output can be checked against it (_enforce_tool_na_scenarios).
-    valuation_snapshot: Any = None
+    valuation = _ValuationToolState()
     
     # ReAct loop - all happens internally
     for iteration in range(max_iterations):
@@ -266,10 +385,7 @@ def run_self_contained_analyst(
 
         # Track usage
         usage = _capture_usage(result, llm)
-        if usage:
-            total_usage["per_call"].extend(usage.get("per_call", []))
-            for key in ["input_tokens", "output_tokens", "total_tokens", "cost_usd"]:
-                total_usage[key] += usage.get(key, 0)
+        _add_usage(total_usage, usage)
 
         local_messages.append(result)
         
@@ -299,96 +415,24 @@ def run_self_contained_analyst(
             logger.info(f"{agent_name} completed tool calling, generating final report")
             break
         
-        # Act: Execute the tools
+        # Act: Execute the tools, then Observe: add their results to context
         logger.info(f"{agent_name} executing {len(tool_calls)} tool(s)")
-        tool_results = []
-        
-        for tool_call in tool_calls:
-            tool_name = tool_call["name"]
-            tool_args = tool_call["args"]
-            tool_id = tool_call["id"]
-            
-            if tool_name in tool_map:
-                try:
-                    tool_func = tool_map[tool_name]
-                    # Call tool - handle both callable and LangChain tool objects
-                    if hasattr(tool_func, 'invoke'):
-                        tool_result = tool_func.invoke(tool_args)
-                    else:
-                        tool_result = tool_func(**tool_args)
-                    
-                    tool_results.append(
-                        ToolMessage(
-                            content=str(tool_result),
-                            tool_call_id=tool_id,
-                            name=tool_name,
-                        )
-                    )
-                    if tool_name == "calculate_multi_method_valuation":
-                        valuation_tool_called = True
-                        # The tool returns a JSON string, so parse before inspecting.
-                        valuation_snapshot = _parse_tool_output_snapshot(tool_result)
-                        valuation_unavailable_reason = _valuation_unavailable_reason(
-                            valuation_snapshot
-                        )
-                    resources_used.extend(
-                        build_tool_resource_snapshots(tool_name, tool_args, tool_result)
-                    )
-                    # Create a single combined step with both input and output
-                    agent_steps.append(
-                        make_agent_step(
-                            agent=agent_name,
-                            phase="analysis",
-                            kind="tool_result",
-                            report_key=report_field,
-                            iteration=iteration + 1,
-                            status="completed",
-                            summary=f"{tool_name} returned successfully",
-                            tool_name=tool_name,
-                            tool_args=tool_args,
-                            observation_preview=_format_tool_output_preview(
-                                _parse_tool_output_snapshot(tool_result)
-                            ),
-                        )
-                    )
-                except Exception as e:
-                    logger.error(f"{agent_name} tool {tool_name} failed: {e}")
-                    if tool_name == "calculate_multi_method_valuation":
-                        valuation_tool_called = True
-                        valuation_unavailable_reason = (
-                            f"calculate_multi_method_valuation tool failed: {e}"
-                        )
-                        valuation_snapshot = None
-                    tool_results.append(
-                        ToolMessage(
-                            content=f"Error: {str(e)}",
-                            tool_call_id=tool_id,
-                            name=tool_name,
-                        )
-                    )
-                    agent_steps.append(
-                        make_agent_step(
-                            agent=agent_name,
-                            phase="analysis",
-                            kind="tool_result",
-                            report_key=report_field,
-                            iteration=iteration + 1,
-                            status="error",
-                            summary=f"{tool_name} failed",
-                            tool_name=tool_name,
-                            tool_args=tool_args,
-                            observation_preview=str(e),
-                        )
-                    )
-        
-        # Observe: Add tool results to context
-        local_messages.extend(tool_results)
+        local_messages.extend(_run_tool_calls(
+            tool_calls,
+            tool_map,
+            iteration=iteration + 1,
+            valuation=valuation,
+            agent_name=agent_name,
+            report_field=report_field,
+            resources_used=resources_used,
+            agent_steps=agent_steps,
+        ))
 
     # The valuation analyst is the only one with calculate_multi_method_valuation in
     # tool_map.  If it left the loop above without ever calling it (either it stopped
     # asking for tools, or it exhausted max_iterations), give it one direct nudge and
     # one extra think/act/observe cycle before accepting the loss.
-    if "calculate_multi_method_valuation" in tool_map and not valuation_tool_called:
+    if "calculate_multi_method_valuation" in tool_map and not valuation.called:
         logger.warning(f"{agent_name} never called calculate_multi_method_valuation, nudging")
         local_messages.append(HumanMessage(content=(
             "You have not called calculate_multi_method_valuation. It is the only "
@@ -400,10 +444,7 @@ def run_self_contained_analyst(
         result = chain_with_tools.invoke({"messages": local_messages})
 
         usage = _capture_usage(result, llm)
-        if usage:
-            total_usage["per_call"].extend(usage.get("per_call", []))
-            for key in ["input_tokens", "output_tokens", "total_tokens", "cost_usd"]:
-                total_usage[key] += usage.get(key, 0)
+        _add_usage(total_usage, usage)
         local_messages.append(result)
 
         tool_calls = getattr(result, "tool_calls", [])
@@ -427,85 +468,19 @@ def run_self_contained_analyst(
         )
 
         if tool_calls:
-            tool_results = []
-            for tool_call in tool_calls:
-                tool_name = tool_call["name"]
-                tool_args = tool_call["args"]
-                tool_id = tool_call["id"]
+            local_messages.extend(_run_tool_calls(
+                tool_calls,
+                tool_map,
+                iteration=max_iterations + 1,
+                valuation=valuation,
+                agent_name=agent_name,
+                report_field=report_field,
+                resources_used=resources_used,
+                agent_steps=agent_steps,
+            ))
 
-                if tool_name in tool_map:
-                    try:
-                        tool_func = tool_map[tool_name]
-                        if hasattr(tool_func, 'invoke'):
-                            tool_result = tool_func.invoke(tool_args)
-                        else:
-                            tool_result = tool_func(**tool_args)
-
-                        tool_results.append(
-                            ToolMessage(
-                                content=str(tool_result),
-                                tool_call_id=tool_id,
-                                name=tool_name,
-                            )
-                        )
-                        if tool_name == "calculate_multi_method_valuation":
-                            valuation_tool_called = True
-                            valuation_snapshot = _parse_tool_output_snapshot(tool_result)
-                            valuation_unavailable_reason = _valuation_unavailable_reason(
-                                valuation_snapshot
-                            )
-                        resources_used.extend(
-                            build_tool_resource_snapshots(tool_name, tool_args, tool_result)
-                        )
-                        agent_steps.append(
-                            make_agent_step(
-                                agent=agent_name,
-                                phase="analysis",
-                                kind="tool_result",
-                                report_key=report_field,
-                                iteration=max_iterations + 1,
-                                status="completed",
-                                summary=f"{tool_name} returned successfully",
-                                tool_name=tool_name,
-                                tool_args=tool_args,
-                                observation_preview=_format_tool_output_preview(
-                                    _parse_tool_output_snapshot(tool_result)
-                                ),
-                            )
-                        )
-                    except Exception as e:
-                        logger.error(f"{agent_name} tool {tool_name} failed: {e}")
-                        if tool_name == "calculate_multi_method_valuation":
-                            valuation_tool_called = True
-                            valuation_unavailable_reason = (
-                                f"calculate_multi_method_valuation tool failed: {e}"
-                            )
-                            valuation_snapshot = None
-                        tool_results.append(
-                            ToolMessage(
-                                content=f"Error: {str(e)}",
-                                tool_call_id=tool_id,
-                                name=tool_name,
-                            )
-                        )
-                        agent_steps.append(
-                            make_agent_step(
-                                agent=agent_name,
-                                phase="analysis",
-                                kind="tool_result",
-                                report_key=report_field,
-                                iteration=max_iterations + 1,
-                                status="error",
-                                summary=f"{tool_name} failed",
-                                tool_name=tool_name,
-                                tool_args=tool_args,
-                                observation_preview=str(e),
-                            )
-                        )
-            local_messages.extend(tool_results)
-
-        if not valuation_tool_called:
-            valuation_unavailable_reason = (
+        if not valuation.called:
+            valuation.unavailable_reason = (
                 "calculate_multi_method_valuation was never called, so no valuation was computed"
             )
 
@@ -528,10 +503,7 @@ def run_self_contained_analyst(
     score_state_key = score_field
     
     # Track final usage
-    if final_usage:
-        total_usage["per_call"].extend(final_usage.get("per_call", []))
-        for key in ["input_tokens", "output_tokens", "total_tokens", "cost_usd"]:
-            total_usage[key] += final_usage.get(key, 0)
+    _add_usage(total_usage, final_usage)
     
     if report is not None:
         extra_state = {}
@@ -542,7 +514,7 @@ def run_self_contained_analyst(
                 extra_state = {}
             for key in ("report", report_field, score_field, "key_takeaways"):
                 extra_state.pop(key, None)
-            extra_state = _enforce_tool_na_scenarios(extra_state, valuation_snapshot)
+            extra_state = _enforce_tool_na_scenarios(extra_state, valuation.snapshot)
         # Without trustworthy deterministic output the LLM invents plausible-looking
         # numbers (or, worse, copies unfilled template placeholders like "$XX"
         # verbatim). Blank every fabricated field to the same shape the deterministic
@@ -550,8 +522,8 @@ def run_self_contained_analyst(
         # valuation_tools.py) so the analyst and tool layers agree, and replace the
         # report body entirely rather than just flagging it — there is no reliable
         # number in it to salvage.
-        if valuation_unavailable_reason:
-            note = f"⚠️ VALUATION_UNAVAILABLE: {valuation_unavailable_reason}"
+        if valuation.unavailable_reason:
+            note = f"⚠️ VALUATION_UNAVAILABLE: {valuation.unavailable_reason}"
             # score_field (valuation_score) was already popped out of extra_state above,
             # so blanking it there is a no-op — the returned score comes from the local
             # `score` variable below instead.
@@ -575,7 +547,7 @@ def run_self_contained_analyst(
                 extra_state["valuation_conviction"] = "UNAVAILABLE"
             extra_state["valuation_key_assumptions"] = [note]
             report = (
-                f"Valuation for {ticker} is unavailable: {valuation_unavailable_reason}. "
+                f"Valuation for {ticker} is unavailable: {valuation.unavailable_reason}. "
                 "No fair-value estimate could be computed from real data, so none is shown."
             )
         agent_steps.append(
@@ -621,9 +593,7 @@ def run_self_contained_analyst(
         attempt_usage = _capture_usage(fallback_result, llm)
         if attempt_usage:
             fallback_usage = attempt_usage
-            total_usage["per_call"].extend(attempt_usage.get("per_call", []))
-            for key in ["input_tokens", "output_tokens", "total_tokens", "cost_usd"]:
-                total_usage[key] += attempt_usage.get(key, 0)
+        _add_usage(total_usage, attempt_usage)
         if fallback_report.strip():
             break
         logger.warning(f"{agent_name} narrative response was empty")
