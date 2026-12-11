@@ -111,6 +111,15 @@ def test_yahoo_5xx_answers_503(monkeypatch, client):
     assert resp.status_code == 503, resp.text
 
 
+def test_intraday_last_trading_day_outage_raises(monkeypatch):
+    """The 1d/intraday branch asks by start/end instead of period; it shares the outage check."""
+    from data_layer.vendors import y_finance
+
+    _yahoo(monkeypatch, _down)
+    with pytest.raises(y_finance.FundamentalsProviderUnavailable):
+        y_finance.get_historical_app_format("AAPL", period="1d", interval="5m")
+
+
 def test_empty_range_is_count_zero_and_cached(monkeypatch, client):
     calls = _yahoo(monkeypatch, lambda url, params: _YahooResp(_EMPTY_CHART))
     resp = client.get("/api/data/historical/ZZZZ")

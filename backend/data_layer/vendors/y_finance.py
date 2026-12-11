@@ -85,6 +85,32 @@ def _is_fund_like(info: dict) -> bool:
     return (info or {}).get("quoteType", "").upper() in _FUND_LIKE_QUOTE_TYPES
 
 
+def _history_or_empty(ticker_obj: Any, symbol: str, **history_kwargs) -> pd.DataFrame:
+    """ticker_obj.history(**history_kwargs), an empty frame for a truly empty range, or
+    FundamentalsProviderUnavailable when Yahoo is down. Shared by every price-history
+    caller so the next outage fix lands in all of them at once."""
+    # raise_errors=True: by default yfinance 0.2.63 logs a failed chart request and hands
+    # back an empty table, so a Yahoo outage came out as "No data found" / count 0, was
+    # cached for 15 min and read as "no price history" / "no bars" (T-272, T-274).
+    try:
+        return ticker_obj.history(**history_kwargs, raise_errors=True)
+    except (YFTickerMissingError, YFInvalidPeriodError) as e:
+        # yfinance raises "possibly delisted" both for a real empty range and when Yahoo
+        # was unreachable: its timezone lookup swallows the connection error and returns
+        # None, and a 5xx JSON body also ends up here. Ask Yahoo once more to tell them apart.
+        try:
+            _check_chart_reachable(ticker_obj)
+        except Exception as probe_exc:
+            raise _provider_unavailable("price history", symbol, probe_exc) from e
+        return pd.DataFrame()
+    except Exception as e:
+        if not _is_not_found_error(e):
+            raise _provider_unavailable("price history", symbol, e) from e
+        return pd.DataFrame()
+    finally:
+        close_orphaned_price_history_session(ticker_obj)
+
+
 def get_YFin_data_online(
     symbol: Annotated[str, "ticker symbol of the company"],
     start_date: Annotated[str, "Start date in yyyy-mm-dd format"],
@@ -97,26 +123,7 @@ def get_YFin_data_online(
     # Create ticker object
     ticker = yf.Ticker(symbol.upper(), session=get_yf_session())
 
-    # raise_errors=True: by default yfinance 0.2.63 logs a failed chart request and hands
-    # back an empty table, so a Yahoo outage came out as "No data found", was cached for
-    # 15 min and served as a 200 that agents read as "no price history" (T-272).
-    try:
-        data = ticker.history(start=start_date, end=end_date, raise_errors=True)
-    except (YFTickerMissingError, YFInvalidPeriodError) as e:
-        # yfinance raises "possibly delisted" both for a real empty range and when Yahoo
-        # was unreachable: its timezone lookup swallows the connection error and returns
-        # None, and a 5xx JSON body also ends up here. Ask Yahoo once more to tell them apart.
-        try:
-            _check_chart_reachable(ticker)
-        except Exception as probe_exc:
-            raise _provider_unavailable("price history", symbol, probe_exc) from e
-        data = pd.DataFrame()
-    except Exception as e:
-        if not _is_not_found_error(e):
-            raise _provider_unavailable("price history", symbol, e) from e
-        data = pd.DataFrame()
-    finally:
-        close_orphaned_price_history_session(ticker)
+    data = _history_or_empty(ticker, symbol, start=start_date, end=end_date)
 
     # Check if data is empty
     if data.empty:
@@ -1304,37 +1311,17 @@ def get_historical_app_format(ticker: str, period: str = "6mo", interval: str = 
     ticker = ticker.upper()
     intraday_intervals = ("1m", "2m", "5m", "15m", "30m", "60m")
     use_last_trading_day = period == "1d" and interval in intraday_intervals
-    ticker_obj = None
     empty = {"ticker": ticker, "period": period, "interval": interval, "data": [], "count": 0}
-    try:
-        ticker_obj = yf.Ticker(ticker, session=get_yf_session())
-        # raise_errors=True, as in get_YFin_data_online (T-272): without it a Yahoo outage came
-        # back as an empty table, was cached for 15 min as count 0 and every chart, the event
-        # score, watchlist updates and the briefing read it as "no bars" (T-274).
-        if use_last_trading_day:
-            today = date.today()
-            last_close = today - timedelta(days=3) if today.weekday() == 0 else today - timedelta(days=1)
-            start = last_close.strftime("%Y-%m-%d")
-            end = (last_close + timedelta(days=1)).strftime("%Y-%m-%d")
-            hist = ticker_obj.history(start=start, end=end, interval=interval, raise_errors=True)
-        else:
-            hist = ticker_obj.history(period=period, interval=interval, raise_errors=True)
-    except (YFTickerMissingError, YFInvalidPeriodError) as e:
-        # "Possibly delisted" also covers a request that failed inside yfinance; ask Yahoo
-        # once more before calling the range empty (see get_YFin_data_online).
-        try:
-            if ticker_obj is not None:
-                _check_chart_reachable(ticker_obj)
-        except Exception as probe_exc:
-            raise _provider_unavailable("price history", ticker, probe_exc) from e
-        return empty
-    except Exception as e:
-        if not _is_not_found_error(e):
-            raise _provider_unavailable("price history", ticker, e) from e
-        return empty
-    finally:
-        if ticker_obj is not None:
-            close_orphaned_price_history_session(ticker_obj)
+    # yf.Ticker makes no network call, so it can be built before the guarded history call.
+    ticker_obj = yf.Ticker(ticker, session=get_yf_session())
+    if use_last_trading_day:
+        today = date.today()
+        last_close = today - timedelta(days=3) if today.weekday() == 0 else today - timedelta(days=1)
+        start = last_close.strftime("%Y-%m-%d")
+        end = (last_close + timedelta(days=1)).strftime("%Y-%m-%d")
+        hist = _history_or_empty(ticker_obj, ticker, start=start, end=end, interval=interval)
+    else:
+        hist = _history_or_empty(ticker_obj, ticker, period=period, interval=interval)
     if hist.empty:
         return empty
     data = []
