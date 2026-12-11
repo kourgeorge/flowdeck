@@ -3,6 +3,7 @@ import Fuse from 'fuse.js';
 import type { TickerWidget as TickerWidgetType } from '../services/types';
 import { formatPrice } from '../utils/currency';
 import { changeTone, formatChangePercent } from '../utils/dailyChange';
+import { buildWatchlistCsv } from '../utils/watchlistCsv';
 
 interface Ticker {
   ticker: string;
@@ -296,6 +297,21 @@ export default function DashboardTickerSidebar({
     }
   };
 
+  // Built from the widgets already on screen, so the export needs no extra request.
+  const handleDownloadCsv = () => {
+    const csv = buildWatchlistCsv([...subscribedWidgets, ...recentOnly], tickerToName);
+    // The BOM makes Excel read the file as UTF-8 (non-ASCII company names otherwise garble).
+    const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `watchlist-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
   if (!hasSubscribed && !hasRecent) {
     return (
       <div className="flex flex-col min-h-0">
@@ -313,6 +329,16 @@ export default function DashboardTickerSidebar({
     <div className="flex flex-col min-h-0">
       <div className="shrink-0">
         <SidebarTickerSearch onSelect={handleSearchSelect} />
+        <div className="flex justify-end px-2 py-1 border-b border-gray-700 bg-gray-800/60">
+          <button
+            type="button"
+            onClick={handleDownloadCsv}
+            title="Download this list with prices and AI calls as a CSV file"
+            className="text-xs text-gray-300 hover:text-white px-2 py-0.5 rounded border border-gray-600 hover:border-gray-400"
+          >
+            Download CSV
+          </button>
+        </div>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto">
         {hasSubscribed && (
