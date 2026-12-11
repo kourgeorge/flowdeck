@@ -24,7 +24,7 @@ import {
   REPORT_PROCESS_ORDER, SIMILAR_STOCKS_PER_PAGE, MAIN_TAB_IDS, DEFAULT_MAIN_TAB, type MainTabId,
 } from './ticker-detail/constants';
 import { formatNumber, formatPercent } from './ticker-detail/format';
-import SecFilingsTab from './ticker-detail/SecFilingsTab';
+import SecFilingsTab, { SEC_EDGAR_OUTAGE_MESSAGE } from './ticker-detail/SecFilingsTab';
 import InsiderTab from './ticker-detail/InsiderTab';
 import NewsTab from './ticker-detail/NewsTab';
 import PredictionMarketsTab from './ticker-detail/PredictionMarketsTab';
@@ -216,6 +216,10 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
   const [edgarFilingsError, setEdgarFilingsError] = useState<string | null>(null);
   const [isLoadingEdgar, setIsLoadingEdgar] = useState(false);
   const [hasLoadedEdgar, setHasLoadedEdgar] = useState(false);
+  // True when the last filings fetch failed because SEC EDGAR (or our backend) could not
+  // be reached: a 503 or no HTTP response at all. Kept apart from edgarFilingsError so an
+  // outage keeps the tab visible, while a real "not an SEC filer" still hides it (T-285).
+  const [edgarOutage, setEdgarOutage] = useState(false);
   const [selectedFiling, setSelectedFiling] = useState<any>(null);
   const [futureEvents, setFutureEvents] = useState<any>(null);
   const [isLoadingFutureEvents, setIsLoadingFutureEvents] = useState(false);
@@ -285,7 +289,9 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
   // Nebius (Netherlands) file 20-F/6-K, and Canadian issuers file 40-F.  Prewarm EDGAR
   // for any equity and show the tab only once filings actually come back.
   const canHaveSecFilings = quoteType === 'EQUITY' || quoteType == null;
-  const hasSecFilings = isLoadingEdgar || (edgarFilings?.filings?.length ?? 0) > 0;
+  const hasSecFilings = isLoadingEdgar
+    || (edgarFilings?.filings?.length ?? 0) > 0
+    || (canHaveSecFilings && edgarOutage);
 
   useEffect(() => {
     configApi.getPublicConfig()
@@ -635,7 +641,7 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
     setHasLoadedNews(false);
     setCompanyOfficers([]); setIsLoadingOfficers(false); setHasLoadedCompanyOfficers(false);
     setFundamentalsSubTab(nextTab === 'fundamentals' && (nextSub === 'charts' || nextSub === 'statements') ? nextSub : 'charts'); setFundInfo(null);
-    setAnalysisProgress(null); setEdgarFilings(null); setEdgarFilingsError(null); setHasLoadedEdgar(false); setFutureEvents(null);
+    setAnalysisProgress(null); setEdgarFilings(null); setEdgarFilingsError(null); setEdgarOutage(false); setHasLoadedEdgar(false); setFutureEvents(null);
     setEventsData(null); setEventsError(undefined); setIsLoadingEvents(false);
     setAnalystPriceHistory([]); setIsLoadingAnalystPriceHistory(false);
     setSimilarTickers(null); setSimilarTickerPages({}); setSimilarHasMoreByPage({}); setSimilarStocksPage(1);
@@ -881,13 +887,24 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
     if (!ticker) return;
     setIsLoadingEdgar(true);
     setEdgarFilingsError(null);
+    setEdgarOutage(false);
     tickerApi.getEdgarFilings(ticker)
       .then((data) => {
         setEdgarFilings(data);
         setEdgarFilingsError(data.error ?? null);
       })
       .catch((err) => {
-        setEdgarFilingsError(err.response?.data?.detail ?? err.message ?? 'Unable to load SEC filings.');
+        const status: number | undefined = err.response?.status;
+        // No response at all is a network failure; treat it like the backend's 503
+        // (T-283) so a sec.gov outage is not mistaken for "no SEC filings".
+        const outage = status === 503 || (err.response == null && err.request != null);
+        const detail = err.response?.data?.detail;
+        setEdgarOutage(outage);
+        setEdgarFilingsError(
+          outage
+            ? SEC_EDGAR_OUTAGE_MESSAGE
+            : (typeof detail === 'string' ? detail : err.message ?? 'Unable to load SEC filings.'),
+        );
         setEdgarFilings(null);
       })
       .finally(() => {
@@ -1991,7 +2008,7 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
 
           {/* SEC Filings Tab */}
           {activeTab === 'sec-filings' && (
-            <SecFilingsTab isLoading={isLoadingEdgar} error={edgarFilingsError} filings={edgarFilings} onSelectFiling={setSelectedFiling} />
+            <SecFilingsTab isLoading={isLoadingEdgar} error={edgarFilingsError} filings={edgarFilings} onSelectFiling={setSelectedFiling} outage={edgarOutage} onRetry={fetchEdgarFilings} />
           )}
 
         </div>
