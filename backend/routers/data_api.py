@@ -150,7 +150,8 @@ async def data_market_movers(
     count: int = Query(8, ge=1, le=100, description="Number of gainers and losers to return (each)"),
 ):
     """Get daily top gainers and losers (US market) from Yahoo Finance via yahooquery Screener."""
-    return await asyncio.to_thread(_gateway().get_daily_market_movers, count)
+    # 503 on a Yahoo outage (T-282): empty lists as a 200 read as "no movers today".
+    return await _fundamentals_or_503(_gateway().get_daily_market_movers, count)
 
 
 @market_data_router.get(

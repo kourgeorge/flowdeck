@@ -5,6 +5,16 @@ from __future__ import annotations
 import json
 from ai_engine.agent.tool import BaseTool, ExecutionContext, ToolResult, ToolSpec
 
+OUTAGE_MESSAGE = (
+    "Market movers could not be loaded right now (data provider unavailable); "
+    "this does not mean there are no movers today."
+)
+
+
+def _is_outage(exc: Exception) -> bool:
+    from ai_engine.tradingagents.datasources.info_service_client import _is_outage as is_outage
+    return is_outage(exc)
+
 _SPEC = ToolSpec(
     name="get_daily_market_movers",
     version="1.0",
@@ -47,7 +57,14 @@ class MarketMoversTool(BaseTool):
                     },
                 )
             count = max(1, min(100, count))
-            data = get_market_movers(count=count)
+            try:
+                data = get_market_movers(count=count)
+            except Exception as exc:
+                # The backend answers 503 when Yahoo is down (T-282). Say so plainly, or
+                # the model tells the user "no movers today" when we just couldn't look.
+                if _is_outage(exc):
+                    return ToolResult(ok=False, error={"code": "PROVIDER_UNAVAILABLE", "message": OUTAGE_MESSAGE})
+                raise
             return ToolResult(ok=True, data=json.dumps(data, default=str))
         except ValueError as e:
             return ToolResult(ok=False, error={"code": "CONFIG", "message": str(e)})

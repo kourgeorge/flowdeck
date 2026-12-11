@@ -185,6 +185,11 @@ Any endpoint that looks up a ticker can answer **503**
 `{"detail": "Market data provider unavailable, try again shortly"}` with `Retry-After: 30` when the market data
 provider is down. That is not "ticker not found" (that is a 404); wait and retry.
 
+The SEC EDGAR routes (`/api/data/edgar-filings/{ticker}` and `/api/data/edgar-filing-content/{ticker}`) answer
+**503** `{"detail": "SEC EDGAR temporarily unavailable, try again shortly"}` with `Retry-After: 30` when sec.gov
+is down; wait and retry. An unknown symbol still gets the usual **404**. A real, quoted symbol whose company
+does not file with the SEC answers **200** with `"error": "Ticker not found in SEC EDGAR"`.
+
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/api/data/quote/{ticker}` | Current quote (price, change, volume, currency) |
@@ -213,8 +218,8 @@ provider is down. That is not "ticker not found" (that is a 404); wait and retry
 | GET | `/api/data/future-events/{ticker}` | Upcoming earnings and ex-dividend dates |
 | GET | `/api/data/similar-tickers/{ticker}?limit=10&offset=0` | Similar tickers by sector/industry (paginated) |
 | GET | `/api/data/company-officers/{ticker}` | Company officers / management team |
-| GET | `/api/data/edgar-filings/{ticker}` | SEC filings list: 10-K / 10-Q (US issuers), 20-F / 6-K / 40-F (foreign private issuers) |
-| GET | `/api/data/edgar-filing-content/{ticker}?form=10-K&limit=1` | Extracted SEC sections (risk factors, MD&A); uses LLM |
+| GET | `/api/data/edgar-filings/{ticker}` | SEC filings list: 10-K / 10-Q (US issuers), 20-F / 6-K / 40-F (foreign private issuers). 503 if SEC EDGAR is down; 200 with `error: "Ticker not found in SEC EDGAR"` for a non-filer |
+| GET | `/api/data/edgar-filing-content/{ticker}?form=10-K&limit=1` | Extracted SEC sections (risk factors, MD&A); uses LLM. Same 503 / "Ticker not found in SEC EDGAR" answers |
 | GET | `/api/data/reports/{ticker}` | **[Auth]** Latest AI-generated reports with recommendations |
 | GET | `/api/data/reports/{ticker}/dates` | **[Auth]** `{ticker, dates: [...]}` — every date with a report |
 | POST | `/api/data/reports/batch` | **[Auth]** Batch fetch reports for up to 50 tickers |
@@ -272,6 +277,11 @@ GET /api/data/edgar-filing-content/AAPL?accession=0000320193-25-000073
 
 `raw=true` returns the whole filing as markdown. Passing `accession` selects one exact filing and makes
 `form` / `limit` irrelevant.
+
+If sec.gov is down, both EDGAR routes answer **503**
+`{"detail": "SEC EDGAR temporarily unavailable, try again shortly"}` with a `Retry-After` header; retry later,
+the ticker may well be a filer. A **404** still means the symbol is unknown; only a **200** with
+`"error": "Ticker not found in SEC EDGAR"` means the symbol is real but the company is not an SEC filer.
 
 ---
 
@@ -1072,7 +1082,7 @@ API keys do **not** work on the analysis WebSocket — its `?token=` parameter i
 | GET | `/api/data/events/{ticker}` | No | Deterministic event signals + score |
 | GET | `/api/data/future-events/{ticker}` | No | Upcoming earnings / ex-dividend |
 | GET | `/api/data/similar-tickers/{ticker}`, `/company-officers/{ticker}` | No | Peers and management |
-| GET | `/api/data/edgar-filings/{ticker}`, `/edgar-filing-content/{ticker}` | No | SEC filings list and extracted content |
+| GET | `/api/data/edgar-filings/{ticker}`, `/edgar-filing-content/{ticker}` | No | SEC filings list and extracted content (503 if SEC EDGAR is down; 200 with "Ticker not found in SEC EDGAR" for a non-filer) |
 | GET | `/api/data/reports/{ticker}`, `/reports/{ticker}/dates` | Yes | Existing reports; available dates (free) |
 | POST | `/api/data/reports/batch` | Yes | Reports for up to 50 tickers (free) |
 | GET | `/api/me`, `/api/me/stats` | Yes | Profile, balance, usage statistics |
@@ -1202,7 +1212,11 @@ curl -s "https://flowdeck.biz/api/data/reports/AAPL" -H "Authorization: Bearer $
   `"Market data provider unavailable, try again shortly"` means the market data provider is down; wait the
   `Retry-After` seconds and try again. Likewise `"Polymarket data temporarily unavailable"` (a 503 on the
   Polymarket list routes and on `/market/{market_id}` and `/market/{market_id}/history`, or the `error` field on `/api/polymarket/ticker/{ticker}`) means Polymarket is down,
-  not that there are no markets. Only a 404 means the symbol is unknown.
+  not that there are no markets. And `"SEC EDGAR temporarily unavailable, try again shortly"` (a 503 on
+  `/api/data/edgar-filings/{ticker}` and `/api/data/edgar-filing-content/{ticker}`) means sec.gov is down, not
+  that the company has no filings. Only a 404 means the symbol is unknown, on the EDGAR routes too; there a
+  200 with `"error": "Ticker not found in SEC EDGAR"` means the symbol is real but the company does not file
+  with the SEC.
 - **Expect honest gaps.** Flowdeck omits fields it cannot compute rather than filling them with plausible
   values; treat a missing field as unknown, not as zero.
 - Store credentials securely and only send them to your Flowdeck API base URL.
