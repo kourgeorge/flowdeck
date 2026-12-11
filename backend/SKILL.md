@@ -187,8 +187,8 @@ provider is down. That is not "ticker not found" (that is a 404); wait and retry
 
 The SEC EDGAR routes (`/api/data/edgar-filings/{ticker}` and `/api/data/edgar-filing-content/{ticker}`) answer
 **503** `{"detail": "SEC EDGAR temporarily unavailable, try again shortly"}` with `Retry-After: 30` when sec.gov
-is down; wait and retry. A ticker that really is not an SEC filer still answers **200** with
-`"error": "Ticker not found in SEC EDGAR"`, which is the "not found" answer on these routes.
+is down; wait and retry. An unknown symbol still gets the usual **404**. A real, quoted symbol whose company
+does not file with the SEC answers **200** with `"error": "Ticker not found in SEC EDGAR"`.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -280,8 +280,8 @@ GET /api/data/edgar-filing-content/AAPL?accession=0000320193-25-000073
 
 If sec.gov is down, both EDGAR routes answer **503**
 `{"detail": "SEC EDGAR temporarily unavailable, try again shortly"}` with a `Retry-After` header; retry later,
-the ticker may well be a filer. Only a **200** with `"error": "Ticker not found in SEC EDGAR"` means the ticker
-is not an SEC filer.
+the ticker may well be a filer. A **404** still means the symbol is unknown; only a **200** with
+`"error": "Ticker not found in SEC EDGAR"` means the symbol is real but the company is not an SEC filer.
 
 ---
 
@@ -1214,8 +1214,9 @@ curl -s "https://flowdeck.biz/api/data/reports/AAPL" -H "Authorization: Bearer $
   Polymarket list routes and on `/market/{market_id}` and `/market/{market_id}/history`, or the `error` field on `/api/polymarket/ticker/{ticker}`) means Polymarket is down,
   not that there are no markets. And `"SEC EDGAR temporarily unavailable, try again shortly"` (a 503 on
   `/api/data/edgar-filings/{ticker}` and `/api/data/edgar-filing-content/{ticker}`) means sec.gov is down, not
-  that the company has no filings. Elsewhere only a 404 means the symbol is unknown; on the EDGAR routes it is a
-  200 with `"error": "Ticker not found in SEC EDGAR"`.
+  that the company has no filings. Only a 404 means the symbol is unknown, on the EDGAR routes too; there a
+  200 with `"error": "Ticker not found in SEC EDGAR"` means the symbol is real but the company does not file
+  with the SEC.
 - **Expect honest gaps.** Flowdeck omits fields it cannot compute rather than filling them with plausible
   values; treat a missing field as unknown, not as zero.
 - Store credentials securely and only send them to your Flowdeck API base URL.
