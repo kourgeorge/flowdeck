@@ -100,9 +100,19 @@ class HistoryUnavailable(RuntimeError):
     """
 
 
-# move_cache marker for a ticker whose history failed, so other users following
-# the same dead ticker don't refetch it during this run.
+class EventDataUnavailable(RuntimeError):
+    """A real price move whose event score could not be loaded.
+
+    Kept apart from a low score: treating "unknown" as "too low" marked the
+    user's day skipped, and skipped rows are never retried, so the morning
+    email for a genuine 6%+ move was silently lost.
+    """
+
+
+# move_cache markers for a ticker whose history (or event score) failed, so other
+# users following the same ticker don't refetch it during this run.
 _NO_HISTORY = "no_history"
+_NO_EVENT_DATA = "no_event_data"
 
 
 def _qualifying_move(gateway: Any, ticker: str, local_day: date) -> Optional[dict]:
@@ -116,7 +126,11 @@ def _qualifying_move(gateway: Any, ticker: str, local_day: date) -> Optional[dic
         return None
     summary = get_ticker_event_summary(gateway, ticker, as_of_date=move["session_date"])
     score = _number(summary.event_score)
-    if score is None or score < MIN_EVENT_SCORE:
+    # get_ticker_event_summary reports a failed load as available=False with no
+    # score; that is "unknown", not "quiet", so it must not end the day as skipped.
+    if getattr(summary, "available", True) is False or score is None:
+        raise EventDataUnavailable(f"Event score unavailable for {ticker}")
+    if score < MIN_EVENT_SCORE:
         return None
     move["event_score"] = score
     move["events"] = [event.model_dump(mode="json") for event in summary.events]
@@ -282,6 +296,7 @@ def run_watchlist_updates(db: Session, *, now: Optional[datetime] = None,
             seen = {(m["ticker"], m["session_date"]) for (payload,) in past for m in json.loads(payload or "[]")}
             moves = []
             missing = []
+            no_event_data = []
             for ticker in tickers:
                 key = (ticker, local.date())
                 if key not in move_cache:
@@ -290,9 +305,15 @@ def run_watchlist_updates(db: Session, *, now: Optional[datetime] = None,
                     except HistoryUnavailable:
                         logger.warning("No price history for %s; skipping it in watchlist updates", ticker)
                         move_cache[key] = _NO_HISTORY
+                    except EventDataUnavailable:
+                        logger.warning("Event score unavailable for %s; skipping it in this run", ticker)
+                        move_cache[key] = _NO_EVENT_DATA
                 move = move_cache[key]
                 if move == _NO_HISTORY:
                     missing.append(ticker)
+                    continue
+                if move == _NO_EVENT_DATA:
+                    no_event_data.append(ticker)
                     continue
                 if move and (ticker, move["session_date"]) not in seen:
                     moves.append(move)
@@ -303,6 +324,14 @@ def run_watchlist_updates(db: Session, *, now: Optional[datetime] = None,
             if missing:
                 logger.warning("Watchlist update user_id=%s had no price history for: %s",
                                user_id, ", ".join(missing))
+            # A move we couldn't score may still qualify: fail so a later run retries,
+            # rather than "skipped", which is final for the day.
+            if not moves and no_event_data:
+                raise EventDataUnavailable(
+                    f"Event score unavailable for: {', '.join(no_event_data)}")
+            if no_event_data:
+                logger.warning("Watchlist update user_id=%s left out tickers with no event score: %s",
+                               user_id, ", ".join(no_event_data))
             if not moves:
                 _finish_phase(db, row.id, attempt, {"status": "skipped"})
                 stats["skipped"] += 1

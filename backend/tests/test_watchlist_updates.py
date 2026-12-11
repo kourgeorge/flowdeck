@@ -266,6 +266,36 @@ class TestWatchlistUpdates(unittest.TestCase):
         self.researcher.assert_not_called()
         self.sender.assert_not_called()
 
+    def test_unavailable_event_score_fails_and_later_run_sends(self):
+        # A real 7% move whose score couldn't be loaded is unknown, not "too low".
+        self.score_mock.return_value = SimpleNamespace(event_score=None, available=False, events=[])
+        result = self.run_updates()
+        self.assertEqual(result["failed"], 1)
+        self.assertEqual(self.db.query(WatchlistUpdate).one().status, "failed")
+        self.sender.assert_not_called()
+        self.score_mock.return_value = SimpleNamespace(event_score=12, available=True, events=[])
+        result = self.run_updates(self.now + timedelta(hours=3))
+        self.assertEqual(result["sent"], 1)
+        self.assertEqual(self.db.query(WatchlistUpdate).one().status, "sent")
+
+    def test_real_low_event_score_is_still_skipped(self):
+        self.score_mock.return_value = SimpleNamespace(
+            event_score=service.MIN_EVENT_SCORE - .01, available=True, events=[])
+        result = self.run_updates()
+        self.assertEqual(result["skipped"], 1)
+        self.assertEqual(self.db.query(WatchlistUpdate).one().status, "skipped")
+
+    def test_one_ticker_without_event_score_does_not_block_others(self):
+        self.db.add(Subscription(user_id=1, ticker="NOSCORE", email_updates=True))
+        self.db.commit()
+        self.score_mock.side_effect = lambda gateway, ticker, **_: (
+            SimpleNamespace(event_score=None, available=False, events=[]) if ticker == "NOSCORE"
+            else SimpleNamespace(event_score=12, available=True, events=[]))
+        result = self.run_updates()
+        self.assertEqual(result["sent"], 1)
+        self.assertEqual([m["ticker"] for m in self.sender.call_args.args[2]], ["TEST"])
+        self.assertEqual(self.db.query(WatchlistUpdate).one().status, "sent")
+
     def test_dead_ticker_history_is_fetched_once_for_all_followers(self):
         self._with_dead_ticker()
         self.db.add_all([Subscription(user_id=2, ticker="GONE", email_updates=True),
