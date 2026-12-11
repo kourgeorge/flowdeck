@@ -719,6 +719,8 @@ export default function MarketView({ onSelectTicker }: MarketViewProps) {
   const [losers, setLosers] = useState<MarketMoverRow[]>([]);
   const [mostActive, setMostActive] = useState<MarketMoverRow[]>([]);
   const [moversPageGainers, setMoversPageGainers] = useState(0);
+  // The backend answers 503 when Yahoo is down (T-282); show a note, not an endless skeleton.
+  const [moversUnavailable, setMoversUnavailable] = useState(false);
   const [moversPageLosers, setMoversPageLosers] = useState(0);
   const [moversPageMostActive, setMoversPageMostActive] = useState(0);
   const [moversPaginationLoading, setMoversPaginationLoading] = useState<'gainers' | 'losers' | 'most_active' | null>(null);
@@ -885,10 +887,12 @@ export default function MarketView({ onSelectTicker }: MarketViewProps) {
   );
 
   const applyOverviewAndMoversData = useCallback(
-    (overviewData: Awaited<ReturnType<typeof tickerApi.getMarketOverview>>, moversData: { gainers?: MarketMoverRow[]; losers?: MarketMoverRow[]; most_active?: MarketMoverRow[] }) => {
-      const gainersList = moversData.gainers ?? [];
-      const losersList = moversData.losers ?? [];
-      const mostActiveList = moversData.most_active ?? [];
+    (overviewData: Awaited<ReturnType<typeof tickerApi.getMarketOverview>>, moversData: { gainers?: MarketMoverRow[]; losers?: MarketMoverRow[]; most_active?: MarketMoverRow[] } | null) => {
+      // null means the movers request failed: the overview still shows, movers get a note.
+      setMoversUnavailable(moversData === null);
+      const gainersList = moversData?.gainers ?? [];
+      const losersList = moversData?.losers ?? [];
+      const mostActiveList = moversData?.most_active ?? [];
       const indices = overviewData.indices ?? [];
       const sectors = overviewData.sectors ?? [];
       const international = overviewData.international ?? [];
@@ -933,7 +937,8 @@ export default function MarketView({ onSelectTicker }: MarketViewProps) {
   const fetchAll = useCallback(async () => {
     setError(null);
     try {
-      const [overviewData, moversData] = await Promise.all([
+      // allSettled: a movers outage (503) must not blank the whole Market page (T-282).
+      const [overviewResult, moversResult] = await Promise.allSettled([
         tickerApi.getMarketOverview({
           limit_indices: TILES_PER_PAGE,
           offset_indices: 0,
@@ -947,7 +952,8 @@ export default function MarketView({ onSelectTicker }: MarketViewProps) {
         }),
         tickerApi.getMarketMovers(MOVERS_PAGE_SIZE),
       ]);
-      applyOverviewAndMoversData(overviewData, moversData);
+      if (overviewResult.status === 'rejected') throw overviewResult.reason;
+      applyOverviewAndMoversData(overviewResult.value, moversResult.status === 'fulfilled' ? moversResult.value : null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load market data');
       setOverview(null);
@@ -1157,8 +1163,9 @@ export default function MarketView({ onSelectTicker }: MarketViewProps) {
         setMoversPageGainers(0);
         setMoversPageLosers(0);
         setMoversPageMostActive(0);
+        setMoversUnavailable(false);
       })
-      .catch(() => {});
+      .catch(() => setMoversUnavailable(true));
 
     // Show overview tiles as soon as they load
     overviewPromise
@@ -1180,7 +1187,8 @@ export default function MarketView({ onSelectTicker }: MarketViewProps) {
       .catch(() => {});
 
     // When both are ready, set merged headlines and ensure full state
-    Promise.all([overviewPromise, moversPromise])
+    // A movers failure (503 during a Yahoo outage, T-282) leaves the overview in place.
+    Promise.all([overviewPromise, moversPromise.catch(() => null)])
       .then(([overviewData, moversData]) => {
         applyOverviewAndMoversData(overviewData, moversData);
       })
@@ -1497,6 +1505,10 @@ export default function MarketView({ onSelectTicker }: MarketViewProps) {
                     pageSize={MOVERS_PAGE_SIZE}
                     paginationLoading={moversPaginationLoading === 'most_active'}
                   />
+                </div>
+              ) : moversUnavailable ? (
+                <div className="fd-card border-slate-600/60 bg-slate-900/92 px-4 py-3 text-sm text-slate-400">
+                  Movers temporarily unavailable. Try again in a moment.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-6 animate-pulse lg:grid-cols-2 2xl:grid-cols-3">

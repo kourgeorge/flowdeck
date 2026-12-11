@@ -112,6 +112,10 @@ EXTRACTION_CACHE_TTL = 24 * 60 * 60
 # Set as `extraction_error` on a filing whose LLM section extraction failed.
 EXTRACTION_FAILED_MESSAGE = "Section extraction failed; try again later"
 
+# Set as `download_error` on a filing whose document could not be fetched from
+# sec.gov (429, timeout, 5xx) while other filings in the same answer did load (T-284).
+DOWNLOAD_FAILED_MESSAGE = "Filing document could not be downloaded right now; try again later"
+
 
 class ExtractedSECSections(BaseModel):
     """Structured extraction from a SEC filing (LLM output). Item numbers differ by form."""
@@ -256,17 +260,30 @@ class EdgarService:
         return {"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"}
 
     def _fetch_raw_html(self, url: str) -> str:
-        """Fetch raw filing HTML at URL (throttled, SEC User-Agent). Empty string on failure."""
+        """Fetch raw filing HTML at URL (throttled, SEC User-Agent).
+
+        Returns "" when the document really is missing (404) or empty. Raises
+        EdgarUnavailable when the download failed (timeout, connection error, 403/429
+        rate limiting, 5xx): returning "" there made get_filing_content drop the filing
+        and answer 200 with no filings, which the SEC Analyst read as "no content" (T-284).
+        """
         if not url:
             return ""
         self._throttle()
         try:
             r = requests.get(url, headers=self._get_headers_html(), timeout=30)
+            if getattr(r, "status_code", None) == 404:
+                logger.warning("SEC document not found (404): %s", url[:80])
+                return ""
             r.raise_for_status()
-            return r.text
+            return r.text or ""
         except Exception as e:
+            response = getattr(e, "response", None)
+            if getattr(response, "status_code", None) == 404:
+                logger.warning("SEC document not found (404): %s", url[:80])
+                return ""
             logger.warning("Failed to fetch SEC document %s: %s", url[:80], e)
-            return ""
+            raise EdgarUnavailable(str(e)) from e
 
     @staticmethod
     def _html_to_text(raw: str, truncate: bool = True) -> str:
@@ -351,13 +368,26 @@ class EdgarService:
         continues, so leading certifications do not consume the document budget.
         """
         htmls: List[str] = []
+        # A failed primary download propagates as EdgarUnavailable: without it there
+        # is nothing to extract and the caller must report an outage, not "no filing".
         primary = self._fetch_raw_html(primary_url)
         if primary:
             htmls.append(primary)
         if form_type in EXHIBIT_FORMS:
+            # Exhibits are extra narrative on top of the primary document; one that
+            # fails to download is skipped so a single 429 does not throw away the
+            # filing that did load.
+            try:
+                exhibit_urls = self._fetch_exhibit_urls(cik, accession)
+            except EdgarUnavailable as e:
+                logger.warning("SEC exhibit index unavailable for %s: %s", accession, e)
+                exhibit_urls = []
             kept = 0
-            for exhibit_url in self._fetch_exhibit_urls(cik, accession):
-                exhibit = self._fetch_raw_html(exhibit_url)
+            for exhibit_url in exhibit_urls:
+                try:
+                    exhibit = self._fetch_raw_html(exhibit_url)
+                except EdgarUnavailable:
+                    continue
                 if not exhibit or len(exhibit) < MIN_EXHIBIT_HTML_CHARS:
                     continue
                 htmls.append(exhibit)
@@ -710,6 +740,25 @@ Filing text:
         now = time.monotonic()
         
         cik = filings_result.get("cik") or ""
+        download_failures = 0
+
+        def _download_failed(f: Dict[str, Any], acc: str, form_type: str, err: Exception) -> None:
+            # Flag rather than drop: a dropped filing made the answer read as "no
+            # filing content" (T-284). Not cached, so the next call tries again.
+            nonlocal download_failures
+            download_failures += 1
+            logger.warning("SEC filing %s %s could not be downloaded: %s", ticker_upper, acc, err)
+            entry: Dict[str, Any] = {
+                "form": form_type,
+                "filing_date": f.get("filing_date", ""),
+                "accession_number": acc,
+                "download_error": DOWNLOAD_FAILED_MESSAGE,
+            }
+            if raw:
+                entry.update({"text": "", "char_count": 0})
+            else:
+                entry["sections"] = {k: "" for k in SECTION_KEYS}
+            out["filings"].append(entry)
 
         for f in filings_list:
             acc = f.get("accession_number") or ""
@@ -720,7 +769,11 @@ Filing text:
                 # RAW MODE: Return full text without LLM extraction (for agent exploration).
                 # Prefer sec2md clean markdown (tables preserved); fall back to stripped text.
                 logger.info(f"Fetching raw text for {ticker_upper} {form_type} (exploration mode)")
-                htmls = self._fetch_filing_documents(cik, form_type, acc, url)
+                try:
+                    htmls = self._fetch_filing_documents(cik, form_type, acc, url)
+                except EdgarUnavailable as e:
+                    _download_failed(f, acc, form_type, e)
+                    continue
                 if not htmls:
                     continue
                 parts = [self._html_to_markdown(h) for h in htmls]
@@ -753,7 +806,11 @@ Filing text:
                     else:
                         del self._extraction_cache[key]
 
-                htmls = self._fetch_filing_documents(cik, form_type, acc, url)
+                try:
+                    htmls = self._fetch_filing_documents(cik, form_type, acc, url)
+                except EdgarUnavailable as e:
+                    _download_failed(f, acc, form_type, e)
+                    continue
                 if not htmls:
                     continue
 
@@ -816,7 +873,13 @@ Filing text:
                     "accession_number": acc,
                     "sections": sections,
                 })
-        
+
+        if download_failures and download_failures == len(out["filings"]):
+            # Nothing loaded: this is an outage, so the route answers 503 (T-283's
+            # _edgar_or_503) instead of a 200 that reads as "no filing content".
+            out["filings"] = []
+            out["error"] = EDGAR_UNAVAILABLE_ERROR
+            out["unavailable"] = True
         return out
 
 

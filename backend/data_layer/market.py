@@ -363,11 +363,14 @@ class MarketDataLayer:
         return {**result, "similar_tickers": live_rows}
 
     def get_daily_market_movers(self, count: int = 8) -> Dict[str, Any]:
-        # The vendor raises during a Yahoo outage (T-280), but the /market-movers route
-        # in routers/data_api.py does not map that to a 503 yet, so letting it through
-        # would turn main's 200-with-empty-lists into a 500. Answer empty lists without
-        # caching them, so the next request (or the 5-minute refresher) can fill the
-        # entry as soon as Yahoo is back. Same for Yahoo's all-empty answer.
+        # A Yahoo outage (FundamentalsProviderUnavailable from the vendor, T-280) is let
+        # through on purpose: the /market-movers route turns it into a 503, so the chat
+        # agent and daily briefing no longer read an outage as "no movers today" (T-282).
+        # _cached does not store a raised error, so the next request retries Yahoo.
+        # A working Yahoo that answers all-empty lists (a weekend can really have none)
+        # is a real answer: return it, but don't cache it, so the entry fills as soon as
+        # movers appear. Counts other than 8/16/24 (e.g. 6 on the portfolio dashboard)
+        # are never pre-filled by the refresher and always come through here.
         def fetch() -> Dict[str, Any]:
             value = yahoo_query.get_daily_market_movers(count)
             if not _has_movers(value):
@@ -376,8 +379,8 @@ class MarketDataLayer:
 
         try:
             return _cached(f"market_movers:{count}", DATA_CACHE_TTL_MARKET_MOVERS, fetch)
-        except (FundamentalsProviderUnavailable, _EmptyMovers) as e:
-            logger.warning("Market movers unavailable for count=%s (%s); not caching", count, e if str(e) else "empty lists")
+        except _EmptyMovers:
+            logger.warning("Market movers came back empty for count=%s; not caching", count)
             return {"gainers": [], "losers": [], "most_active": []}
 
     def get_company_officers(self, ticker: str) -> Dict[str, Any]:
