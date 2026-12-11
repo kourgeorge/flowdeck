@@ -299,7 +299,11 @@ class ReportService:
         pass
 
     def get_latest_execution(
-        self, execution_type: str, subject_type: str, subject_id: str
+        self,
+        execution_type: str,
+        subject_type: str,
+        subject_id: str,
+        exclude_execution_id: Optional[int] = None,
     ) -> Optional[tuple[int, str]]:
         """Return (execution_id, date_display) for the most recent COMPLETED run, or None.
 
@@ -308,56 +312,22 @@ class ReportService:
         AAPL run hide the last good report on the dashboard, reports API, ticker page,
         chat agent and daily brief. Live progress of a running analysis comes from the
         status route / websocket, not from here.
+
+        ``exclude_execution_id`` lets a new analysis ask for its *previous* run
+        (to build on prior reports) without ever getting itself back. The status
+        filter already skips a run that is still running; this keeps that explicit.
         """
         db = SessionLocal()
         try:
-            row = (
-                db.query(Execution.id, Execution.created_at)
-                .filter(
-                    Execution.execution_type == execution_type,
-                    Execution.subject_type == subject_type,
-                    Execution.subject_id == subject_id,
-                    Execution.status == "completed",
-                )
-                .order_by(Execution.created_at.desc(), Execution.id.desc())
-                .first()
-            )
-            if not row:
-                return None
-            ex_id, created = row
-            date_display = created.strftime("%Y-%m-%d %H:%M") if created else str(ex_id)
-            return (ex_id, date_display)
-        finally:
-            db.close()
-
-    def get_latest_execution_for_ticker(self, ticker: str) -> Optional[tuple[int, str]]:
-        """Return (execution_id, date_display) for the latest ticker run, or None."""
-        return self.get_latest_execution("ticker", "ticker", ticker.upper())
-
-    def get_latest_completed_execution_for_ticker(
-        self, ticker: str, exclude_execution_id: Optional[int] = None
-    ) -> Optional[tuple[int, str]]:
-        """Return (execution_id, date_display) for the most recent COMPLETED ticker run.
-
-        Used to feed the previous run's reports into a new analysis so each aspect
-        builds upon prior work. Excludes the in-flight run and any running/failed runs.
-        """
-        db = SessionLocal()
-        try:
-            query = (
-                db.query(Execution.id, Execution.created_at)
-                .filter(
-                    Execution.execution_type == "ticker",
-                    Execution.subject_type == "ticker",
-                    Execution.subject_id == ticker.upper(),
-                    Execution.status == "completed",
-                )
+            query = db.query(Execution.id, Execution.created_at).filter(
+                Execution.execution_type == execution_type,
+                Execution.subject_type == subject_type,
+                Execution.subject_id == subject_id,
+                Execution.status == "completed",
             )
             if exclude_execution_id is not None:
                 query = query.filter(Execution.id != exclude_execution_id)
-            row = query.order_by(
-                Execution.created_at.desc(), Execution.id.desc()
-            ).first()
+            row = query.order_by(Execution.created_at.desc(), Execution.id.desc()).first()
             if not row:
                 return None
             ex_id, created = row
@@ -365,6 +335,14 @@ class ReportService:
             return (ex_id, date_display)
         finally:
             db.close()
+
+    def get_latest_execution_for_ticker(
+        self, ticker: str, exclude_execution_id: Optional[int] = None
+    ) -> Optional[tuple[int, str]]:
+        """Return (execution_id, date_display) for the latest completed ticker run, or None."""
+        return self.get_latest_execution(
+            "ticker", "ticker", ticker.upper(), exclude_execution_id=exclude_execution_id
+        )
 
     def get_latest_widget_data_for_tickers(
         self, tickers: List[str]

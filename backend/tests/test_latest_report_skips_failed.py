@@ -126,3 +126,14 @@ def test_only_failed_runs_means_no_report(sessions, monkeypatch):
     r = _client(monkeypatch).get("/api/data/reports/AAPL")
     assert r.status_code == 200
     assert r.json() == {"report_run_id": None, "report_date": None, "reports": {}, "share_url": None}
+
+
+def test_exclude_execution_id_skips_that_run(sessions):
+    # A new analysis seeds itself from the run before it; it must never get itself back.
+    _add_run(sessions, 1, "completed", datetime(2026, 12, 1, 9, 0), GOOD)
+    _add_run(sessions, 2, "completed", datetime(2026, 12, 10, 9, 0), {"market_report": "newer"})
+    svc = report_service.ReportService()
+    assert svc.get_latest_execution_for_ticker("aapl", exclude_execution_id=2)[0] == 1
+    assert svc.get_latest_execution("ticker", "ticker", "AAPL", exclude_execution_id=2)[0] == 1
+    assert svc.get_latest_execution_for_ticker("AAPL", exclude_execution_id=1)[0] == 2
+    assert svc.get_latest_execution_for_ticker("AAPL", exclude_execution_id=99)[0] == 2
