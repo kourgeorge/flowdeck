@@ -170,9 +170,9 @@ When you **Generate Report** for a ticker, the backend runs the agents in `ai_en
    - **Technical** - Chart-based signals.
    - **SEC (US tickers only)** - Reads 10-K/10-Q filings from SEC.gov (risk factors, MD&A, competition) and writes a regulatory report with a score. Other tickers skip it.
    - **Valuation** - Fair value estimate.
-2. **Bull vs Bear debate** - Researchers argue both sides using all the reports.
-3. **Research Manager, then Trader** - One investment plan and one trading plan.
-4. **Risk debate** - Risky, Safe and Neutral analysts debate, then the Risk Judge decides **BUY**, **SELL** or **HOLD**.
+2. **Research debate** - Bull, Bear and Neutral researchers argue using all the reports.
+3. **Research Manager** - Decides **BUY**, **SELL** or **HOLD** and writes the investment plan.
+4. **Trader** - Turns the plan into a trading plan. This is the last step.
 
 The **SEC Filings** tab on a US stock page lists the raw 10-K/10-Q filings with links to SEC.gov. For graph details, see [AI_ANALYSIS_FLOW.md](../docs/AI_ANALYSIS_FLOW.md).
 

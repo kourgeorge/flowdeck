@@ -82,16 +82,16 @@ The following report types are generated during analysis:
 
 ### Analyst Reports
 - `market_report` - Market Analyst's analysis
-- `sentiment_report` - Social Media Analyst's sentiment analysis
-- `news_report` - News Analyst's news analysis
+- `sentiment_report` - Social Analyst's news and sentiment analysis
 - `fundamentals_report` - Fundamentals Analyst's financial analysis
 - `technical_report` - Technical Analyst's chart analysis
 - `sec_report` - SEC Analyst's regulatory filings analysis (US stocks only)
+- `valuation_report` - Valuation Analyst's fair value estimate
 
 ### Decision Reports
-- `investment_plan` - Combined bull/bear research and recommendation
+- `investment_plan` - Research Manager's plan after the bull/bear debate, with the BUY/SELL/HOLD recommendation
 - `trader_investment_plan` - Trader's execution plan
-- `final_trade_decision` - Portfolio Manager's final decision with risk analysis
+- `final_trade_decision` - Only on old runs, from a risk step that has been removed. New runs do not write it
 
 ## Metadata Fields
 
@@ -209,7 +209,7 @@ reports = report_service.get_reports_with_scores(execution_id, execution_type="t
         "days_ago": 0,
         # ... other fields
     },
-    "news_report": { ... },
+    "sentiment_report": { ... },
 }
 ```
 
@@ -229,7 +229,7 @@ history = report_service.get_historical_analyses("AAPL")
 #     "analysis_...": 42,              # the execution id
 #     "date": "2024-01-15",
 #     "date_display": "2024-01-15 10:30",
-#     "available_reports": ["market_report", "news_report", ...],
+#     "available_reports": ["market_report", "sentiment_report", ...],
 #   },
 #   ...
 # ]
