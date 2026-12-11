@@ -215,7 +215,7 @@ reports = report_service.get_reports_with_scores(execution_id, execution_type="t
 
 Other lookups:
 
-- `get_latest_execution(execution_type, subject_type, subject_id)` returns `(execution_id, date_display)` for the newest completed run, or `None`.
+- `get_latest_execution(execution_type, subject_type, subject_id, exclude_execution_id=None)` returns `(execution_id, date_display)` for the newest completed run, or `None`. `get_latest_execution_for_ticker(ticker, exclude_execution_id=None)` is the same for a ticker. Pass `exclude_execution_id` to skip one run, for example a new analysis looking up the run before it.
 - `get_analysis_run_for_date(ticker, date_str)` finds a run by its numeric id or by `YYYY-MM-DD`.
 - `has_report_for_date(ticker, date)` is `True` if the ticker had a run on that date.
 - `get_tickers_with_reports_for_date(date)` lists tickers with a run on that date.

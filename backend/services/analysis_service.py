@@ -781,7 +781,7 @@ class AnalysisService:
                 if BUILD_ON_PRIOR_ANALYSIS:
                     from services.report_service import ReportService
                     _rs = ReportService()
-                    prior = _rs.get_latest_completed_execution_for_ticker(
+                    prior = _rs.get_latest_execution_for_ticker(
                         ticker, exclude_execution_id=analysis_run_id
                     )
                     if prior:
