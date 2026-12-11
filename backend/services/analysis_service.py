@@ -99,6 +99,13 @@ def _has_fundamental_data(ticker: str) -> bool:
 
 _progress_log = report_helpers.progress_log
 
+# Kept free of the ticker so it stays one fixed, user-safe string; the status already names the ticker.
+NO_ANALYSTS_APPLY_ERROR = (
+    "None of the selected analysts apply to this ticker: the SEC Analyst needs SEC filings "
+    "and the Fundamentals Analyst needs company fundamentals (an ETF has none). "
+    "Choose other analysts. Any charge is refunded."
+)
+
 # Messages the server writes itself and that are safe to show any signed-in user.
 # Anything else stored in Execution.error_message is a raw exception (it has carried
 # text like "HTTPConnectionPool(host='info-service.internal', port=8000)"), which stays
@@ -109,6 +116,7 @@ _USER_SAFE_ERRORS = frozenset({
     "Server stopped before this analysis could start",
     "Unable to start analysis",
     "Server restarted before this operation completed. Any charge is refunded.",
+    NO_ANALYSTS_APPLY_ERROR,
 })
 _GENERIC_FAILURE_MESSAGE = "Analysis failed. Any charge is refunded."
 
@@ -595,6 +603,14 @@ class AnalysisService:
             if "fundamentals" in analysts and not _has_fundamental_data(ticker):
                 analysts = [a for a in analysts if a != "fundamentals"]
                 logger.info("Fundamentals analyst excluded (no fundamental data) ticker=%s", ticker)
+
+            # An API caller may ask only for analysts filtered out above (SEC on a non-filer,
+            # Fundamentals on an ETF). The graph would raise ValueError on an empty list and the
+            # user would see the generic failure, with nothing telling them a retry fails too.
+            if not analysts:
+                logger.info("No selected analyst applies ticker=%s analysis_run_id=%s", ticker, analysis_run_id)
+                self._fail_analysis(analysis_run_id, NO_ANALYSTS_APPLY_ERROR)
+                return
 
             # Create config
             config = DEFAULT_CONFIG.copy()
