@@ -16,6 +16,7 @@ import os
 import sys
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 from datetime import datetime, timezone
 
 HEARTBEAT_INTERVAL_SEC = 5
@@ -34,7 +35,8 @@ from ai_engine.tradingagents.graph.trading_graph import TradingAgentsGraph
 from ai_engine.tradingagents.default_config import DEFAULT_CONFIG
 
 # Backend services for report saving, and email notifications
-from services.report_service import save_report
+from services.report_service import save_report, update_execution_status
+from services.analysis_outputs import missing_reports
 from services.email_service import notify_subscribers_new_report
 from config import ALL_ANALYSTS
 from database import init_db
@@ -69,6 +71,27 @@ extract_content_string = report_helpers.extract_content_string
 
 def emit(line: dict) -> None:
     print(json.dumps(line), flush=True)
+
+
+def _set_run_status(analysis_run_id, status: str, error_message=None) -> None:
+    # Reports only count a run as "latest" once it is "completed" (T-297), so a run left
+    # on "running" never shows up. A failed status write is logged, not raised, so it
+    # cannot mask the analysis error being reported in the except branch.
+    try:
+        update_execution_status(analysis_run_id, status, error_message=error_message)
+    except Exception as e:
+        logger.warning("Could not mark analysis_run_id=%s as %s: %s", analysis_run_id, status, e)
+
+
+def _missing_saved_reports(reports: dict, analysts) -> set:
+    # Same rule analysis_service uses before marking a run completed. Every entry in
+    # `reports` was passed to save_report, which raises on failure, so it mirrors what
+    # was persisted.
+    saved = [
+        SimpleNamespace(report_type=key, content=content if isinstance(content, str) else str(content or ""))
+        for key, content in reports.items()
+    ]
+    return missing_reports(saved, analysts)
 
 
 def main() -> None:
@@ -392,6 +415,14 @@ def main() -> None:
 
             logger.info("Standalone analysis completed ticker=%s analysis_run_id=%s reports=%s", ticker, analysis_run_id, list(reports.keys()))
             print(f"[ANALYSIS COMPLETED] ticker={ticker} analysis_run_id={analysis_run_id} reports={list(reports.keys())}", file=sys.stderr, flush=True)
+            missing = _missing_saved_reports(reports, analysts)
+            if missing:
+                # Raised so the except branch marks the run failed; no subscriber email
+                # goes out for a report that is missing sections.
+                raise RuntimeError("Analysis did not persist required reports: " + ", ".join(sorted(missing)))
+            # Marked before the email so the link in it opens a run that already counts
+            # as the stock's latest report.
+            _set_run_status(analysis_run_id, "completed")
             try:
                 notify_subscribers_new_report(
                     ticker=ticker,
@@ -406,6 +437,8 @@ def main() -> None:
         except Exception as e:
             print(f"\n[ANALYSIS STOPPED - EXCEPTION] ticker={ticker} analysis_run_id={analysis_run_id}\n  {type(e).__name__}: {e}\n", file=sys.stderr, flush=True)
             logger.exception("Standalone analysis failed ticker=%s analysis_run_id=%s error=%s", ticker, analysis_run_id, e)
+            # Raw text is fine here: error_message is shown to admins only.
+            _set_run_status(analysis_run_id, "failed", error_message=str(e))
             emit({"type": "error", "error": str(e)})
             raise
         finally:

@@ -18,7 +18,12 @@ import run_analysis_standalone as standalone
 from services import token_service
 
 
+# The runs use --analysts market, so a market_report is needed for the run to count as
+# complete; without it the runner marks the run failed and sends no email.
+_MARKET_CHUNK = {"market_report": "Market view"}
+
 _DEFAULT_CHUNKS = [
+    _MARKET_CHUNK,
     {"investment_plan": "Plan", "recommendation": "BUY", "recommendation_score": 4},
     {
         "trader_investment_plan": "Trader plan",
@@ -66,6 +71,7 @@ def _run_standalone(monkeypatch, tmp_path, *, event_summary, chunks=None, notifi
     monkeypatch.setattr(standalone, "get_config_from_env", lambda overrides: {})
     monkeypatch.setattr(standalone, "TradingAgentsGraph", FakeGraph)
     monkeypatch.setattr(standalone, "notify_subscribers_new_report", lambda **kw: notified.append(kw))
+    monkeypatch.setattr(standalone, "update_execution_status", lambda *a, **kw: None)
     monkeypatch.setattr(standalone, "save_report", lambda run_id, key, content, metadata: saved.__setitem__(key, (run_id, content, metadata)))
     monkeypatch.setattr(data_layer, "get_data_gateway", lambda: gateway)
     monkeypatch.setattr(processing, "get_ticker_event_summary", fake_event_summary)
@@ -101,6 +107,7 @@ def test_standalone_omits_event_baseline_when_signal_unavailable(monkeypatch, tm
 
 def test_standalone_investment_plan_metadata_is_flat(monkeypatch, tmp_path):
     chunks = [
+        _MARKET_CHUNK,
         {
             "investment_plan": "Plan",
             "recommendation": "SELL",
@@ -108,6 +115,7 @@ def test_standalone_investment_plan_metadata_is_flat(monkeypatch, tmp_path):
             "bull_summary": ["bull point"],
             "report_usage": {"investment_plan": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15, "cost_usd": 0.01}},
         },
+        {"trader_investment_plan": "Trader plan", "trader_recommendation": "SELL"},
     ]
     saved, _, _ = _run_standalone(monkeypatch, tmp_path, event_summary=RuntimeError("n/a"), chunks=chunks)
 
@@ -135,7 +143,7 @@ def test_standalone_email_sent_with_plan_recommendation(monkeypatch, tmp_path):
 
 def test_standalone_email_without_investment_plan(monkeypatch, tmp_path):
     notified = []
-    chunks = [{"trader_investment_plan": "Trader plan", "trader_recommendation": "HOLD"}]
+    chunks = [_MARKET_CHUNK, {"trader_investment_plan": "Trader plan", "trader_recommendation": "HOLD"}]
     saved, _, _ = _run_standalone(monkeypatch, tmp_path, event_summary=RuntimeError("n/a"), chunks=chunks, notified=notified)
 
     assert "investment_plan" not in saved
