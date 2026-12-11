@@ -75,20 +75,26 @@ _FUNDAMENTALS_MEANINGFUL_KEYS = frozenset({
 
 
 def _has_fundamental_data(ticker: str) -> bool:
-    """Return True only if the ticker has fetchable company fundamental data (run fundamentals analyst only then)."""
+    """Return False only when Yahoo answered and has no real fundamentals (e.g. an ETF like QQQ).
+
+    When Yahoo is down (FundamentalsProviderUnavailable / QuoteProviderUnavailable) or the
+    check fails any other way, we cannot tell, so keep the fundamentals analyst: the run is
+    already paid for, and its tools report an outage honestly (T-211, T-258, T-262).
+    Dropping it used to look exactly like "this company has no fundamentals" (T-303).
+    """
     try:
         from data_layer import get_data_gateway
         result = get_data_gateway().get_fundamentals(ticker)
-        fundamentals = result.get("fundamentals") or {}
-        if not isinstance(fundamentals, dict) or not fundamentals:
-            return False
-        return bool(_FUNDAMENTALS_MEANINGFUL_KEYS & set(fundamentals.keys()))
     except Exception as e:
-        # Includes Yahoo being down (FundamentalsProviderUnavailable, T-211): the run is
-        # already charged, so skip the fundamentals analyst like missing data rather than
-        # crash it. The failure is not cached, so the next analysis retries Yahoo.
-        logger.warning("Fundamentals check failed ticker=%s: %s: %s", ticker, type(e).__name__, e)
+        logger.warning(
+            "Fundamentals check failed ticker=%s, keeping fundamentals analyst: %s: %s",
+            ticker, type(e).__name__, e,
+        )
+        return True
+    fundamentals = (result or {}).get("fundamentals") or {}
+    if not isinstance(fundamentals, dict) or not fundamentals:
         return False
+    return bool(_FUNDAMENTALS_MEANINGFUL_KEYS & set(fundamentals.keys()))
 
 
 _progress_log = report_helpers.progress_log
