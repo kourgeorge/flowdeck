@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { tickerApi } from '../services/api';
+import { SEC_EDGAR_OUTAGE_MESSAGE } from './ticker-detail/SecFilingsTab';
 
 interface FilingRef {
   form: string;
@@ -116,7 +117,15 @@ export default function SecFilingModal({ ticker, filing, onClose }: SecFilingMod
       })
       .catch((err: unknown) => {
         if (cancelled) return;
-        const msg = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+        const response = (err as { response?: { status?: number; data?: { detail?: string } } })?.response;
+        // T-283 made the backend answer 503 when sec.gov is down; say so instead of a
+        // generic failure. The request cache in services/api.ts drops failed loads,
+        // so reopening the filing tries sec.gov again.
+        if (response?.status === 503) {
+          setError(SEC_EDGAR_OUTAGE_MESSAGE);
+          return;
+        }
+        const msg = response?.data?.detail;
         setError(typeof msg === 'string' ? msg : 'Failed to load filing content.');
       })
       .finally(() => {

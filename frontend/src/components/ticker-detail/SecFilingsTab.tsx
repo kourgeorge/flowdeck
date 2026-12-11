@@ -1,11 +1,18 @@
+// Shown when sec.gov (or our backend) could not be reached. Same wording as the
+// filing modal, so both places read the same during an outage (T-285).
+export const SEC_EDGAR_OUTAGE_MESSAGE = 'SEC EDGAR is temporarily unavailable. Try again shortly.';
+
 interface SecFilingsTabProps {
   isLoading: boolean;
   error: string | null;
   filings: any;
   onSelectFiling: (filing: any) => void;
+  /** The last fetch failed with a 503 or a network error, so a retry may succeed. */
+  outage?: boolean;
+  onRetry?: () => void;
 }
 
-export default function SecFilingsTab({ isLoading, error, filings, onSelectFiling }: SecFilingsTabProps) {
+export default function SecFilingsTab({ isLoading, error, filings, onSelectFiling, outage = false, onRetry }: SecFilingsTabProps) {
 
   return (
       <div className="bg-gray-800 rounded-lg border border-gray-700 p-4">
@@ -13,6 +20,19 @@ export default function SecFilingsTab({ isLoading, error, filings, onSelectFilin
         <p className="text-xs text-gray-400 mb-4">Periodic reports filed with the U.S. Securities and Exchange Commission: annual (10-K) and quarterly (10-Q) for U.S. companies, annual (20-F, 40-F) and interim (6-K, most recent 20) for foreign issuers.</p>
         {isLoading ? (
           <div className="animate-pulse"><div className="h-5 bg-gray-700 rounded w-48 mb-3" /><div className="h-48 bg-gray-700 rounded" /></div>
+        ) : outage ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="text-amber-400 text-sm">{error || SEC_EDGAR_OUTAGE_MESSAGE}</p>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="px-3 py-1 text-sm rounded border border-gray-600 text-gray-200 hover:bg-gray-700"
+              >
+                Try again
+              </button>
+            )}
+          </div>
         ) : error ? (
           <p className="text-amber-400 text-sm">{error}</p>
         ) : filings && filings.filings.length > 0 ? (
