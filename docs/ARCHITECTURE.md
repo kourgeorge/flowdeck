@@ -334,7 +334,7 @@ Supports `daily` and `weekly` span types; any other value is rejected with 422.
 | **Backend (analysis)** | TradingAgents | `AnalysisService` invokes `TradingAgentsGraph`; each report is saved as a `Report` row in the database via `save_report` |
 | **DigestService** | Briefing Agent | `run_digest()` builds context, runs LLM pipeline, persists to SQLite DB |
 | **Backend** | SQLite DB | Chat sessions, messages, executions, users, tokens, billing |
-| **Backend / Agents** | SQLite DB (`reports` table) | One row per execution and report type (market, news, fundamentals, sec, technical, valuation, sentiment, investment_plan, final_trade_decision) |
+| **Backend / Agents** | SQLite DB (`reports` table) | One row per execution and report type (market_report, sentiment_report, fundamentals_report, technical_report, sec_report, valuation_report, investment_plan, trader_investment_plan; old runs may also have final_trade_decision) |
 
 ---
 
