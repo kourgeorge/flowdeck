@@ -2,30 +2,58 @@
 
 ## Overview
 
-Reports are stored in the `reports` table in SQLite. Each report is uniquely identified by the combination of `(ticker, run_id, report_type)`.
+Every AI run is one row in the `executions` table. Each report belongs to one execution. A report is uniquely identified by `(execution_id, report_type)`.
 
-## Database Table: `reports`
+```
+executions (1) ──< reports (many)
+     │
+     └──< report_views (one row per viewer)
+```
 
-**Location**: [`backend/models/db_models.py`](../backend/models/db_models.py) lines 25-40
+Models live in [`backend/models/db_models.py`](../backend/models/db_models.py).
 
-### Schema Definition
+## Table: `executions`
+
+One row per run. The subject of the run is generic, so the same table holds ticker analyses and other runs (such as daily digests).
+
+| Field | Type | Nullable | Description |
+|-------|------|----------|-------------|
+| `id` | Integer | No | Primary key. This is the id used in the API and in `execution_id` columns. |
+| `execution_type` | String(64) | No | Kind of run, e.g. `ticker`, `daily_digest`. Indexed. |
+| `subject_type` | String(32) | No | Kind of subject, e.g. `ticker`, `user_date`. Indexed. |
+| `subject_id` | String(255) | No | The subject, e.g. `AAPL` (uppercase) or `123:2025-03-13`. Indexed. |
+| `creator_id` | Integer | No | User who started the run (`users.id`). Indexed. Used for the token economy. |
+| `earned_tokens` | Integer | No | Tokens earned by the creator from views. Default 0. |
+| `status` | String(32) | No | `running`, `completed` or `failed`. Default `running`. Indexed. |
+| `error_message` | Text | Yes | Why the run failed. |
+| `completed_at` | DateTime | Yes | When the run finished. |
+| `created_at` | DateTime | No | When the run started (UTC). |
+
+Indexes: `idx_executions_type_subject` on `(execution_type, subject_type, subject_id)` and `idx_executions_created_at` on `created_at`.
+
+### Run status and "latest"
+
+A run starts as `running`. It ends as `completed` or `failed`. A failed run keeps any reports it wrote before it stopped, for audit.
+
+"Latest" always means the newest run with status `completed`. A failed or running run never counts, so one failed analysis does not hide the last good report. Use `update_execution_status()` in [`report_service.py`](../backend/services/report_service.py) to change the status.
+
+## Table: `reports`
 
 ```python
 class Report(Base):
     __tablename__ = "reports"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    ticker = Column(String(32), nullable=False, index=True)
-    run_id = Column(String(64), nullable=False)
+    execution_id = Column(Integer, ForeignKey("executions.id", ondelete="CASCADE"), nullable=False, index=True)
     report_type = Column(String(64), nullable=False)
     content = Column(Text, nullable=True)
     metadata_json = Column(Text, nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
     __table_args__ = (
-        UniqueConstraint("ticker", "run_id", "report_type", name="uq_report_ticker_run_type"),
-        Index("idx_reports_ticker_run", "ticker", "run_id"),
-        Index("idx_reports_run_date", "run_id"),
+        UniqueConstraint("execution_id", "report_type", name="uq_report_execution_type"),
+        Index("idx_reports_execution_id", "execution_id"),
+        Index("idx_reports_created_at", "created_at"),
     )
 ```
 
@@ -34,19 +62,19 @@ class Report(Base):
 | Field | Type | Nullable | Description |
 |-------|------|----------|-------------|
 | `id` | Integer | No | Primary key, auto-increment |
-| `ticker` | String(32) | No | Stock ticker symbol (e.g., "AAPL"), stored uppercase, indexed |
-| `run_id` | String(64) | No | Analysis run identifier (format: `YYYY-MM-DD` or `YYYY-MM-DD_HH-MM-SS`) |
+| `execution_id` | Integer | No | The run this report belongs to. Deleting the run deletes its reports. |
 | `report_type` | String(64) | No | Type of report (see Report Types below) |
 | `content` | Text | Yes | Markdown content of the report |
-| `metadata_json` | Text | Yes | JSON string containing metadata (see Metadata Fields below) |
-| `created_at` | DateTime | No | Timestamp when report was created (UTC) |
+| `metadata_json` | Text | Yes | JSON string with metadata (see Metadata Fields below) |
+| `created_at` | DateTime | No | When the report was created (UTC) |
 
 ### Constraints & Indexes
 
-1. **Unique Constraint**: `(ticker, run_id, report_type)` - Prevents duplicate reports
-2. **Index**: `(ticker, run_id)` - Fast lookups by ticker and run
-3. **Index**: `run_id` - Fast lookups by date
-4. **Index**: `ticker` - Fast lookups by ticker
+1. **Unique constraint** `uq_report_execution_type`: `(execution_id, report_type)`. A run has at most one report of each type.
+2. **Index** `idx_reports_execution_id`: fast lookup of all reports in a run.
+3. **Index** `idx_reports_created_at`: fast lookup by time.
+
+The ticker and the date are not stored on the report. Join to `executions` to get them.
 
 ## Report Types
 
@@ -134,40 +162,42 @@ The `metadata_json` field stores a JSON object with the following possible field
 
 ## Data Flow
 
-### Writing Reports
+All functions below are in [`backend/services/report_service.py`](../backend/services/report_service.py).
 
-**Location**: [`backend/services/report_service.py`](../backend/services/report_service.py) lines 96-143
+### Writing Reports
 
 ```python
 save_report(
-    ticker="AAPL",
-    run_id="2024-01-15_10-30-00",
+    execution_id=42,
     report_type="market_report",
     content="# Market Analysis\n...",
     metadata={
         "score": 7.5,
         "score_label": "Market Score",
         "key_takeaways": ["Point 1", "Point 2"],
-        # ... other metadata
-    }
+    },
 )
 ```
 
-The function:
-1. Checks if report exists (by ticker, run_id, report_type)
-2. If exists: Updates content and metadata
-3. If not: Inserts new report
-4. Commits to database
+`save_report()` is an upsert:
+1. Looks for a report with this `(execution_id, report_type)`.
+2. If found, it replaces the content and metadata.
+3. If not, it inserts a new row.
+4. Commits.
 
 ### Reading Reports
 
-**Location**: [`backend/services/report_service.py`](../backend/services/report_service.py) lines 307-328
+`ReportService` has the read methods. Reports are read by execution id. You must also pass `execution_type`, which has to match the run's own type. Otherwise nothing is returned. This stops a user-supplied id from reading someone's private `daily_digest`.
 
 ```python
-# Get all reports for a specific run
-reports = report_service.get_reports_with_scores("AAPL", "2024-01-15")
+# Find the latest completed run for a ticker
+latest = report_service.get_latest_execution_for_ticker("AAPL")
+# -> (42, "2024-01-15 10:30")   or None if there is no completed run
 
-# Returns:
+execution_id, date_display = latest
+reports = report_service.get_reports_with_scores(execution_id, execution_type="ticker")
+
+# Returns, keyed by report type:
 {
     "market_report": {
         "content": "...",
@@ -180,96 +210,59 @@ reports = report_service.get_reports_with_scores("AAPL", "2024-01-15")
         # ... other fields
     },
     "news_report": { ... },
-    # ... other reports
 }
 ```
 
-## Related Tables
+Other lookups:
 
-### `analysis_runs` Table
+- `get_latest_execution(execution_type, subject_type, subject_id)` returns `(execution_id, date_display)` for the newest completed run, or `None`.
+- `get_analysis_run_for_date(ticker, date_str)` finds a run by its numeric id or by `YYYY-MM-DD`.
+- `has_report_for_date(ticker, date)` is `True` if the ticker had a run on that date.
+- `get_tickers_with_reports_for_date(date)` lists tickers with a run on that date.
 
-Links reports to their creators for the token economy:
+### Historical Analyses
 
 ```python
-class AnalysisRun(Base):
-    __tablename__ = "analysis_runs"
-    
-    id = Column(Integer, primary_key=True)
-    ticker = Column(String(32), nullable=False)
-    run_id = Column(String(64), nullable=False)
-    creator_id = Column(Integer, ForeignKey("users.id"))
-    earned_tokens = Column(Integer, default=0)
-    created_at = Column(DateTime, default=datetime.utcnow)
+history = report_service.get_historical_analyses("AAPL")
+# [
+#   {
+#     "analysis_...": 42,              # the execution id
+#     "date": "2024-01-15",
+#     "date_display": "2024-01-15 10:30",
+#     "available_reports": ["market_report", "news_report", ...],
+#   },
+#   ...
+# ]
 ```
 
-### `report_views` Table
+Newest first. The first key (it starts with `analysis_`) holds the execution id.
 
-Tracks unique views per report for rewarding creators:
+## Table: `report_views`
+
+Records one view per viewer per run. It is used to reward the creator of a run.
 
 ```python
 class ReportView(Base):
     __tablename__ = "report_views"
-    
-    id = Column(Integer, primary_key=True)
-    ticker = Column(String(32), nullable=False)
-    run_id = Column(String(64), nullable=False)
-    viewer_id = Column(Integer, ForeignKey("users.id"))
-    viewed_at = Column(DateTime, default=datetime.utcnow)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    execution_id = Column(Integer, ForeignKey("executions.id", ondelete="CASCADE"), nullable=False, index=True)
+    viewer_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    viewed_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("execution_id", "viewer_id", name="uq_report_view_execution_viewer"),
+        Index("idx_report_views_execution_id", "execution_id"),
+    )
 ```
 
-## Example Query Patterns
-
-### Get Latest Report for Ticker
-```python
-latest_date = report_service.get_latest_report_date("AAPL")
-reports = report_service.get_reports_with_scores("AAPL", latest_date)
-```
-
-### Check if Report Exists
-```python
-has_report = report_service.has_report_for_date("AAPL", "2024-01-15")
-```
-
-### Get All Tickers with Reports for Date
-```python
-tickers = report_service.get_tickers_with_reports_for_date("2024-01-15")
-```
-
-### Get Historical Analyses
-```python
-history = report_service.get_historical_analyses("AAPL")
-# Returns: [
-#   {"date": "2024-01-15_10-30-00", "available_reports": ["market_report", "news_report", ...]},
-#   {"date": "2024-01-14_09-15-00", "available_reports": [...]},
-# ]
-```
+The unique constraint means a viewer is counted once per run.
 
 ## Multi-Worker Considerations
 
-⚠️ **Important**: With multiple uvicorn workers, the unique constraint on `(ticker, run_id, report_type)` provides database-level protection against duplicate reports.
+With multiple uvicorn workers, the unique constraint on `(execution_id, report_type)` protects the database from duplicate reports. It does NOT stop two workers from starting duplicate analyses (each would get its own execution). See [`docs/MULTI_WORKER_ISSUE.md`](./MULTI_WORKER_ISSUE.md).
 
-However, this does NOT prevent multiple workers from starting duplicate analyses - it only prevents them from writing duplicate reports. See [`docs/MULTI_WORKER_ISSUE.md`](./MULTI_WORKER_ISSUE.md) for details on the concurrency issue.
-
-### What Happens with Duplicate Writes
-
-If two workers try to write the same report:
-
-1. **First worker**: Successfully inserts report
-2. **Second worker**: Unique constraint violation → Updates existing report instead
-
-The `save_report()` function handles this gracefully by checking for existing reports first (lines 108-116).
-
-## Performance Considerations
-
-### Indexes
-- `ticker` index: Fast lookups by stock symbol
-- `(ticker, run_id)` composite index: Fast lookups for specific analyses
-- `run_id` index: Fast date-based queries
-
-### Query Optimization
-- Use `run_id.like(f"{date}%")` for date-based queries (leverages index)
-- Paginated queries for large result sets
-- Distinct queries for unique ticker lists
+`save_report()` looks for an existing row first and updates it, so a repeated write for the same run replaces the report instead of failing.
 
 ## Related Documentation
 
