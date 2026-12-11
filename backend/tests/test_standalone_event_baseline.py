@@ -36,6 +36,10 @@ _DEFAULT_CHUNKS = [
 def _run_standalone(monkeypatch, tmp_path, *, event_summary, chunks=None, notified=None):
     saved = {}
     chunks = _DEFAULT_CHUNKS if chunks is None else chunks
+    # Other test files (test_report_usage_metadata.py) reuse this helper with only a
+    # trader chunk; supply the market_report they don't care about so the run completes.
+    if not any("market_report" in c for c in chunks):
+        chunks = [_MARKET_CHUNK, *chunks]
     notified = [] if notified is None else notified
     gateway = SimpleNamespace(get_quote=lambda _ticker: {"current_price": 101.5, "currency": "usd"})
     event_calls = []
