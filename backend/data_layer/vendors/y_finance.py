@@ -1306,7 +1306,7 @@ def _round_or_none(val: Any, digits: int = 2) -> Optional[float]:
 
 def get_historical_app_format(ticker: str, period: str = "6mo", interval: str = "1d") -> dict:
     """Fetch historical OHLCV from yfinance. App API shape: {ticker, period, interval, data, count}."""
-    from datetime import date, timedelta
+    from datetime import date
 
     ticker = ticker.upper()
     intraday_intervals = ("1m", "2m", "5m", "15m", "30m", "60m")
@@ -1315,11 +1315,19 @@ def get_historical_app_format(ticker: str, period: str = "6mo", interval: str = 
     # yf.Ticker makes no network call, so it can be built before the guarded history call.
     ticker_obj = yf.Ticker(ticker, session=get_yf_session())
     if use_last_trading_day:
-        today = date.today()
-        last_close = today - timedelta(days=3) if today.weekday() == 0 else today - timedelta(days=1)
-        start = last_close.strftime("%Y-%m-%d")
-        end = (last_close + timedelta(days=1)).strftime("%Y-%m-%d")
-        hist = _history_or_empty(ticker_obj, ticker, start=start, end=end, interval=interval)
+        # Guessing "yesterday, or Friday on a Monday" asked for Saturday every Sunday and for
+        # the holiday on the day after one (e.g. the Tuesday after Memorial Day), got no bars
+        # and cached an empty 1D chart (T-289). Instead fetch a few sessions and keep the
+        # latest one before today; today's partial session is left out on purpose.
+        hist = _history_or_empty(ticker_obj, ticker, period="5d", interval=interval)
+        if not hist.empty:
+            # Bars are in exchange time, so .date() is the session date as the exchange sees it.
+            session_dates = pd.Series([ts.date() for ts in hist.index], index=hist.index)
+            today = date.today()
+            earlier = session_dates[session_dates < today]
+            if earlier.empty:
+                return empty
+            hist = hist[session_dates == earlier.max()]
     else:
         hist = _history_or_empty(ticker_obj, ticker, period=period, interval=interval)
     if hist.empty:

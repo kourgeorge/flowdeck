@@ -153,7 +153,7 @@ Each cached artifact is defined in code by:
 The data layer uses explicit keys such as:
 
 - `quote_full:{ticker}`
-- `historical:v2:{ticker}:{period}:{interval}`
+- `historical:v3:{ticker}:{period}:{interval}`
 - `news:{ticker}:{vendor_version}:{lookback_days}` — `vendor_version` is `CACHE_VERSION` from `backend/data_layer/vendors/yahoo_news.py` (currently `yahoo-search-v1`); there is no vendor selection
 - `fundamentals:v2:{ticker}`
 - `fs:v2:{ticker}:{statement_type}:{freq}`
