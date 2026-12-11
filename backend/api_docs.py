@@ -174,7 +174,7 @@ No published rate limits exist today. Back off on 5xx rather than assuming a spe
 | 403 | Signed-in session required (API key used on a session-only route) | `"This action needs a signed-in session. ..."` |
 | 404 | Ticker or resource not found | `"Ticker 'ZZZZ' not found. Check the symbol and try again."` |
 | 500 | Server-side failure | e.g. analysis pipeline failed to start |
-| 503 | Upstream data source unavailable, so it is **not** a "not found" or "no data"; retry after `Retry-After` seconds. Either the market data provider is down (we could not check the ticker or fetch its data, e.g. fundamentals, financial statements, financial charts, analyst recommendations, insider transactions, company profile, extended info, fund info, company officers, similar tickers, price history from `/api/data/ticker-data/{ticker}` and `/api/data/historical/{ticker}`, technical indicators from `/api/data/indicators/{ticker}`, market movers from `/api/data/market-movers`), or Polymarket is down (`/api/polymarket/markets/relevant/{ticker}`, `/markets/trending`, `/market/{market_id}` and `/market/{market_id}/history`; there a 404 still means the market ID is unknown) | `"Market data provider unavailable, try again shortly"` or `"Polymarket data temporarily unavailable"` |
+| 503 | Upstream data source unavailable, so it is **not** a "not found" or "no data"; retry after `Retry-After` seconds. Either the market data provider is down (we could not check the ticker or fetch its data, e.g. fundamentals, financial statements, financial charts, analyst recommendations, insider transactions, company profile, extended info, fund info, company officers, similar tickers, price history from `/api/data/ticker-data/{ticker}` and `/api/data/historical/{ticker}`, technical indicators from `/api/data/indicators/{ticker}`, market movers from `/api/data/market-movers`), or Polymarket is down (`/api/polymarket/markets/relevant/{ticker}`, `/markets/trending`, `/market/{market_id}` and `/market/{market_id}/history`; there a 404 still means the market ID is unknown), or SEC EDGAR is down (`/api/data/edgar-filings/{ticker}` and `/api/data/edgar-filing-content/{ticker}`; a ticker that really is not an SEC filer still answers 200 with `error: "Ticker not found in SEC EDGAR"`) | `"Market data provider unavailable, try again shortly"`, `"Polymarket data temporarily unavailable"` or `"SEC EDGAR temporarily unavailable, try again shortly"` |
 | 504 | Upstream section timed out | retry with a smaller `limit` or a shorter `range` |
 
 ## Streaming surfaces
@@ -270,13 +270,47 @@ _PROVIDER_503_NO_TICKER = frozenset({"market_movers"})
 QUOTE_PROVIDER_RETRY_AFTER_SEC = 30
 
 
-def quote_provider_unavailable_error() -> HTTPException:
-    """The 503 every endpoint raises when the quote provider is down (T-203, T-206)."""
+def upstream_unavailable_error(detail: str) -> HTTPException:
+    """A retryable 503 with Retry-After, for any upstream data source that is down."""
     return HTTPException(
         status_code=503,
-        detail=QUOTE_PROVIDER_UNAVAILABLE_DETAIL,
+        detail=detail,
         headers={"Retry-After": str(QUOTE_PROVIDER_RETRY_AFTER_SEC)},
     )
+
+
+def quote_provider_unavailable_error() -> HTTPException:
+    """The 503 every endpoint raises when the quote provider is down (T-203, T-206)."""
+    return upstream_unavailable_error(QUOTE_PROVIDER_UNAVAILABLE_DETAIL)
+
+
+# sec.gov down: the EDGAR routes used to answer 200 with "Ticker not found in SEC EDGAR",
+# which reads as "this company does not file with the SEC" (T-283).
+EDGAR_UNAVAILABLE_DETAIL = "SEC EDGAR temporarily unavailable, try again shortly"
+ERR_503_EDGAR: Dict[str, Any] = {"detail": EDGAR_UNAVAILABLE_DETAIL}
+
+
+def edgar_unavailable_error() -> HTTPException:
+    """The 503 the EDGAR routes raise when sec.gov could not be reached (T-283)."""
+    return upstream_unavailable_error(EDGAR_UNAVAILABLE_DETAIL)
+
+
+# 503 docs for the EDGAR routes: either the quote check (Yahoo) or sec.gov can be down.
+EDGAR_503_RESPONSES: Dict[Union[int, str], Dict[str, Any]] = {
+    503: {
+        "content": {
+            "application/json": {
+                "examples": {
+                    "edgar_down": {"summary": "SEC EDGAR unavailable", "value": ERR_503_EDGAR},
+                    "provider_down": {
+                        "summary": "Market data provider unavailable",
+                        "value": ERR_503_PROVIDER,
+                    },
+                }
+            }
+        }
+    }
+}
 
 
 ERR_400_REPORT_DATE: Dict[str, Any] = {

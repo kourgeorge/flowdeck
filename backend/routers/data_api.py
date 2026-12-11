@@ -21,11 +21,13 @@ from pydantic import BaseModel
 from typing import List, Optional
 
 from api_docs import (
+    EDGAR_503_RESPONSES,
     ERR_400_REPORT_DATE,
     ERR_404_REPORT_RUN,
     ERR_404_TICKER,
     ERR_504_SECTION,
     data_responses,
+    edgar_unavailable_error,
     quote_provider_unavailable_error,
 )
 from api_docs_examples import EXAMPLES as _EVENTS_EXAMPLES
@@ -83,6 +85,15 @@ async def _fundamentals_or_503(fn, *args, **kwargs):
         return await asyncio.to_thread(fn, *args, **kwargs)
     except QuoteProviderUnavailable:
         raise quote_provider_unavailable_error()
+
+
+def _edgar_or_503(result: Dict[str, Any]) -> Dict[str, Any]:
+    # sec.gov down used to come back as a 200 "Ticker not found in SEC EDGAR", which
+    # callers read as "this company does not file with the SEC" (T-283). A real
+    # not-found keeps today's 200 with that error.
+    if isinstance(result, dict) and result.get("unavailable"):
+        raise edgar_unavailable_error()
+    return result
 
 
 async def _ensure_ticker_exists(ticker: str) -> None:
@@ -753,19 +764,19 @@ async def data_company_officers(ticker: str):
     "/edgar-filings/{ticker}",
     summary="SEC EDGAR filings",
     response_description="Recent SEC EDGAR filings: 10-K/10-Q for US issuers, 20-F/6-K/40-F for foreign private issuers.",
-    responses=data_responses("edgar_filings"),
+    responses=data_responses("edgar_filings", extra=EDGAR_503_RESPONSES),
 )
 async def data_edgar_filings(ticker: str):
-    """Get recent SEC EDGAR filings for a ticker: 10-K/10-Q for US issuers, 20-F/6-K/40-F for foreign private issuers. Returns empty filings if not in EDGAR or on error."""
+    """Get recent SEC EDGAR filings for a ticker: 10-K/10-Q for US issuers, 20-F/6-K/40-F for foreign private issuers. Returns empty filings if not in EDGAR; 503 if SEC EDGAR is unreachable."""
     await _ensure_ticker_exists(ticker)
-    return await asyncio.to_thread(_gateway().get_edgar_filings, ticker)
+    return _edgar_or_503(await asyncio.to_thread(_gateway().get_edgar_filings, ticker))
 
 
 @sec_filings_router.get(
     "/edgar-filing-content/{ticker}",
     summary="SEC EDGAR filing content",
     response_description="LLM-extracted filing sections (default), or full filing text when raw=true.",
-    responses=data_responses("edgar_filing_content"),
+    responses=data_responses("edgar_filing_content", extra=EDGAR_503_RESPONSES),
 )
 async def data_edgar_filing_content(
     ticker: str,
@@ -790,8 +801,10 @@ async def data_edgar_filing_content(
         - raw=true: Full filing text (sec2md markdown) for rendering / agent exploration
     """
     await _ensure_ticker_exists(ticker)
-    return await asyncio.to_thread(
-        _gateway().get_edgar_filing_content, ticker, form, limit, raw, accession
+    return _edgar_or_503(
+        await asyncio.to_thread(
+            _gateway().get_edgar_filing_content, ticker, form, limit, raw, accession
+        )
     )
 
 

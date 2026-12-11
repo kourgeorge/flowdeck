@@ -220,6 +220,19 @@ def _skip_to_narrative(text: str) -> str:
     return text
 
 
+class EdgarUnavailable(Exception):
+    """sec.gov could not be reached, so we cannot tell whether the ticker files with the SEC.
+
+    Kept apart from "not found" because an outage used to come back as "Ticker not found
+    in SEC EDGAR" and a paid analysis dropped the SEC Analyst as if the company had no
+    filings (T-283).
+    """
+
+
+# Shown to callers instead of "Ticker not found" when sec.gov is down (T-283).
+EDGAR_UNAVAILABLE_ERROR = "SEC EDGAR is temporarily unavailable"
+
+
 class EdgarService:
     def __init__(self) -> None:
         self._ticker_map: Optional[Dict[str, Any]] = None
@@ -523,12 +536,19 @@ Filing text:
             raise
 
     def ticker_to_cik(self, ticker: str) -> Optional[str]:
-        """Resolve ticker to 10-digit zero-padded CIK. Returns None if not found."""
+        """Resolve ticker to 10-digit zero-padded CIK.
+
+        Returns None only when the ticker map loaded and has no such ticker. Raises
+        EdgarUnavailable when the map could not be fetched (nothing is cached then, so
+        the next call retries sec.gov).
+        """
         ticker_upper = ticker.upper().strip()
         try:
             data = self._fetch_ticker_map()
-        except Exception:
-            return None
+        except Exception as e:
+            raise EdgarUnavailable(str(e)) from e
+        if not isinstance(data, dict):
+            raise EdgarUnavailable("SEC company tickers response was not a JSON object")
         for _key, entry in data.items():
             if isinstance(entry, dict) and entry.get("ticker") == ticker_upper:
                 cik = entry.get("cik_str")
@@ -547,7 +567,8 @@ Filing text:
                 "cik": str,
                 "company_name": str | None,
                 "filings": [{"form", "filing_date", "accession_number", "url", "description"}],
-                "error": str | None  # set on partial failure (e.g. ticker not in EDGAR)
+                "error": str | None,  # set on partial failure (e.g. ticker not in EDGAR)
+                "unavailable": bool,  # True when sec.gov could not be reached (retry later)
             }
         """
         ticker_upper = ticker.upper().strip()
@@ -556,8 +577,15 @@ Filing text:
             "company_name": None,
             "filings": [],
             "error": None,
+            "unavailable": False,
         }
-        cik = self.ticker_to_cik(ticker_upper)
+        try:
+            cik = self.ticker_to_cik(ticker_upper)
+        except EdgarUnavailable as e:
+            logger.warning("SEC EDGAR unavailable resolving %s: %s", ticker_upper, e)
+            result["error"] = EDGAR_UNAVAILABLE_ERROR
+            result["unavailable"] = True
+            return result
         if not cik:
             result["error"] = "Ticker not found in SEC EDGAR"
             return result
@@ -571,6 +599,9 @@ Filing text:
         except Exception as e:
             logger.warning("Failed to fetch SEC submissions for %s: %s", ticker_upper, e)
             result["error"] = "Could not load SEC filings"
+            # The ticker is a known SEC filer; failing to load its filings list is
+            # sec.gov's problem, not "no filings" (T-283).
+            result["unavailable"] = True
             return result
         name = data.get("name")
         if name:
@@ -666,6 +697,8 @@ Filing text:
         filings_result = self.get_filings(ticker_upper)
         if filings_result.get("error"):
             out["error"] = filings_result["error"]
+            if filings_result.get("unavailable"):
+                out["unavailable"] = True
             return out
         filings_list = filings_result.get("filings") or []
         if accession:
