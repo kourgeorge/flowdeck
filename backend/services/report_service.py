@@ -301,7 +301,14 @@ class ReportService:
     def get_latest_execution(
         self, execution_type: str, subject_type: str, subject_id: str
     ) -> Optional[tuple[int, str]]:
-        """Return (execution_id, date_display) for the most recent run, or None."""
+        """Return (execution_id, date_display) for the most recent COMPLETED run, or None.
+
+        Failed and cancelled runs are kept for audit and still hold whatever partial
+        reports they wrote before stopping. Picking them as "latest" made one failed
+        AAPL run hide the last good report on the dashboard, reports API, ticker page,
+        chat agent and daily brief. Live progress of a running analysis comes from the
+        status route / websocket, not from here.
+        """
         db = SessionLocal()
         try:
             row = (
@@ -310,8 +317,9 @@ class ReportService:
                     Execution.execution_type == execution_type,
                     Execution.subject_type == subject_type,
                     Execution.subject_id == subject_id,
+                    Execution.status == "completed",
                 )
-                .order_by(Execution.created_at.desc())
+                .order_by(Execution.created_at.desc(), Execution.id.desc())
                 .first()
             )
             if not row:
@@ -361,7 +369,11 @@ class ReportService:
     def get_latest_widget_data_for_tickers(
         self, tickers: List[str]
     ) -> Dict[str, Dict[str, Any]]:
-        """Return latest execution + parsed reports for each ticker in one batched read."""
+        """Return latest completed execution + parsed reports for each ticker in one batched read.
+
+        Same rule as get_latest_execution: a failed or cancelled run's partial
+        reports must not replace the last good one on the dashboard widgets.
+        """
         normalized_tickers: List[str] = []
         seen: set[str] = set()
         for ticker in tickers:
@@ -380,6 +392,7 @@ class ReportService:
                     Execution.execution_type == "ticker",
                     Execution.subject_type == "ticker",
                     Execution.subject_id.in_(normalized_tickers),
+                    Execution.status == "completed",
                 )
                 .order_by(
                     Execution.subject_id.asc(),
