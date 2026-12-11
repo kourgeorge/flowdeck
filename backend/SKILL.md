@@ -192,6 +192,11 @@ The SEC EDGAR routes (`/api/data/edgar-filings/{ticker}` and `/api/data/edgar-fi
 **503** `{"detail": "SEC EDGAR temporarily unavailable, try again shortly"}` with `Retry-After: 30` when sec.gov
 is down; wait and retry. An unknown symbol still gets the usual **404**. A real, quoted symbol whose company
 does not file with the SEC answers **200** with `"error": "Ticker not found in SEC EDGAR"`.
+On `/api/data/edgar-filing-content/{ticker}`, one filing in a **200** answer can carry
+`"download_error": "Filing document could not be downloaded right now; try again later"` (its document could not
+be fetched from sec.gov) or `"extraction_error": "Section extraction failed; try again later"` (the LLM section
+extraction failed). Its sections are then empty (with `raw=true`: `text` is `""` and `char_count` is 0). That is a
+temporary failure, not a filing with no risk factors or no content; retry later. Such results are not cached.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -222,7 +227,7 @@ does not file with the SEC answers **200** with `"error": "Ticker not found in S
 | GET | `/api/data/similar-tickers/{ticker}?limit=10&offset=0` | Similar tickers by sector/industry (paginated) |
 | GET | `/api/data/company-officers/{ticker}` | Company officers / management team |
 | GET | `/api/data/edgar-filings/{ticker}` | SEC filings list: 10-K / 10-Q (US issuers), 20-F / 6-K / 40-F (foreign private issuers). 503 if SEC EDGAR is down; 200 with `error: "Ticker not found in SEC EDGAR"` for a non-filer |
-| GET | `/api/data/edgar-filing-content/{ticker}?form=10-K&limit=1` | Extracted SEC sections (risk factors, MD&A); uses LLM. Same 503 / "Ticker not found in SEC EDGAR" answers |
+| GET | `/api/data/edgar-filing-content/{ticker}?form=10-K&limit=1` | Extracted SEC sections (risk factors, MD&A); uses LLM. Same 503 / "Ticker not found in SEC EDGAR" answers. A filing with `download_error` or `extraction_error` and empty sections is a temporary failure, not an empty filing; retry later |
 | GET | `/api/data/reports/{ticker}` | **[Auth]** Latest AI-generated reports with recommendations |
 | GET | `/api/data/reports/{ticker}/dates` | **[Auth]** `{ticker, dates: [...]}` — every date with a report |
 | POST | `/api/data/reports/batch` | **[Auth]** Batch fetch reports for up to 50 tickers |

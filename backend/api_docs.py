@@ -352,7 +352,42 @@ EXTRA_200_EXAMPLES: Dict[str, Dict[str, Dict[str, Any]]] = {
                 ],
                 "error": None,
             },
-        }
+        },
+        # Since T-284 a filing whose document could not be fetched from sec.gov (429,
+        # timeout, 5xx) stays in the answer with blank sections plus download_error,
+        # instead of being dropped; read it the same way as extraction_error.
+        "download_failed": {
+            "summary": "A filing's document could not be downloaded",
+            "description": (
+                "When sec.gov does not hand over one filing's document (rate limit, timeout, "
+                "server error) but other filings in the answer did load, that filing stays in "
+                "the list with every section set to an empty string and a `download_error` "
+                "string. With `raw=true` it has `text: \"\"` and `char_count: 0` instead. This "
+                "is a temporary failure, not a filing with no content: retry later. It is not "
+                "cached. If every filing fails to download the route answers 503 instead."
+            ),
+            "value": {
+                "filings": [
+                    {
+                        "form": "10-K",
+                        "filing_date": "2025-10-31",
+                        "accession_number": "0000320193-25-000079",
+                        "download_error": (
+                            "Filing document could not be downloaded right now; try again later"
+                        ),
+                        "sections": {
+                            "risk_factors": "",
+                            "management_mda": "",
+                            "competition": "",
+                            "business_overview": "",
+                            "legal_proceedings": "",
+                            "market_risk_disclosures": "",
+                        },
+                    }
+                ],
+                "error": None,
+            },
+        },
     },
 }
 
