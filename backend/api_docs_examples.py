@@ -4686,6 +4686,9 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                     'tps_sanity_warnings': None}}]}},
                    'share_url': 'http://localhost:5173/r/gAAAAABqkW0Ql7LYoqs2KEWNmRGOvUF_4xRt-eTdyiYEEXr2e3TvGToM4zFIBGGtWcivEKJn6qSyNfi_NVkg58ACyUCsLFa5cA==',
                    '_captured': '2026-08-28'},
+    # Hand-written (T-302): the endpoint 500ed when the rest was captured. Shape
+    # matches the real response; replace with a capture on the next re-run.
+    'reports_dates': {'ticker': 'AAPL', 'dates': ['2026-07-24', '2026-07-17']},
     'reports_batch': {   'tickers': {   'AAPL': {   'report_run_id': 2559,
                                                     'report_date': '2026-07-24 15:58',
                                                     'reports': {   'market_report': {   'content': '## '

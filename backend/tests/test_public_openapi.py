@@ -193,11 +193,11 @@ def test_captured_examples_match_declared_keys():
     orphaned = set(EXAMPLES) - declared
     assert orphaned == set(), f"captured examples with no matching route: {orphaned}"
 
-    # insider_sentiment (unavailable: no data source, the endpoint always 503s) and reports_dates (pre-existing SQLAlchemy
-    # bug in report_service.list_report_dates) are declared but not captured --
-    # data_responses() tolerates this by omitting their 200 example.
+    # insider_sentiment (unavailable: no data source, the endpoint always 503s) is
+    # declared but never captured; data_responses() tolerates this by omitting
+    # its 200 example.
     missing = declared - set(EXAMPLES)
-    assert missing <= {"insider_sentiment", "reports_dates"}, missing
+    assert missing <= {"insider_sentiment"}, missing
 
 
 def test_description_names_session_only_routes_and_403():

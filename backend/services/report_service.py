@@ -423,7 +423,13 @@ class ReportService:
             db.close()
 
     def has_report_for_date(self, ticker: str, date: str) -> bool:
-        """date is YYYY-MM-DD; matches any run where date(created_at) = date."""
+        """date is YYYY-MM-DD; True if a run that day has reports and did not fail.
+
+        The major-stocks sync uses this to decide whether to start a run. A
+        failed run (often with a half-written report) must not count, or a
+        ticker whose only run that day failed is skipped until tomorrow. A
+        still-running run does count, so the sync does not start a duplicate.
+        """
         db = SessionLocal()
         try:
             from sqlalchemy import func
@@ -433,6 +439,7 @@ class ReportService:
                 .filter(
                     Execution.execution_type == "ticker",
                     Execution.subject_id == ticker.upper(),
+                    Execution.status != "failed",
                     func.date(Execution.created_at) == date,
                 )
                 .limit(1)
@@ -442,7 +449,11 @@ class ReportService:
             db.close()
 
     def get_tickers_with_reports_for_date(self, date: str) -> List[str]:
-        """date is YYYY-MM-DD; returns tickers with any run that day."""
+        """date is YYYY-MM-DD; returns tickers with a completed run that day.
+
+        Failed runs are skipped: listing a ticker whose only run that day failed
+        sends the reader to a partial (or empty) report for that date.
+        """
         db = SessionLocal()
         try:
             from sqlalchemy import func, distinct
@@ -451,6 +462,7 @@ class ReportService:
                 .join(Report, Report.execution_id == Execution.id)
                 .filter(
                     Execution.execution_type == "ticker",
+                    Execution.status == "completed",
                     func.date(Execution.created_at) == date,
                 )
                 .all()
@@ -462,7 +474,7 @@ class ReportService:
     def get_tickers_with_reports_for_date_paginated(
         self, date: str, limit: int, offset: int = 0
     ) -> tuple[List[str], int]:
-        """Return paginated tickers with reports for a specific date."""
+        """Return paginated tickers with a completed run on a specific date."""
         db = SessionLocal()
         try:
             from sqlalchemy import func, distinct
@@ -473,6 +485,7 @@ class ReportService:
                 .join(Report, Report.execution_id == Execution.id)
                 .filter(
                     Execution.execution_type == "ticker",
+                    Execution.status == "completed",
                     func.date(Execution.created_at) == date,
                 )
                 .scalar()
@@ -484,6 +497,7 @@ class ReportService:
                 .join(Report, Report.execution_id == Execution.id)
                 .filter(
                     Execution.execution_type == "ticker",
+                    Execution.status == "completed",
                     func.date(Execution.created_at) == date,
                 )
                 .limit(limit)
@@ -573,6 +587,10 @@ class ReportService:
         as documented on GET /api/data/reports/{ticker}?date=. Anything else
         matches nothing. A run id only matches when it belongs to ``ticker``,
         so one ticker's URL cannot be used to read another ticker's run.
+
+        A date only matches completed runs, newest first: a completed morning
+        run plus a failed retry later that day must open the completed one.
+        A run id opens a run of any status, so admins can inspect a failed run.
         """
         date_str = (date_str or "").strip()
         db = SessionLocal()
@@ -596,8 +614,11 @@ class ReportService:
                     datetime.strptime(date_str, "%Y-%m-%d")
                 except ValueError:
                     return None
-                query = query.filter(func.date(Execution.created_at) == date_str)
-            row = query.order_by(Execution.created_at.desc()).first()
+                query = query.filter(
+                    Execution.status == "completed",
+                    func.date(Execution.created_at) == date_str,
+                )
+            row = query.order_by(Execution.created_at.desc(), Execution.id.desc()).first()
             if not row:
                 return None
             ex_id, created = row
@@ -607,10 +628,13 @@ class ReportService:
             db.close()
 
     def get_historical_analyses(self, ticker: str) -> List[Dict[str, Any]]:
-        """Return list of historical analysis runs for a ticker with available reports."""
+        """Return the completed analysis runs for a ticker with their available reports.
+
+        Failed and cancelled runs keep partial reports for audit, but listing
+        them in the history offers readers a half-written report as a past analysis.
+        """
         db = SessionLocal()
         try:
-            # Get all executions with their reports
             rows = (
                 db.query(Execution.id, Execution.created_at, Report.report_type)
                 .join(Report, Report.execution_id == Execution.id)
@@ -618,6 +642,7 @@ class ReportService:
                     Execution.execution_type == "ticker",
                     Execution.subject_type == "ticker",
                     Execution.subject_id == ticker.upper(),
+                    Execution.status == "completed",
                 )
                 .all()
             )
@@ -649,18 +674,28 @@ class ReportService:
             db.close()
 
     def list_report_dates(self, ticker: str) -> List[str]:
-        """Return list of dates (YYYY-MM-DD) that have reports for this ticker."""
+        """Return dates (YYYY-MM-DD, newest first) with a completed run for this ticker.
+
+        Only completed runs count, matching get_analysis_run_for_date, so every
+        date listed here opens a report.
+        """
         db = SessionLocal()
         try:
-            from sqlalchemy import func, distinct
+            from sqlalchemy import func
+            # Wrapping the column as query(distinct(func.date(...))) raised
+            # NoSuchColumnError on every call (the /dates route always 500ed);
+            # querying the plain expression and calling .distinct() works.
+            day = func.date(Execution.created_at)
             rows = (
-                db.query(distinct(func.date(Execution.created_at)))
+                db.query(day)
                 .join(Report, Report.execution_id == Execution.id)
                 .filter(
                     Execution.execution_type == "ticker",
                     Execution.subject_id == ticker.upper(),
+                    Execution.status == "completed",
                 )
-                .order_by(func.date(Execution.created_at).desc())
+                .distinct()
+                .order_by(day.desc())
                 .all()
             )
             return [str(r[0]) for r in rows if r[0]]
