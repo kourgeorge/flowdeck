@@ -174,7 +174,7 @@ No published rate limits exist today. Back off on 5xx rather than assuming a spe
 | 403 | Signed-in session required (API key used on a session-only route) | `"This action needs a signed-in session. ..."` |
 | 404 | Ticker or resource not found | `"Ticker 'ZZZZ' not found. Check the symbol and try again."` |
 | 500 | Server-side failure | e.g. analysis pipeline failed to start |
-| 503 | Upstream data source unavailable, so it is **not** a "not found" or "no data"; retry after `Retry-After` seconds. Either the market data provider is down (we could not check the ticker or fetch its data, e.g. fundamentals, financial statements, financial charts, analyst recommendations, insider transactions, company profile, extended info, fund info, company officers, similar tickers, price history from `/api/data/ticker-data/{ticker}` and `/api/data/historical/{ticker}`, technical indicators from `/api/data/indicators/{ticker}`), or Polymarket is down (`/api/polymarket/markets/relevant/{ticker}`, `/markets/trending`, `/market/{market_id}` and `/market/{market_id}/history`; there a 404 still means the market ID is unknown) | `"Market data provider unavailable, try again shortly"` or `"Polymarket data temporarily unavailable"` |
+| 503 | Upstream data source unavailable, so it is **not** a "not found" or "no data"; retry after `Retry-After` seconds. Either the market data provider is down (we could not check the ticker or fetch its data, e.g. fundamentals, financial statements, financial charts, analyst recommendations, insider transactions, company profile, extended info, fund info, company officers, similar tickers, price history from `/api/data/ticker-data/{ticker}` and `/api/data/historical/{ticker}`, technical indicators from `/api/data/indicators/{ticker}`, market movers from `/api/data/market-movers`), or Polymarket is down (`/api/polymarket/markets/relevant/{ticker}`, `/markets/trending`, `/market/{market_id}` and `/market/{market_id}/history`; there a 404 still means the market ID is unknown) | `"Market data provider unavailable, try again shortly"` or `"Polymarket data temporarily unavailable"` |
 | 504 | Upstream section timed out | retry with a smaller `limit` or a shorter `range` |
 
 ## Streaming surfaces
@@ -262,6 +262,9 @@ ERR_404_TICKER: Dict[str, Any] = {
 # outage every symbol, AAPL included, used to come back "not found" and callers gave up (T-203).
 QUOTE_PROVIDER_UNAVAILABLE_DETAIL = "Market data provider unavailable, try again shortly"
 ERR_503_PROVIDER: Dict[str, Any] = {"detail": QUOTE_PROVIDER_UNAVAILABLE_DETAIL}
+# Endpoints with no ticker (so no 404) that still answer the provider 503: empty
+# movers lists as a 200 read as "no movers today" during a Yahoo outage (T-282).
+_PROVIDER_503_NO_TICKER = frozenset({"market_movers"})
 # Retry-After so every 503 says when to come back; a provider blip usually clears faster
 # than a full analysis queue (60s), hence 30 (T-206).
 QUOTE_PROVIDER_RETRY_AFTER_SEC = 30
@@ -356,6 +359,8 @@ def data_responses(
         # transactions (T-264), price history (T-272, T-274) and the company profile /
         # extended info / similar tickers (T-275) and fund info / company officers (T-279)
         # also give it when their own Yahoo fetch fails.
+        responses[503] = {"content": {"application/json": {"example": ERR_503_PROVIDER}}}
+    elif example_key in _PROVIDER_503_NO_TICKER:
         responses[503] = {"content": {"application/json": {"example": ERR_503_PROVIDER}}}
     if auth:
         responses[401] = {"content": {"application/json": {"example": ERR_401}}}

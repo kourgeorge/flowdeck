@@ -114,8 +114,9 @@ def test_on_request_outage_is_not_cached(monkeypatch):
     state = _setup(monkeypatch)
     state["answer"] = yahoo_query._provider_unavailable("market movers", "screener", TimeoutError("down"))
     layer = MarketDataLayer()
-    # Empty lists (main's 200 answer, not a 500) but nothing cached.
-    assert layer.get_daily_market_movers(8) == {"gainers": [], "losers": [], "most_active": []}
+    # The outage now reaches the route (which answers 503), and nothing is cached.
+    with pytest.raises(QuoteProviderUnavailable):
+        layer.get_daily_market_movers(8)
     assert data_cache._store.get("market_movers:8") is None
 
     state["answer"] = {"gainers": [], "losers": [], "most_active": []}

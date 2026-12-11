@@ -315,7 +315,11 @@ def _fetch_market_context(fetcher: Any, digest_date: str, lookback_days: int) ->
     """Fetch market-wide context independent of the user's subscribed tickers."""
     try:
         market_movers = fetcher.get_daily_market_movers(10)
-    except Exception:
+    except Exception as e:
+        # Since T-282 a Yahoo outage raises here instead of returning empty lists. Leave
+        # movers out and keep building the brief: news and the portfolio still matter,
+        # and the movers section is simply missing rather than claiming "no movers".
+        logger.warning("Market movers unavailable for the briefing, leaving them out: %s", e)
         market_movers = {}
     global_news = _fetch_global_news(digest_date, lookback_days=min(lookback_days + 5, 14))
     web_search_snippet = _fetch_web_snippet()
