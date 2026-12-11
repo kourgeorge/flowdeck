@@ -348,23 +348,39 @@ def get_edgar_filing_content(
         return f"No EDGAR filing content available for {ticker.upper()}. {data['error']}"
     filings = data.get("filings") or []
     if not filings:
+        # A real "no filing of this form". A sec.gov outage now comes back as a 503
+        # (T-284), which _get raises and the except above reports as a failure.
         return f"No EDGAR filing content available for {ticker.upper()}."
-    # The backend sets extraction_error when the LLM section extraction failed (T-202).
-    # Its sections are then empty, and writing "(none extracted)" would tell the analyst
-    # the filing has no risk factors or MD&A, which is not true.
-    failed = [f for f in filings if f.get("extraction_error")]
+    # The backend sets extraction_error when the LLM section extraction failed (T-202),
+    # and download_error when the filing document could not be fetched from sec.gov
+    # (T-284). Sections are then empty, and writing "(none extracted)" would tell the
+    # analyst the filing has no risk factors or MD&A, which is not true.
+    failed = [f for f in filings if f.get("extraction_error") or f.get("download_error")]
     if len(failed) == len(filings):
         # "Underlying error:" is one of resource_extraction._ERROR_MARKERS; the
         # "Unable to load" prefix alone is not matched there, and without the marker
         # this message would be cited as an SEC source.
+        first = failed[0]
+        reason = (
+            "sections could not be extracted from any filing"
+            if first.get("extraction_error")
+            else "the filings could not be loaded right now"
+        )
         return (
-            f"Unable to load SEC filing content for {ticker.upper()}: sections could not be "
-            f"extracted from any filing (temporary failure). Underlying error: {failed[0]['extraction_error']}"
+            f"Unable to load SEC filing content for {ticker.upper()}: {reason} (temporary failure). "
+            f"Underlying error: {first.get('extraction_error') or first.get('download_error')}"
         )
     parts = []
     for f in filings:
         form_type = f.get("form", "")
         filing_date = f.get("filing_date", "")
+        if f.get("download_error"):
+            parts.append(
+                f"## {form_type} filed {filing_date}: This filing could not be loaded right now (temporary); "
+                "do NOT conclude the disclosures (risk factors, MD&A, competition) are absent. "
+                "Say the filing was unavailable."
+            )
+            continue
         if f.get("extraction_error"):
             # The analyst prompt only warns "don't conclude absent" for foreign filings,
             # but this failure hits US 10-Ks too, so the line carries the warning itself.
@@ -431,6 +447,15 @@ def get_edgar_full_text(
     
     if isinstance(data, dict) and data.get("filings"):
         filing = data["filings"][0]
+        if filing.get("download_error"):
+            # Its empty text is a failed download (T-284), not an empty filing.
+            return {
+                "ticker": ticker,
+                "filing": None,
+                "text": "",
+                "char_count": 0,
+                "error": f"SEC filing could not be loaded right now: {filing['download_error']}",
+            }
         return {
             "ticker": ticker,
             "filing": {
