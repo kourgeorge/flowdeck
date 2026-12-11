@@ -173,7 +173,8 @@ async def data_market_overview(
 ) -> Dict[str, Any]:
     """Get market overview: US indices, sectors, regional ETFs, and commodities with price and change. Pagination per group. range: 1d, 1w, 1mo, 3mo, 6mo, ytd."""
     gw = _gateway()
-    return await asyncio.to_thread(
+    # 503 on a Yahoo outage (T-290): an all-blank overview as a 200 reads as "no prices".
+    return await _fundamentals_or_503(
         gw.get_market_overview,
         limit_indices,
         offset_indices,
@@ -224,7 +225,7 @@ async def data_market_overview_section(
     gw = _gateway()
     try:
         return await asyncio.wait_for(
-            asyncio.to_thread(
+            _fundamentals_or_503(
                 gw.get_market_overview_section,
                 section,
                 limit,

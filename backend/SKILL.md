@@ -181,10 +181,12 @@ ticker may well exist, so retry later.
 
 All under `/api/data/`. Most endpoints are public; auth-required endpoints are marked.
 
-Any endpoint that looks up a ticker, and also `/api/data/market-movers` (which takes no ticker), can answer
+Any endpoint that looks up a ticker, and also `/api/data/market-movers`, `/api/data/market-overview` and
+`/api/data/market-overview/section` (which take no ticker), can answer
 **503** `{"detail": "Market data provider unavailable, try again shortly"}` with `Retry-After: 30` when the
-market data provider is down. That is not "ticker not found" (that is a 404), and on market movers it is not
-"no movers today"; wait and retry.
+market data provider is down. That is not "ticker not found" (that is a 404), on market movers it is not
+"no movers today", and on the market overview it is not "no prices" (it is only sent when no price at all came
+back; a partly priced overview is a 200); wait and retry.
 
 The SEC EDGAR routes (`/api/data/edgar-filings/{ticker}` and `/api/data/edgar-filing-content/{ticker}`) answer
 **503** `{"detail": "SEC EDGAR temporarily unavailable, try again shortly"}` with `Retry-After: 30` when sec.gov
@@ -198,8 +200,8 @@ does not file with the SEC answers **200** with `"error": "Ticker not found in S
 | GET | `/api/data/extended-info/{ticker}` | Extended metrics (beta, market cap, margins, PE, etc.) |
 | GET | `/api/data/market-rates` | FRED treasury yields / risk-free rate (full success cached 24 h, partial/failed fetch ~15 min; missing fields are null) |
 | GET | `/api/data/market-movers?count=8` | Top gainers/losers (`count` 1–100). 503 if the market data provider is down |
-| GET | `/api/data/market-overview?range=1d` | Indices, sectors, regions, commodities in one payload |
-| GET | `/api/data/market-overview/section?section=indices` | One section only, paginated |
+| GET | `/api/data/market-overview?range=1d` | Indices, sectors, regions, commodities in one payload. 503 if the market data provider is down |
+| GET | `/api/data/market-overview/section?section=indices` | One section only, paginated. 503 if the market data provider is down |
 | GET | `/api/data/news?ticker=AAPL` | News articles (optional: `lookback_days=7`) |
 | GET | `/api/data/news/batch?tickers=AAPL,MSFT` | Merged, de-duplicated news for up to 50 tickers |
 | GET | `/api/data/news/batch/stream?tickers=AAPL,MSFT` | Same, as an NDJSON progressive stream |
@@ -1072,7 +1074,7 @@ API keys do **not** work on the analysis WebSocket — its `?token=` parameter i
 | GET | `/api/data/quote|company|extended-info|fundamentals|fund-info/{ticker}` | No | Core ticker data |
 | GET | `/api/data/market-rates` | No | Treasury yields / risk-free rate |
 | GET | `/api/data/market-movers` | No | Top gainers and losers (503 if the market data provider is down) |
-| GET | `/api/data/market-overview`, `/market-overview/section` | No | Indices, sectors, regions, commodities |
+| GET | `/api/data/market-overview`, `/market-overview/section` | No | Indices, sectors, regions, commodities (503 if the market data provider is down) |
 | GET | `/api/data/news`, `/news/batch`, `/news/batch/stream`, `/global-news` | No | News (single, batch, NDJSON stream, macro) |
 | GET | `/api/data/insider-transactions/{ticker}`, `/insider-sentiment/{ticker}` | No | Insider activity (`insider-sentiment` is unavailable and returns 503) |
 | GET | `/api/data/reddit-company-social/{ticker}` | No | Reddit chatter (`search_terms` required) |
@@ -1212,7 +1214,7 @@ curl -s "https://flowdeck.biz/api/data/reports/AAPL" -H "Authorization: Bearer $
 - **Treat 503 as "retry later", never as "ticker doesn't exist".**
   `"Market data provider unavailable, try again shortly"` means the market data provider is down; wait the
   `Retry-After` seconds and try again. On `/api/data/market-movers` this 503 means "retry later", not "no
-  movers today". Likewise `"Polymarket data temporarily unavailable"` (a 503 on the
+  movers today", and on `/api/data/market-overview` and `/market-overview/section` not "no prices". Likewise `"Polymarket data temporarily unavailable"` (a 503 on the
   Polymarket list routes and on `/market/{market_id}` and `/market/{market_id}/history`, or the `error` field on `/api/polymarket/ticker/{ticker}`) means Polymarket is down,
   not that there are no markets. And `"SEC EDGAR temporarily unavailable, try again shortly"` (a 503 on
   `/api/data/edgar-filings/{ticker}` and `/api/data/edgar-filing-content/{ticker}`) means sec.gov is down, not

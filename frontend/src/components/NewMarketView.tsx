@@ -705,6 +705,13 @@ function RunningHeadlinesStrip({
   );
 }
 
+// The backend answers 503 when Yahoo gave no price at all for the overview (T-290).
+const MARKET_DATA_OUTAGE_TEXT = 'Market data temporarily unavailable, try again shortly';
+
+function isMarketDataOutage(e: unknown): boolean {
+  return (e as { response?: { status?: number } } | null)?.response?.status === 503;
+}
+
 export default function MarketView({ onSelectTicker }: MarketViewProps) {
   const { user } = useAuth();
   const [overview, setOverview] = useState<{
@@ -722,6 +729,9 @@ export default function MarketView({ onSelectTicker }: MarketViewProps) {
   // The backend answers 503 when Yahoo is down (T-282); show a note, not an endless skeleton.
   const [moversUnavailable, setMoversUnavailable] = useState(false);
   const [moversPageLosers, setMoversPageLosers] = useState(0);
+  // Same for the overview tiles and the Regional Map sections (T-290).
+  const [overviewUnavailable, setOverviewUnavailable] = useState(false);
+  const [mapUnavailable, setMapUnavailable] = useState(false);
   const [moversPageMostActive, setMoversPageMostActive] = useState(0);
   const [moversPaginationLoading, setMoversPaginationLoading] = useState<'gainers' | 'losers' | 'most_active' | null>(null);
   const [headlines, setHeadlines] = useState<HeadlineArticle[]>([]);
@@ -832,17 +842,28 @@ export default function MarketView({ onSelectTicker }: MarketViewProps) {
       updateOnlySection?: 'indices' | 'sectors' | 'regions' | 'commodities',
       overviewRange?: '1d' | '1w' | '1mo' | '3mo' | 'ytd'
     ) => {
-      const data = await tickerApi.getMarketOverview({
-        limit_indices: TILES_PER_PAGE,
-        offset_indices: pageIndices * TILES_PER_PAGE,
-        limit_sectors: TILES_PER_PAGE,
-        offset_sectors: pageSectors * TILES_PER_PAGE,
-        limit_regions: TILES_PER_PAGE,
-        offset_regions: pageRegions * TILES_PER_PAGE,
-        limit_commodities: TILES_PER_PAGE,
-        offset_commodities: pageCommodities * TILES_PER_PAGE,
-        range: overviewRange ?? range,
-      });
+      let data: Awaited<ReturnType<typeof tickerApi.getMarketOverview>>;
+      try {
+        data = await tickerApi.getMarketOverview({
+          limit_indices: TILES_PER_PAGE,
+          offset_indices: pageIndices * TILES_PER_PAGE,
+          limit_sectors: TILES_PER_PAGE,
+          offset_sectors: pageSectors * TILES_PER_PAGE,
+          limit_regions: TILES_PER_PAGE,
+          offset_regions: pageRegions * TILES_PER_PAGE,
+          limit_commodities: TILES_PER_PAGE,
+          offset_commodities: pageCommodities * TILES_PER_PAGE,
+          range: overviewRange ?? range,
+        });
+      } catch (e) {
+        if (!isMarketDataOutage(e)) throw e;
+        // Paging keeps the tiles already shown; a full reload (new range) drops them,
+        // since they belong to another range.
+        setOverviewUnavailable(true);
+        if (!updateOnlySection) setOverview(null);
+        return null;
+      }
+      setOverviewUnavailable(false);
       if (updateOnlySection) {
         setOverview((prev) => {
           if (!prev) {
@@ -890,6 +911,7 @@ export default function MarketView({ onSelectTicker }: MarketViewProps) {
     (overviewData: Awaited<ReturnType<typeof tickerApi.getMarketOverview>>, moversData: { gainers?: MarketMoverRow[]; losers?: MarketMoverRow[]; most_active?: MarketMoverRow[] } | null) => {
       // null means the movers request failed: the overview still shows, movers get a note.
       setMoversUnavailable(moversData === null);
+      setOverviewUnavailable(false);
       const gainersList = moversData?.gainers ?? [];
       const losersList = moversData?.losers ?? [];
       const mostActiveList = moversData?.most_active ?? [];
@@ -952,7 +974,18 @@ export default function MarketView({ onSelectTicker }: MarketViewProps) {
         }),
         tickerApi.getMarketMovers(MOVERS_PAGE_SIZE),
       ]);
-      if (overviewResult.status === 'rejected') throw overviewResult.reason;
+      if (overviewResult.status === 'rejected') {
+        if (!isMarketDataOutage(overviewResult.reason)) throw overviewResult.reason;
+        // Yahoo down: keep the page and the movers, show a note where the tiles go.
+        setOverview(null);
+        setOverviewUnavailable(true);
+        const movers = moversResult.status === 'fulfilled' ? moversResult.value : null;
+        setMoversUnavailable(movers === null);
+        setGainers(movers?.gainers ?? []);
+        setLosers(movers?.losers ?? []);
+        setMostActive(movers?.most_active ?? []);
+        return;
+      }
       applyOverviewAndMoversData(overviewResult.value, moversResult.status === 'fulfilled' ? moversResult.value : null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load market data');
@@ -969,6 +1002,7 @@ export default function MarketView({ onSelectTicker }: MarketViewProps) {
   const fetchMapOverview = useCallback(async () => {
     if (!user) return;
     setMapDataLoading(true);
+    setMapUnavailable(false);
     try {
       // Fetch only regions and indices (no sectors/commodities) so the backend does not call yfinance for unused groups.
       const [regionsRes, indicesRes] = await Promise.all([
@@ -977,6 +1011,11 @@ export default function MarketView({ onSelectTicker }: MarketViewProps) {
       ]);
       setMapRegions(regionsRes.items ?? []);
       setMapUsIndices(indicesRes.items ?? []);
+    } catch (e) {
+      if (!isMarketDataOutage(e)) throw e;
+      setMapRegions([]);
+      setMapUsIndices([]);
+      setMapUnavailable(true);
     } finally {
       setMapDataLoading(false);
     }
@@ -1193,6 +1232,11 @@ export default function MarketView({ onSelectTicker }: MarketViewProps) {
         applyOverviewAndMoversData(overviewData, moversData);
       })
       .catch((e) => {
+        if (isMarketDataOutage(e)) {
+          // Movers were already shown (or marked unavailable) by their own promise.
+          setOverviewUnavailable(true);
+          return;
+        }
         setError(e instanceof Error ? e.message : 'Failed to load market data');
         setOverview(null);
         setMapRegions([]);
@@ -1407,6 +1451,9 @@ export default function MarketView({ onSelectTicker }: MarketViewProps) {
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-stretch">
           <div className="space-y-6">
             <section>
+              {overviewUnavailable && overview && (
+                <p role="status" className="mb-3 text-sm text-slate-400">{MARKET_DATA_OUTAGE_TEXT}</p>
+              )}
               {overview ? (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-2 2xl:grid-cols-4">
                   <OverviewSection
@@ -1449,6 +1496,10 @@ export default function MarketView({ onSelectTicker }: MarketViewProps) {
                     paginationLoading={paginationSection === 'commodities'}
                     onSelectTicker={onSelectTicker}
                   />
+                </div>
+              ) : overviewUnavailable ? (
+                <div role="status" className="fd-card border-slate-600/60 bg-slate-900/92 px-4 py-3 text-sm text-slate-400">
+                  {MARKET_DATA_OUTAGE_TEXT}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-4 animate-pulse sm:grid-cols-2 xl:grid-cols-2 2xl:grid-cols-4">
@@ -1583,6 +1634,10 @@ export default function MarketView({ onSelectTicker }: MarketViewProps) {
                   </div>
                 </div>
               </>
+            ) : mapUnavailable ? (
+              <div role="status" className="fd-card border-slate-600/60 bg-slate-900/92 px-4 py-3 text-sm text-slate-400">
+                {MARKET_DATA_OUTAGE_TEXT}
+              </div>
             ) : (
               <WorldMapRegionalStocks
                 regionalItems={mapRegions}

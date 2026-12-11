@@ -137,6 +137,19 @@ def _has_any_price(value: Dict[str, Any]) -> bool:
     return False
 
 
+def _priced_or_raise(value: Dict[str, Any], what: str) -> Dict[str, Any]:
+    # The quote batch gives None for every symbol when Yahoo is down, so the overview
+    # came back with every price blank and was cached for 10 minutes; the keys the
+    # refresher never refills (the API default, the Regional Map's limit 100) stayed
+    # blank after Yahoo recovered (T-290). Raising keeps it out of the cache and the
+    # router answers 503. A page with no items at all (offset past the end) is a real
+    # answer, not an outage, so it is returned as is.
+    has_items = any(value.get(k) for k in ("indices", "sectors", "international", "commodities", "items"))
+    if has_items and not _has_any_price(value):
+        raise FundamentalsProviderUnavailable(f"{what} unavailable: no prices from the quote provider")
+    return value
+
+
 # v2 skips the "name = ticker, sector N/A" / all-None entries v1 cached during Yahoo outages (T-275).
 _COMPANY_KEY = "company:v2:"
 _EXTENDED_KEY = "extended:v2:"
@@ -424,8 +437,10 @@ class MarketDataLayer:
     ) -> Dict[str, Any]:
         key = f"market_overview:{range_}:{limit_indices}:{offset_indices}:{limit_sectors}:{offset_sectors}:{limit_regions}:{offset_regions}:{limit_commodities}:{offset_commodities}"
         return _cached(key, DATA_CACHE_TTL_MARKET_OVERVIEW,
-                      lambda: self._do_market_overview(limit_indices, offset_indices, limit_sectors, offset_sectors,
-                                                       limit_regions, offset_regions, limit_commodities, offset_commodities, range_))
+                      lambda: _priced_or_raise(
+                          self._do_market_overview(limit_indices, offset_indices, limit_sectors, offset_sectors,
+                                                   limit_regions, offset_regions, limit_commodities, offset_commodities, range_),
+                          "Market overview"))
 
     def _do_market_overview(
         self,
@@ -485,7 +500,9 @@ class MarketDataLayer:
         group_key = _section_group_key(section)
         key = f"market_overview_section:{section}:{range_}:{limit}:{offset}"
         value, from_cache = get_cached_with_origin(key, DATA_CACHE_TTL_MARKET_OVERVIEW,
-                                                   lambda: self._do_market_overview_section(group_key, limit, offset, range_))
+                                                   lambda: _priced_or_raise(
+                                                       self._do_market_overview_section(group_key, limit, offset, range_),
+                                                       f"Market overview section {section}"))
         logger.info("Market overview section %s (section=%s, range=%s)", "cache" if from_cache else "fetch", section, range_)
         return value
 
