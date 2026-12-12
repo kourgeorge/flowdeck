@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -13,7 +14,7 @@ from sqlalchemy.orm import sessionmaker
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from database import Base
-from models.db_models import Execution, Report, Subscription, User
+from models.db_models import EventMonitorCheck, Execution, Report, Subscription, User
 from services import event_monitor_service as ems
 
 
@@ -172,7 +173,7 @@ class TestEventMonitorService(unittest.TestCase):
         for ticker in ("AAPL", "MSFT", "NVDA", "TSLA"):
             self._subscribe(ticker)
         self._add_analysis("AAPL", created_at=self.now - timedelta(days=10))
-        self._add_analysis("MSFT", created_at=self.now - timedelta(days=1))
+        self._add_analysis("MSFT", created_at=self.now - timedelta(days=4))
         self._add_analysis("NVDA", created_at=self.now - timedelta(days=5))
         # Subscribed but nothing completed yet -> nothing to invalidate.
         self._add_analysis("TSLA", created_at=self.now, status="running")
@@ -180,9 +181,110 @@ class TestEventMonitorService(unittest.TestCase):
         self._add_analysis("GOOG", created_at=self.now - timedelta(days=20))
 
         self.assertEqual(
-            ems.select_monitor_universe(self.db), ["AAPL", "NVDA", "MSFT"]
+            ems.select_monitor_universe(self.db, now=self.now), ["AAPL", "NVDA", "MSFT"]
         )
-        self.assertEqual(ems.select_monitor_universe(self.db, limit=2), ["AAPL", "NVDA"])
+        self.assertEqual(
+            ems.select_monitor_universe(self.db, limit=2, now=self.now), ["AAPL", "NVDA"]
+        )
+
+    def test_universe_leaves_out_tickers_in_cooldown(self) -> None:
+        for ticker in ("AAPL", "MSFT", "NVDA"):
+            self._subscribe(ticker)
+            self._add_analysis(ticker, created_at=self.stale, event_score=self.quiet)
+        self._add_analysis("MSFT", created_at=self.now - timedelta(hours=24), status="failed")
+        self._add_analysis(
+            # Newer than the completed run but past the window: in flight still counts.
+            "NVDA", created_at=self.now - timedelta(hours=ems.COOLDOWN_HOURS, minutes=30), status="queued"
+        )
+        self.assertEqual(ems.select_monitor_universe(self.db, now=self.now), ["AAPL"])
+
+    def _run_monitor(self, now: datetime, *, score: float, limit: int, service=None):
+        seen = []
+
+        def _summary(_gateway, ticker, **_kwargs):
+            seen.append(ticker)
+            return _FakeSummary(score, ["new_52w_low"])
+
+        with patch("processing.get_ticker_event_summary", side_effect=_summary):
+            summary = ems.run_event_monitor(
+                self.db,
+                limit=limit,
+                gateway=self.gateway,
+                analysis_service=service or _FakeAnalysisService(),
+                as_of_date=now.strftime("%Y-%m-%d"),
+                now=now,
+            )
+        return summary, seen
+
+    def test_universe_rotates_past_the_cap(self) -> None:
+        """The scout's repro: 26 quiet tickers and a cap of 25 used to starve one forever."""
+        tickers = [f"T{i:02d}" for i in range(26)]
+        for ticker in tickers:
+            self._subscribe(ticker)
+            self._add_analysis(ticker, created_at=self.stale, event_score=self.quiet)
+
+        _, day1 = self._run_monitor(self.now, score=self.quiet, limit=25)
+        _, day2 = self._run_monitor(self.now + timedelta(days=1), score=self.quiet, limit=25)
+
+        self.assertEqual(len(day1), 25)
+        self.assertEqual(len(day2), 25)
+        self.assertEqual(set(day1) | set(day2), set(tickers))
+        # The one left out on day 1 goes first on day 2.
+        (missed,) = set(tickers) - set(day1)
+        self.assertEqual(day2[0], missed)
+
+    def test_cooldown_tickers_do_not_use_up_the_cap(self) -> None:
+        for i in range(25):
+            ticker = f"F{i:02d}"
+            self._subscribe(ticker)
+            self._add_analysis(ticker, created_at=self.stale, event_score=self.quiet)
+            self._add_analysis(ticker, created_at=self.now - timedelta(hours=24), status="failed")
+        self._subscribe("SPIKE")
+        self._add_analysis("SPIKE", created_at=self.stale, event_score=self.quiet)
+        service = _FakeAnalysisService()
+
+        summary, seen = self._run_monitor(self.now, score=self.high, limit=25, service=service)
+
+        self.assertEqual(summary["reruns"], ["SPIKE"])
+        self.assertEqual(summary["statuses"], {"rerun_started": 1})
+        self.assertEqual(seen, ["SPIKE"])
+
+    def test_last_checked_survives_a_new_db_session(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            url = f"sqlite:///{Path(tmp) / 'monitor.sqlite'}"
+            engine = create_engine(url)
+            Base.metadata.create_all(bind=engine)
+            db = sessionmaker(bind=engine)()
+            db.add(User(id=1, email="watcher@example.com", hashed_password="x"))
+            db.add(Subscription(user_id=1, ticker="AAPL"))
+            db.add(
+                Execution(
+                    execution_type="ticker",
+                    subject_type="ticker",
+                    subject_id="AAPL",
+                    creator_id=1,
+                    status="completed",
+                    created_at=self.stale,
+                )
+            )
+            db.commit()
+            with self._summary(self.quiet):
+                ems.run_event_monitor(
+                    db, gateway=self.gateway, as_of_date="2026-08-13", now=self.now
+                )
+            db.close()
+            engine.dispose()
+
+            # A fresh engine stands in for a process restart.
+            engine = create_engine(url)
+            db = sessionmaker(bind=engine)()
+            try:
+                row = db.get(EventMonitorCheck, "AAPL")
+                self.assertIsNotNone(row)
+                self.assertEqual(row.last_checked_at, self.now)
+            finally:
+                db.close()
+                engine.dispose()
 
     def test_universe_is_empty_without_subscribers(self) -> None:
         self._add_analysis("AAPL", created_at=self.now)

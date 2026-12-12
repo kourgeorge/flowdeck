@@ -9,12 +9,14 @@ there is deliberately no email code here.
 
 The decision is fully deterministic; no LLM is involved.
 
-This service keeps no state of its own. The baseline it compares against is the
-``event_score`` each analysis records in its own ``trader_investment_plan`` report metadata
-(see ``analysis_service._get_analysis_event_meta``), and the cooldown is the timestamp of the
-ticker's newest run of any status. So a ticker analyzed before that recording existed simply has no baseline and is
-skipped until its next real analysis -- the repo's "refuse to compute rather than guess"
-default, and the reason nothing here needs a backfill.
+The only state this service keeps is ``event_monitor_checks``: when each ticker was last
+looked at, so the per-run cap rotates through the whole subscribed universe. The baseline it
+compares against is the ``event_score`` each analysis records in its own
+``trader_investment_plan`` report metadata (see ``analysis_service._get_analysis_event_meta``),
+and the cooldown is the timestamp of the ticker's newest run of any status. So a ticker
+analyzed before that recording existed simply has no baseline and is skipped until its next
+real analysis -- the repo's "refuse to compute rather than guess" default, and the reason
+nothing here needs a backfill.
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ from sqlalchemy.orm import Session
 from ai_engine.llm_provider import configured_provider
 from ai_engine.processing.numbers import to_finite_float
 from config import ALL_ANALYSTS
-from models.db_models import Execution, Report, Subscription
+from models.db_models import EventMonitorCheck, Execution, Report, Subscription
 from services import token_service
 
 logger = logging.getLogger(__name__)
@@ -77,12 +79,29 @@ def should_rerun(current_score: float, baseline_score: float) -> Tuple[bool, str
 _as_float = to_finite_float
 
 
-def select_monitor_universe(db: Session, *, limit: int = MAX_TICKERS_PER_RUN) -> List[str]:
+IN_FLIGHT_STATUSES = ("queued", "running")
+
+
+def _in_cooldown(last_run_at: Optional[datetime], last_run_status: str, now: datetime) -> bool:
+    """The T-313 rule, shared by universe selection and ``check_ticker``."""
+    if last_run_status in IN_FLIGHT_STATUSES:
+        return True
+    return last_run_at is not None and last_run_at > now - timedelta(hours=COOLDOWN_HOURS)
+
+
+def select_monitor_universe(
+    db: Session, *, limit: int = MAX_TICKERS_PER_RUN, now: Optional[datetime] = None
+) -> List[str]:
     """Tickers worth monitoring: someone subscribes and there is a report to invalidate.
 
-    Ordered stalest-analysis-first so that ``limit`` rotates coverage across runs instead
-    of repeatedly checking the same head of the list.
+    Tickers in cooldown are left out before the cap is applied: ``check_ticker`` would only
+    skip them, and after a failed re-analysis (which now starts the cooldown) they could
+    otherwise fill every place. The rest are ordered least-recently-*checked* first, with
+    never-checked tickers ahead, so ``limit`` rotates coverage across runs. Ordering by the
+    last completed analysis alone did not rotate: a quiet ticker gets no new analysis, so
+    the same head of the list was checked every day and the tail never was.
     """
+    now = now or datetime.utcnow()
     subscribed = {
         (ticker or "").strip().upper()
         for (ticker,) in db.query(Subscription.ticker).distinct().all()
@@ -90,21 +109,57 @@ def select_monitor_universe(db: Session, *, limit: int = MAX_TICKERS_PER_RUN) ->
     subscribed.discard("")
     if not subscribed:
         return []
+    names = sorted(subscribed)
 
-    rows = (
-        db.query(Execution.subject_id, func.max(Execution.created_at).label("last_run"))
+    last_completed = dict(
+        db.query(Execution.subject_id, func.max(Execution.created_at))
         .filter(
             Execution.execution_type == "ticker",
             Execution.subject_type == "ticker",
             Execution.status == "completed",
-            Execution.subject_id.in_(sorted(subscribed)),
+            Execution.subject_id.in_(names),
         )
         .group_by(Execution.subject_id)
-        .order_by(func.max(Execution.created_at).asc())
-        .limit(limit)
         .all()
     )
-    return [str(row[0]).upper() for row in rows]
+
+    # Newest run of any status per ticker, mirroring ``load_last_run`` (same ordering).
+    newest_run: Dict[str, Tuple[Optional[datetime], str]] = {}
+    for subject_id, created_at, status in (
+        db.query(Execution.subject_id, Execution.created_at, Execution.status)
+        .filter(
+            Execution.execution_type == "ticker",
+            Execution.subject_type == "ticker",
+            Execution.subject_id.in_(list(last_completed)),
+        )
+        .order_by(Execution.created_at.desc(), Execution.id.desc())
+        .all()
+    ):
+        newest_run.setdefault(subject_id, (created_at, str(status or "")))
+
+    last_checked = dict(
+        db.query(EventMonitorCheck.ticker, EventMonitorCheck.last_checked_at)
+        .filter(EventMonitorCheck.ticker.in_(list(last_completed)))
+        .all()
+    )
+
+    candidates = []
+    for ticker, completed_at in last_completed.items():
+        run_at, run_status = newest_run.get(ticker, (completed_at, ""))
+        if _in_cooldown(run_at, run_status, now):
+            continue
+        checked_at = last_checked.get(ticker)
+        candidates.append(
+            (checked_at is not None, checked_at or datetime.min, completed_at, ticker)
+        )
+    candidates.sort()
+    return [str(c[3]).upper() for c in candidates[:limit]]
+
+
+def record_checked(db: Session, ticker: str, checked_at: datetime) -> None:
+    """Stamp ``ticker`` as looked at, so the next run's cap moves past it."""
+    db.merge(EventMonitorCheck(ticker=ticker.upper(), last_checked_at=checked_at))
+    db.commit()
 
 
 def load_last_analysis(db: Session, ticker: str) -> Optional[Dict[str, Any]]:
@@ -148,9 +203,6 @@ def load_last_analysis(db: Session, ticker: str) -> Optional[Dict[str, Any]]:
         "event_score": _as_float(meta.get("event_score")),
         "dominant_events": meta.get("dominant_events") or [],
     }
-
-
-IN_FLIGHT_STATUSES = ("queued", "running")
 
 
 def load_last_run(db: Session, ticker: str) -> Optional[Tuple[Optional[datetime], str]]:
@@ -236,10 +288,7 @@ def check_ticker(
     # cannot hold a ticker forever).
     last_run = load_last_run(db, ticker)
     last_run_at, last_run_status = last_run if last_run is not None else (last["analyzed_at"], "")
-    in_flight = last_run_status in IN_FLIGHT_STATUSES
-    if in_flight or (
-        last_run_at is not None and last_run_at > now - timedelta(hours=COOLDOWN_HOURS)
-    ):
+    if _in_cooldown(last_run_at, last_run_status, now):
         result["status"] = "skipped_cooldown"
         result["last_analyzed_at"] = last_run_at.isoformat() if last_run_at else None
         result["last_run_status"] = last_run_status or None
@@ -317,12 +366,19 @@ def run_event_monitor(
 ) -> Dict[str, Any]:
     """Check the monitored universe and return a summary suitable for one log line."""
     now = now or datetime.utcnow()
-    tickers = select_monitor_universe(db, limit=limit)
+    tickers = select_monitor_universe(db, limit=limit, now=now)
     statuses: Dict[str, int] = {}
     reruns: List[str] = []
     errors: List[str] = []
 
     for ticker in tickers:
+        # Stamped up front and whatever the outcome: a ticker that errors or is skipped has
+        # still used its place, and must yield to the ones behind it next run.
+        try:
+            record_checked(db, ticker, now)
+        except Exception:
+            logger.exception("Event monitor could not record check ticker=%s", ticker)
+            db.rollback()
         try:
             outcome = check_ticker(
                 db,

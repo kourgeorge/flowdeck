@@ -344,6 +344,19 @@ class AnalysisJob(Base):
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
+class EventMonitorCheck(Base):
+    """When the event monitor last looked at a ticker, whatever the outcome.
+
+    The monitor caps each run, and ordering by last completed analysis alone never moves
+    a quiet ticker forward (it gets no new run), so the same head of the list was checked
+    every day. This record is what lets the cap rotate, and it must survive restarts.
+    """
+
+    __tablename__ = "event_monitor_checks"
+    ticker = Column(String(32), primary_key=True)
+    last_checked_at = Column(DateTime, nullable=False)  # UTC
+
+
 class WatchlistUpdate(Base):
     """Durable daily watchlist check and email delivery record."""
 
