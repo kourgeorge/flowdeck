@@ -35,7 +35,7 @@ def _install_fake_service(monkeypatch, shares, cashflow_years, revenues, balance
     ]
 
     def fake_statements(ticker, statement_type, freq, **_kw):
-        if statement_type == "cashflow" and freq == "annual":
+        if statement_type == "cashflow" and freq in ("annual", "both"):
             return _statements("cashflow", "annualReports", cashflow)
         if statement_type == "income_statement":
             return _statements("income_statement", "annualReports", income)
