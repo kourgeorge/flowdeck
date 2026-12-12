@@ -44,3 +44,13 @@ def test_api_key_doc_mentions_fresh_token():
     text = (REPO / "docs" / "API_KEY_AUTHENTICATION.md").read_text()
     line = next(l for l in text.splitlines() if l.startswith("- `PATCH /api/me`"))
     assert "401" in line and "access_token" in line
+
+
+def test_api_docs_jwt_lifetime_mentions_password_change():
+    assert "or earlier, when the password is changed" in api_docs.API_DESCRIPTION
+
+
+def test_api_docs_401_section_points_to_password_change():
+    text = api_docs.API_DESCRIPTION
+    section = text.split("### Why a 401 is ambiguous", 1)[1].split("###", 1)[0]
+    assert "password change" in section
