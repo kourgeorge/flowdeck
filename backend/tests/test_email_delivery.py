@@ -99,6 +99,37 @@ def test_smtp_login_failure_sends_everyone_via_api_once(monkeypatch):
     assert sorted(api_calls) == [[e] for e in EMAILS]
 
 
+def test_smtp_connect_timeout_sends_everyone_via_api_once(monkeypatch):
+    # A hung server that never answers the connection: nothing was delivered.
+    sent_smtp, api_calls = _setup(monkeypatch)
+
+    def hung(*args, **kwargs):
+        raise socket.timeout("timed out")
+
+    monkeypatch.setattr(email_service.smtplib, "SMTP_SSL", hung)
+    assert email_service.send_report_notification(EMAILS, "AAPL", "BUY", 0.7) is True
+    assert sorted(api_calls) == [[e] for e in EMAILS]
+
+
+def test_smtp_login_timeout_sends_everyone_via_api_once(monkeypatch):
+    sent_smtp, api_calls = _setup(monkeypatch, {e: "ok" for e in EMAILS})
+    factory = email_service.smtplib.SMTP_SSL
+
+    def hung_login(*args, **kwargs):
+        smtp = factory(*args, **kwargs)
+
+        def login(user, password):
+            raise socket.timeout("timed out")
+
+        smtp.login = login
+        return smtp
+
+    monkeypatch.setattr(email_service.smtplib, "SMTP_SSL", hung_login)
+    assert email_service.send_report_notification(EMAILS, "AAPL", "BUY", 0.7) is True
+    assert sent_smtp == []
+    assert sorted(api_calls) == [[e] for e in EMAILS]
+
+
 def test_smtp_not_configured_uses_api_only(monkeypatch):
     def no_smtp(*args, **kwargs):
         raise AssertionError("SMTP must not be used when it is not configured")

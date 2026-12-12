@@ -494,6 +494,12 @@ def _smtp_send_each(
             if sendmail_returned:
                 # The server accepted the message; only the closing QUIT hung.
                 outcomes[email] = SENT
+            elif not sendmail_started:
+                # Timed out while connecting or logging in (T-248's hung server that
+                # accepts the socket but never answers): no message data was sent,
+                # so the API can safely try this recipient.
+                logger.warning("SMTP connect/login to %s timed out after %ss; not delivered", host, timeout)
+                outcomes[email] = FAILED
             else:
                 logger.warning("SMTP send to %s timed out after %ss; delivery unknown", host, timeout)
                 outcomes[email] = UNKNOWN
@@ -573,8 +579,9 @@ def _deliver(
     """Send each recipient the email at most once across SMTP and the HTTP API.
 
     SMTP goes first when configured. Only recipients whose SMTP attempt surely
-    failed before delivery are retried through the API; a recipient whose SMTP
-    attempt timed out may already have the email, so they are not retried (a
+    failed before delivery (including a timeout while connecting or logging in)
+    are retried through the API; a recipient whose SMTP send timed out after the
+    message went out may already have the email, so they are not retried (a
     timeout used to send the whole subscriber list a second copy). Without SMTP
     the API is used for everyone.
 
