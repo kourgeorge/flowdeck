@@ -20,6 +20,8 @@ from __future__ import annotations
 from typing import Any
 
 from ai_engine.agent.skill import BaseSkill, SkillResult, SkillSpec, SkillStep
+from ai_engine.agent.tools._backend_gateway import backend_gateway
+from ai_engine.report_meta import pick_recommendation_meta
 from ai_engine.agent.tool import ExecutionContext
 from ai_engine.agent.skills._subscriptions import parse_subscribed_tickers
 
@@ -94,10 +96,7 @@ class PortfolioHealthSkill(BaseSkill):
         for td in ticker_data:
             sections.append(f"## {td['ticker']}")
             sections.append(f"**Quote:** {td['quote'][:300]}")
-            # Extract just the recommendation line from reports
-            rec_line = _extract_recommendation(td["reports"])
-            if rec_line:
-                sections.append(f"**AI Rec:** {rec_line}")
+            sections.append(f"**AI Rec:** {_recommendation_text(td['ticker'])}")
             sections.append("")
 
         return SkillResult(
@@ -108,13 +107,54 @@ class PortfolioHealthSkill(BaseSkill):
         )
 
 
-def _extract_recommendation(reports_text: str) -> str:
-    """Extract the Final Trade Decision line from platform reports output."""
-    for line in reports_text.splitlines():
-        if "Final Trade Decision" in line or "AI Recommendation" in line:
-            # Strip markdown headers
-            clean = line.lstrip("#").strip()
-            return clean[:200]
-    return ""
+_NO_REPORT = "no AI report yet"
 
 
+def _latest_reports(ticker: str) -> dict | None:
+    """Return the latest run's report data for ticker, or None when there is no run.
+
+    Reads the same data get_platform_reports does (gateway in-process, public HTTP
+    API otherwise). The skill used to search that tool's formatted text for
+    "Final Trade Decision" / "AI Recommendation", which the tool never writes, so no
+    stock ever showed a call and the model left them out or made them up.
+    """
+    try:
+        gw = backend_gateway()
+        latest = gw.get_latest_execution_for_ticker(ticker)
+        if not latest:
+            return None
+        run_id, _date = latest
+        return gw.get_reports_with_scores(run_id, execution_type="ticker") or {}
+    except (ImportError, RuntimeError):
+        from ai_engine.tradingagents.datasources.info_service_client import (
+            get_reports,
+            is_configured,
+        )
+
+        if not is_configured():
+            raise
+        data = get_reports(ticker)
+        if not data:
+            return None
+        return data.get("reports") or {}
+
+
+def _recommendation_text(ticker: str) -> str:
+    """Text for the "AI Rec" line; never a guessed call."""
+    try:
+        reports = _latest_reports(ticker.strip().upper())
+    except Exception:
+        return "AI report unavailable"
+    if not reports:
+        return _NO_REPORT
+    _key, meta = pick_recommendation_meta(reports)
+    rec = meta.get("recommendation")
+    if not rec:
+        # A run whose reports made no call: say so instead of defaulting to HOLD.
+        return "latest AI report made no call"
+    conf = meta.get("confidence")
+    conf_str = ""
+    if isinstance(conf, (int, float)) and not isinstance(conf, bool) and conf:
+        # Same 0-1 scale and rounding as get_platform_reports.
+        conf_str = f" ({conf * 100:.0f}% confidence)"
+    return f"{str(rec).strip().upper()}{conf_str}"
