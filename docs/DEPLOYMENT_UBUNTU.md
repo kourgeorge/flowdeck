@@ -246,7 +246,7 @@ npm run preview -- --host
 
 ### systemd service for production
 
-Create `/etc/systemd/system/stock-dashboard-frontend.service`:
+Create `/etc/systemd/system/flowdeck-frontend.service`:
 
 ```ini
 [Unit]
@@ -272,8 +272,8 @@ Adjust `User`/`Group` to your deploy user. Enable and start:
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable stock-dashboard-frontend
-sudo systemctl start stock-dashboard-frontend
+sudo systemctl enable flowdeck-frontend
+sudo systemctl start flowdeck-frontend
 ```
 
 ### Caddy on gateway
@@ -379,11 +379,11 @@ Both should print `200`. `scripts/start_flowdeck.sh` is now only for local devel
 
 To change a unit setting (for example `FORWARDED_ALLOW_IPS`), edit the template in `scripts/`, commit it, and run `deploy.sh` again; edits made directly in `/etc/systemd/system/` are overwritten on the next deploy.
 
-The rest of this section shows how to set the services up by hand (older guides call them `stock-dashboard-*`; `deploy.sh` uses `flowdeck-backend` and `flowdeck-frontend`).
+The rest of this section shows how to set the services up by hand (older guides call them `flowdeck-*`; `deploy.sh` uses `flowdeck-backend` and `flowdeck-frontend`).
 
 ### Backend service
 
-Create `/etc/systemd/system/stock-dashboard-backend.service`:
+Create `/etc/systemd/system/flowdeck-backend.service`:
 
 ```ini
 [Unit]
@@ -425,7 +425,7 @@ WantedBy=multi-user.target
 
 If Caddy ever runs on this same server, bind with `--host 127.0.0.1` instead, drop `--forwarded-allow-ips` (the default `127.0.0.1` is then correct), point Caddy at `127.0.0.1:8002`, and close port 8002 in the firewall.
 
-To check: send a contact message through the site and look for the visitor's public IP (not the gateway's) in the backend access log (`journalctl -u stock-dashboard-backend`).
+To check: send a contact message through the site and look for the visitor's public IP (not the gateway's) in the backend access log (`journalctl -u flowdeck-backend`).
 
 ### Frontend (npm preview)
 
@@ -435,9 +435,9 @@ The frontend is served by npm preview (section 5.5). Caddy on the gateway proxie
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable stock-dashboard-backend stock-dashboard-frontend
-sudo systemctl start stock-dashboard-backend stock-dashboard-frontend
-sudo systemctl status stock-dashboard-backend stock-dashboard-frontend
+sudo systemctl enable flowdeck-backend flowdeck-frontend
+sudo systemctl start flowdeck-backend flowdeck-frontend
+sudo systemctl status flowdeck-backend flowdeck-frontend
 ```
 
 ---
@@ -530,7 +530,7 @@ sudo chmod 640 /opt/flowdeck/backend/.env
 
 ### Backend fails to start
 
-- Check logs: `sudo journalctl -u stock-dashboard-backend -f`
+- Check logs: `sudo journalctl -u flowdeck-backend -f`
 - Verify `PYTHONPATH` includes `/opt/flowdeck`
 - Ensure `tradingagents` package is importable from the backend directory
 
@@ -542,20 +542,20 @@ sudo chmod 640 /opt/flowdeck/backend/.env
 
 ### Reports not found
 
-- Ensure `results/` exists and is readable
-- Check `RESULTS_DIR` in `backend/config.py`
+- Reports are stored in the database, not in `results/`. Check that `DATABASE_URL` in `backend/.env` points at the right database.
+- Only completed runs count as reports. A run that failed or is still going will not show up.
 
 ### 502 Bad Gateway
 
-- Confirm backend is running: `systemctl status stock-dashboard-backend`
-- Confirm frontend is running: `systemctl status stock-dashboard-frontend`
+- Confirm backend is running: `systemctl status flowdeck-backend`
+- Confirm frontend is running: `systemctl status flowdeck-frontend`
 - Ensure Caddy on the gateway proxies to the correct Flowdeck server IP and ports (8002, 4173)
 
 ### Prerendered pages missing or stale (`/tps`, `/architecture`, etc. show the SPA shell instead of content)
 
 - Check for `dist/tps.html` etc. to confirm the prerender pass actually ran and wrote files.
 - If the last build's prerender step failed its acceptance gates (build would have exited non-zero), `dist/` is left as a plain Vite build (see section 5.4) — re-run `PRERENDER_REPORT=1 npm run prerender` to see why, fix the page, rebuild
-- Restart `stock-dashboard-frontend` after a rebuild — `npm run preview` serves whatever was in `dist/` when it started
+- Restart `flowdeck-frontend` after a rebuild — `npm run preview` serves whatever was in `dist/` when it started
 
 ---
 
@@ -570,7 +570,7 @@ uv sync && source .venv/bin/activate
 # without uv: source venv/bin/activate (or: conda activate flowdeck) && pip install -r requirements.txt   (pinned from uv.lock)
 python backend/scripts/migrate_token_economy.py   # run if new DB schema (e.g. token economy) was added
 cd frontend && npm ci && npm run build
-sudo systemctl restart stock-dashboard-backend stock-dashboard-frontend
+sudo systemctl restart flowdeck-backend flowdeck-frontend
 ```
 
 **Database migrations:** When an upgrade adds new tables or columns, run the migration script before restarting the backend. Full details: [DATABASE_MIGRATION.md](DATABASE_MIGRATION.md).
