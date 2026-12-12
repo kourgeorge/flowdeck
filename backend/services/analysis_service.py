@@ -1129,21 +1129,12 @@ class AnalysisService:
                         status="completed",
                         summary="Trader produced the execution plan",
                     )
-                    report_usage = chunk.get("report_usage") or {}
                     _write_report(
                         "trader_investment_plan",
                         c,
                         None,
                         "Trader Plan",
-                        llm_usage=report_usage.get("trader_investment_plan"),
-                        recommendation=chunk.get("trader_recommendation"),
-                        tps_plan=tps or None,
-                        resources=_get_report_resources(chunk, "trader_investment_plan"),
-                        chunk=chunk,
-                        # Trader is the terminal node, so this report exists on every completed
-                        # run -- the one place the event monitor can reliably find the signal.
-                        event_score=analysis_event_meta.get("event_score"),
-                        dominant_events=analysis_event_meta.get("dominant_events"),
+                        **report_helpers.trader_report_kwargs(chunk, analysis_event_meta),
                     )
                     # Trader is the terminal node; the run ends here.
                     analysis_info["current_agents"] = []
