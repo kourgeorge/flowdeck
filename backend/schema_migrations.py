@@ -24,6 +24,14 @@ def migrate(engine):
             _migrate_v1(conn)
         if not conn.execute(text("SELECT 1 FROM schema_versions WHERE version=2")).scalar():
             _migrate_v2(conn)
+        # A brand-new table touches no existing rows, so an idempotent CREATE is enough and
+        # needs no version row. init_db's create_all normally makes it first; this covers
+        # callers that run migrate() against an older database on its own.
+        conn.exec_driver_sql(
+            "CREATE TABLE IF NOT EXISTS event_monitor_checks ("
+            "ticker VARCHAR(32) NOT NULL PRIMARY KEY, "
+            "last_checked_at DATETIME NOT NULL)"
+        )
 
 
 def _migrate_v2(conn):
