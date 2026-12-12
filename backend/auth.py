@@ -68,17 +68,52 @@ def verify_password(plain: str, hashed: str) -> bool:
 def create_access_token(subject: str) -> str:
     validate_auth_configuration()
     expire = datetime.now(timezone.utc) + timedelta(minutes=JWT_EXPIRE_MINUTES)
-    to_encode = {"sub": subject, "exp": expire}
+    # iat lets a password change cut off tokens issued before it (see
+    # token_issued_after_password_change). Whole seconds, as JWT expects.
+    issued_at = int(datetime.now(timezone.utc).timestamp())
+    to_encode = {"sub": subject, "exp": expire, "iat": issued_at}
     return jwt.encode(to_encode, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 
-def decode_token(token: str) -> Optional[str]:
+def decode_token_claims(token: str) -> Optional[dict]:
     validate_auth_configuration()
     try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        return payload.get("sub")
+        return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
     except PyJWTError:
         return None
+
+
+def decode_token(token: str) -> Optional[str]:
+    payload = decode_token_claims(token)
+    return payload.get("sub") if payload else None
+
+
+# iat is whole seconds while password_changed_at keeps microseconds, so the
+# token PATCH /me hands back right after the change can carry an iat up to a
+# second "before" the change. Without this slack it would be refused at once.
+PASSWORD_CHANGE_CLOCK_SLACK_SECONDS = 1
+
+
+def token_issued_after_password_change(user: User, token: str) -> bool:
+    """False when the login token was made before the user's last password change.
+
+    auth_subject stays the same across a password change (API keys and PayPal
+    orders are tied to it), so without this check a stolen token kept working
+    for its full 7 days after the owner changed the password. Users who never
+    changed their password (password_changed_at is NULL) keep all tokens,
+    including old ones without iat, so shipping this logs nobody out.
+    """
+    changed_at = getattr(user, "password_changed_at", None)
+    if changed_at is None:
+        return True
+    payload = decode_token_claims(token) or {}
+    iat = payload.get("iat")
+    # bool is an int subclass; a forged-looking True/False iat is not a time.
+    if not isinstance(iat, (int, float)) or isinstance(iat, bool):
+        return False
+    if changed_at.tzinfo is None:
+        changed_at = changed_at.replace(tzinfo=timezone.utc)
+    return iat + PASSWORD_CHANGE_CLOCK_SLACK_SECONDS >= changed_at.timestamp()
 
 
 def get_current_user_optional(
@@ -123,7 +158,10 @@ def get_current_user_optional(
     sub = decode_token(token)
     if not sub:
         return None
-    return db.query(User).filter(User.auth_subject == sub).first()
+    user = db.query(User).filter(User.auth_subject == sub).first()
+    if not user or not token_issued_after_password_change(user, token):
+        return None
+    return user
 
 
 def get_current_user(

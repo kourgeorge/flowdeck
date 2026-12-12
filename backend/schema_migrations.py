@@ -20,33 +20,47 @@ def migrate(engine):
                 VALUES (:name, COALESCE((SELECT MAX(id) FROM "{table}"), 0))
                 ON CONFLICT(name) DO UPDATE SET last_id=MAX(last_id, excluded.last_id)
             '''), {'name': table})
-        if conn.execute(text("SELECT 1 FROM schema_versions WHERE version=1")).scalar():
-            return
-        columns = {table: {c['name'] for c in inspect(conn).get_columns(table)}
-                   for table in ('users', 'api_keys', 'usage')}
-        if 'auth_subject' not in columns['users']:
-            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN auth_subject VARCHAR(64)")
-        for (user_id,) in conn.execute(text("SELECT id FROM users WHERE auth_subject IS NULL")):
-            conn.execute(text("UPDATE users SET auth_subject=:subject WHERE id=:id"),
-                         {'subject': secrets.token_urlsafe(32), 'id': user_id})
-        conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_users_auth_subject ON users(auth_subject)")
-        if 'user_subject' not in columns['api_keys']:
-            conn.exec_driver_sql("ALTER TABLE api_keys ADD COLUMN user_subject VARCHAR(64)")
-        # Unbound legacy keys cannot be safely attributed after historical ID reuse.
-        conn.exec_driver_sql("UPDATE api_keys SET is_active=0 WHERE user_subject IS NULL")
-        if 'operation_key' not in columns['usage']:
-            conn.exec_driver_sql("ALTER TABLE usage ADD COLUMN operation_key VARCHAR(255)")
-        conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_usage_operation_key ON usage(operation_key)")
-        # Purge truly orphaned records left by old connections without FK enforcement.
-        # Parent deletion cascades to their dependents now that enforcement is enabled.
-        from database import Base
-        for table in reversed(Base.metadata.sorted_tables):
-            for fk in table.foreign_keys:
-                parent = fk.column.table.name
-                column = fk.parent.name
-                predicate = f'"{column}" IS NOT NULL AND "{column}" NOT IN (SELECT "{fk.column.name}" FROM "{parent}")'
-                if fk.ondelete == 'SET NULL':
-                    conn.exec_driver_sql(f'UPDATE "{table.name}" SET "{column}"=NULL WHERE {predicate}')
-                else:
-                    conn.exec_driver_sql(f'DELETE FROM "{table.name}" WHERE {predicate}')
-        conn.exec_driver_sql("INSERT INTO schema_versions(version) VALUES (1)")
+        if not conn.execute(text("SELECT 1 FROM schema_versions WHERE version=1")).scalar():
+            _migrate_v1(conn)
+        if not conn.execute(text("SELECT 1 FROM schema_versions WHERE version=2")).scalar():
+            _migrate_v2(conn)
+
+
+def _migrate_v2(conn):
+    # NULL for everyone: no one has changed a password under the new rule yet,
+    # so every existing login token keeps working after the upgrade.
+    columns = {c['name'] for c in inspect(conn).get_columns('users')}
+    if 'password_changed_at' not in columns:
+        conn.exec_driver_sql("ALTER TABLE users ADD COLUMN password_changed_at DATETIME")
+    conn.exec_driver_sql("INSERT INTO schema_versions(version) VALUES (2)")
+
+
+def _migrate_v1(conn):
+    columns = {table: {c['name'] for c in inspect(conn).get_columns(table)}
+               for table in ('users', 'api_keys', 'usage')}
+    if 'auth_subject' not in columns['users']:
+        conn.exec_driver_sql("ALTER TABLE users ADD COLUMN auth_subject VARCHAR(64)")
+    for (user_id,) in conn.execute(text("SELECT id FROM users WHERE auth_subject IS NULL")):
+        conn.execute(text("UPDATE users SET auth_subject=:subject WHERE id=:id"),
+                     {'subject': secrets.token_urlsafe(32), 'id': user_id})
+    conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_users_auth_subject ON users(auth_subject)")
+    if 'user_subject' not in columns['api_keys']:
+        conn.exec_driver_sql("ALTER TABLE api_keys ADD COLUMN user_subject VARCHAR(64)")
+    # Unbound legacy keys cannot be safely attributed after historical ID reuse.
+    conn.exec_driver_sql("UPDATE api_keys SET is_active=0 WHERE user_subject IS NULL")
+    if 'operation_key' not in columns['usage']:
+        conn.exec_driver_sql("ALTER TABLE usage ADD COLUMN operation_key VARCHAR(255)")
+    conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS uq_usage_operation_key ON usage(operation_key)")
+    # Purge truly orphaned records left by old connections without FK enforcement.
+    # Parent deletion cascades to their dependents now that enforcement is enabled.
+    from database import Base
+    for table in reversed(Base.metadata.sorted_tables):
+        for fk in table.foreign_keys:
+            parent = fk.column.table.name
+            column = fk.parent.name
+            predicate = f'"{column}" IS NOT NULL AND "{column}" NOT IN (SELECT "{fk.column.name}" FROM "{parent}")'
+            if fk.ondelete == 'SET NULL':
+                conn.exec_driver_sql(f'UPDATE "{table.name}" SET "{column}"=NULL WHERE {predicate}')
+            else:
+                conn.exec_driver_sql(f'DELETE FROM "{table.name}" WHERE {predicate}')
+    conn.exec_driver_sql("INSERT INTO schema_versions(version) VALUES (1)")

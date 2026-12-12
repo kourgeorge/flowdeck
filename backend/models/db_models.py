@@ -39,6 +39,8 @@ class User(Base):
     google_id = Column(String(255), nullable=True, unique=True, index=True)  # Google user ID
     token_balance = Column(Integer, nullable=False, default=1000)
     is_admin = Column(Boolean, nullable=False, default=False)
+    # Naive UTC. Login tokens issued before this are refused (auth.py).
+    password_changed_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
 
