@@ -327,7 +327,7 @@ def get_ticker_event_summary(
             interval=history_interval,
         )
         if not resolved_bars:
-            # The daily brief and stocks discovery load history in bulk and pass
+            # The daily brief loads history in bulk and passes
             # `ohlcv_history.get(t) or []`, so a ticker whose bulk load failed arrives
             # here as an empty list. Scoring that 0.0 would present it as quiet.
             raise _EventDataUnavailable("Price history could not be loaded: no bars provided.")

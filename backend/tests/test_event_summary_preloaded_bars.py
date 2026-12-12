@@ -1,6 +1,6 @@
 """Empty preloaded price history must read as "unavailable", same as a failed fetch.
 
-The daily brief and stocks discovery load history in bulk and pass
+The daily brief loads history in bulk and passes
 `ohlcv_history.get(t) or []`, so a ticker whose bulk load failed arrived as an empty
 list and scored 0.0, which looked like a quiet ticker.
 """
@@ -12,7 +12,6 @@ from datetime import date, timedelta
 from ai_engine.briefing_agent import agents as brief_agents
 from ai_engine.briefing_agent.state import DigestContext
 from ai_engine.processing import service
-from ai_engine.stocks_discovery import deterministic
 
 
 def _quiet_bars(n: int = 60):
@@ -101,30 +100,3 @@ def test_brief_ticker_context_says_unavailable_not_quiet():
     assert "unavailable" in text.lower()
     assert "Deterministic event score: 0" not in text
 
-
-def test_discovery_ranking_handles_none_score(monkeypatch):
-    scores = {"AAA": None, "BBB": 2.5, "CCC": 0.0}
-
-    def fake_summary(fetcher, ticker, **kwargs):
-        score = scores[ticker]
-        if score is None:
-            return service._unavailable_summary(ticker, "Price history could not be loaded: no bars provided.")
-        return service.TickerEventSummary(ticker=ticker, event_score=score)
-
-    monkeypatch.setattr(deterministic, "get_ticker_event_summary", fake_summary)
-    for name in ("_load_ohlcv_history", "_load_future_events", "_load_insider_transactions", "_load_rsi_maps"):
-        monkeypatch.setattr(deterministic, name, lambda *a, **k: {})
-
-    class _Fetcher:
-        def get_company_info_batch(self, tickers):
-            return {}
-
-        def get_quotes_batch(self, tickers):
-            return {}
-
-    top, summaries, _info = deterministic._score_tickers_by_event_activity(
-        ["AAA", "BBB", "CCC"], _Fetcher(), "2026-03-01"
-    )
-
-    assert top == ["BBB"]
-    assert summaries["AAA"].event_score is None

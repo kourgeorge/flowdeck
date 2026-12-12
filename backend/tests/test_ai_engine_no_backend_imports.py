@@ -9,7 +9,8 @@ briefs and subscriptions, the chat's subscription/memory tools): the backend now
 those lookups in. The guard used to check only "services" and "backend", which missed
 "models" because backend/ is on sys.path; it now checks every backend top-level package.
 T-91 pointed the chat events tool at ai_engine.processing instead of backend's
-`processing` re-export, and added "processing" to the guard.
+`processing` re-export, and added "processing" to the guard. T-306 deleted the unused
+stocks discovery package.
 """
 
 from __future__ import annotations
@@ -126,57 +127,6 @@ def test_risk_profiler_http_failure_gives_empty(monkeypatch):
     monkeypatch.setattr(info_service_client, "_get", boom)
     assert prp._fetch_company_info_from_service("AAA") == {}
     assert prp._fetch_extended_info_from_service("AAA") == {}
-
-
-# --- stocks_discovery: in the backend process, fetcher + loader injected ---
-
-
-def test_stocks_discovery_refuses_without_fetcher():
-    from ai_engine.stocks_discovery import run_stocks_discovery
-
-    with pytest.raises(ValueError):
-        run_stocks_discovery(1, "2026-11-16", None)
-
-
-def test_stocks_discovery_passes_platform_reports_loader(monkeypatch):
-    from ai_engine.stocks_discovery import runner
-
-    seen: dict = {}
-
-    class _Stop(Exception):
-        pass
-
-    def fake_build(**kwargs):
-        seen.update(kwargs)
-        raise _Stop
-
-    monkeypatch.setattr(runner, "build_digest_context", fake_build)
-    loader = lambda t: ({}, None)  # noqa: E731
-    tickers_loader = lambda uid, db: []  # noqa: E731
-    fetcher = object()
-    with pytest.raises(_Stop):
-        runner.run_stocks_discovery(
-            1, "2026-11-16", None, fetcher=fetcher, platform_reports_loader=loader,
-            portfolio_tickers_loader=tickers_loader,
-        )
-    assert seen["fetcher"] is fetcher
-    assert seen["platform_reports_loader"] is loader
-    assert seen["portfolio_tickers_loader"] is tickers_loader
-
-
-def test_backend_stocks_discovery_entry_injects_dependencies(monkeypatch):
-    import ai_engine.stocks_discovery as sd
-    from services import digest_service, info_fetcher
-
-    seen: dict = {}
-    sentinel = object()
-    monkeypatch.setattr(info_fetcher, "get_info_fetcher", lambda: sentinel)
-    monkeypatch.setattr(sd, "run_stocks_discovery", lambda *a, **k: seen.update(k) or "ok")
-
-    assert digest_service.run_stocks_discovery_for_user(1, "2026-11-16", None) == "ok"
-    assert seen["fetcher"] is sentinel
-    assert seen["platform_reports_loader"] is digest_service.load_platform_reports_for_ticker
-    assert seen["portfolio_tickers_loader"] is digest_service.load_portfolio_tickers
 
 
 # --- chat user_context: in the backend process, uses the startup data gateway ---

@@ -1,6 +1,6 @@
 """Event layer: deterministic ticker events and their digest projection.
 
-Lives in ai_engine because the brief and stocks discovery use it and ai_engine may not
+Lives in ai_engine because the brief uses it and ai_engine may not
 import backend code. backend.processing re-exports it and plugs in the backend cache.
 """
 

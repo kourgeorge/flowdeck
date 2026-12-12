@@ -136,7 +136,7 @@ flowchart TB
             PDRGraph --> InterpretQ --> Plan --> LoadReports --> RiskAnalyze --> Research --> ExtractEv --> Synthesize --> QA --> Deliver
         end
 
-        subgraph BriefingAgent["Daily Brief / Stocks Discovery\n(ai_engine/briefing_agent/ + ai_engine/stocks_discovery/)"]
+        subgraph BriefingAgent["Daily Brief\n(ai_engine/briefing_agent/)"]
             direction LR
             DigestRunner["run_digest\n(briefing_agent/runner.py)"]
             FocusSelector["focus_selector agent"]
@@ -286,9 +286,9 @@ START → interpret_query → plan → load_existing_reports → analyze_portfol
 
 ---
 
-### 5. Daily Brief / Stocks Discovery (`ai_engine/briefing_agent/` + `ai_engine/stocks_discovery/`)
+### 5. Daily Brief (`ai_engine/briefing_agent/`)
 
-Non-graph sequential pipeline. The daily brief is invoked by `DigestService` via `/api/digest/*`. Stocks Discovery exists in code, but it is not wired to any endpoint yet: nothing calls `run_stocks_discovery_for_user`.
+Non-graph sequential pipeline. The daily brief is invoked by `DigestService` via `/api/digest/*`.
 
 **Pipeline steps:**
 
@@ -347,5 +347,4 @@ Supports `daily` and `weekly` span types; any other value is rejected with 422.
 - **Stock Deep Research**: Supervisor-researcher multi-agent for deep per-stock research. Separate from TradingAgents.
 - **Portfolio Deep Research**: Sequential 9-step pipeline for portfolio-level deep analysis.
 - **Briefing Agent**: Sequential LLM pipeline for daily/weekly market briefs. Persists to SQLite.
-- **Stocks Discovery**: Exists in `ai_engine/stocks_discovery/` but is not wired to any endpoint yet.
 - **Persistence**: SQLite DB (users, chat, executions, billing, reports as `Report` rows); optional `stocks.json` for search.
