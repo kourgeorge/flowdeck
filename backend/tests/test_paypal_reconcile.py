@@ -11,6 +11,7 @@ from unittest.mock import Mock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from paypalrestsdk import exceptions as paypalrestsdk_exceptions
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
@@ -349,17 +350,106 @@ def test_execute_pending_sale_returns_pending(runtime, monkeypatch):
         assert token_service.get_balance_from_ledger(1, db) == 500
 
 
-def test_execute_capture_timeout_not_yet_approved_returns_pending(runtime, monkeypatch):
+NOT_CAPTURED_DETAIL = ("We couldn't confirm your payment with PayPal yet. Please wait a moment while we "
+                       "retry; you have not been charged until this succeeds.")
+
+
+def test_execute_capture_error_not_yet_approved_returns_retryable_503(runtime, monkeypatch):
+    # A refused connection PayPal never saw: the payment stays 'created', and
+    # reconcile never captures, so the buyer must not be told "received".
     _add_order(runtime)
     payment = _fake_payment(runtime.subject, state='created', sale_state=None)
-    payment.execute = Mock(side_effect=TimeoutError('read timed out'))
+    payment.execute = Mock(side_effect=ConnectionError('connection refused'))
     monkeypatch.setattr(service.paypalrestsdk.Payment, 'find', lambda _id: payment)
+
+    response = _execute(_client(runtime))
+
+    assert response.status_code == 503, response.text
+    assert response.headers['Retry-After'] == '5'
+    assert response.json() == {'status': 'retry', 'detail': NOT_CAPTURED_DETAIL}
+    assert 'received' not in response.text.lower()
+    assert _order(runtime).status == 'created'
+    assert _purchase_count(runtime) == 0
+
+
+def test_execute_retry_after_capture_error_credits_once(runtime, monkeypatch):
+    _add_order(runtime)
+    payment = _fake_payment(runtime.subject, state='created', sale_state=None)
+    payment.execute = Mock(side_effect=ConnectionError('connection refused'))
+    monkeypatch.setattr(service.paypalrestsdk.Payment, 'find', lambda _id: payment)
+    client = _client(runtime)
+
+    assert _execute(client).status_code == 503
+
+    # The browser retries and this time PayPal applies the capture.
+    captured = _fake_payment(runtime.subject)
+
+    def execute(_body):
+        monkeypatch.setattr(service.paypalrestsdk.Payment, 'find', lambda _id: captured)
+        return True
+    payment.execute = Mock(side_effect=execute)
+
+    response = _execute(client)
+    assert response.status_code == 200, response.text
+    assert response.json()['tokens_credited'] == 500
+    # A further retry (e.g. a double-fired timer) must not credit again.
+    assert _execute(client).status_code == 200
+    service.reconcile_payments()
+
+    assert payment.execute.call_count == 1
+    assert _order(runtime).status == 'credited'
+    assert _purchase_count(runtime) == 1
+    with runtime.sessions() as db:
+        assert token_service.get_balance_from_ledger(1, db) == 500
+
+
+def test_execute_capture_error_but_approved_with_pending_sale_returns_202(runtime, monkeypatch):
+    _add_order(runtime)
+    before = _fake_payment(runtime.subject, state='created', sale_state=None)
+    before.execute = Mock(side_effect=TimeoutError('read timed out'))
+    after = _fake_payment(runtime.subject, sale_state='pending')
+    lookups = iter([before, after])
+    monkeypatch.setattr(service.paypalrestsdk.Payment, 'find', lambda _id: next(lookups))
 
     response = _execute(_client(runtime))
 
     assert response.status_code == 202, response.text
     assert response.json()['status'] == 'pending'
     assert _order(runtime).status == 'created'
+    assert _purchase_count(runtime) == 0
+
+
+@pytest.mark.parametrize('error', [
+    paypalrestsdk_exceptions.ResourceInvalid(SimpleNamespace(status_code=422, reason='Unprocessable Entity')),
+    paypalrestsdk_exceptions.UnauthorizedAccess(SimpleNamespace(status_code=401, reason='Unauthorized')),
+], ids=['422', '401'])
+def test_execute_capture_refused_returns_500_not_pending(runtime, monkeypatch, error):
+    # paypalrestsdk raises for every HTTP error except 400; a clear refusal is
+    # a failure, not "received" and not a reason to retry.
+    _add_order(runtime)
+    payment = _fake_payment(runtime.subject, state='created', sale_state=None)
+    payment.execute = Mock(side_effect=error)
+    monkeypatch.setattr(service.paypalrestsdk.Payment, 'find', lambda _id: payment)
+
+    response = _execute(_client(runtime))
+
+    assert response.status_code == 500, response.text
+    assert response.json()['detail'] == 'Failed to execute payment. Please contact support.'
+    assert 'received' not in response.text.lower()
+    assert 'Retry-After' not in response.headers
+    assert _order(runtime).status == 'created'
+    assert _purchase_count(runtime) == 0
+
+
+def test_execute_paypal_server_error_returns_retryable_503(runtime, monkeypatch):
+    _add_order(runtime)
+    payment = _fake_payment(runtime.subject, state='created', sale_state=None)
+    payment.execute = Mock(side_effect=paypalrestsdk_exceptions.ServerError(SimpleNamespace(status_code=503)))
+    monkeypatch.setattr(service.paypalrestsdk.Payment, 'find', lambda _id: payment)
+
+    response = _execute(_client(runtime))
+
+    assert response.status_code == 503, response.text
     assert _purchase_count(runtime) == 0
 
 

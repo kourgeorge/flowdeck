@@ -5,7 +5,10 @@ from decimal import Decimal
 from datetime import datetime, timedelta
 from models.db_models import PaymentOrder, User
 from sqlalchemy.exc import IntegrityError
+import logging
 import paypalrestsdk
+import requests
+from paypalrestsdk import exceptions as paypal_exceptions
 from sqlalchemy.orm import Session
 from services import token_service
 from config import get_frontend_url
@@ -42,6 +45,31 @@ class PaymentPendingError(Exception):
     reconcile_payments credits it then. Telling that buyer "failed" invites
     support tickets, disputes and a second purchase.
     """
+
+
+class PaymentNotCapturedError(Exception):
+    """The capture call failed and PayPal still shows the payment unapproved.
+
+    The buyer has not been charged and reconcile_payments never captures on
+    its own, so the client must retry /execute rather than wait.
+    """
+
+
+def _capture_outcome_unknown(exc: Exception) -> bool:
+    """True when PayPal may or may not have seen the capture call.
+
+    paypalrestsdk raises for every HTTP error except 400, so a clear refusal
+    (401 bad credentials, 422 PAYMENT_ALREADY_DONE / INSTRUMENT_DECLINED, ...)
+    arrives as an exception too; that one is a real failure, not a reason to
+    ask the buyer to retry. Its ClientError subclasses cover all 4xx answers.
+    """
+    if isinstance(exc, paypal_exceptions.ClientError):
+        return False
+    return isinstance(exc, (paypal_exceptions.ConnectionError,  # incl. ServerError (5xx)
+                            requests.exceptions.Timeout,
+                            requests.exceptions.ConnectionError,
+                            TimeoutError,  # also socket.timeout
+                            ConnectionError))
 
 
 def create_payment(user_id: int, package_id: str, db: Session) -> dict:
@@ -169,19 +197,25 @@ def execute_payment(payment_id: str, payer_id: str, db: Session, *, user_id: int
     order.payer_id = payer_id
     db.commit()
     if payment.state != 'approved':
-        timed_out = False
+        outcome_unknown = False
         try:
             executed = payment.execute({'payer_id': payer_id})
-        except Exception:
-            # A timeout can occur after successful remote capture, so the
-            # outcome is unknown rather than failed.
-            executed, timed_out = False, True
+        except Exception as exc:
+            # Either way the re-check below decides: a timeout can occur after
+            # a successful remote capture, and a 422 PAYMENT_ALREADY_DONE on a
+            # browser retry means an earlier capture did go through.
+            executed, outcome_unknown = False, _capture_outcome_unknown(exc)
+            logging.getLogger(__name__).warning(
+                "PayPal capture for %s raised %s (outcome %s)", payment_id, type(exc).__name__,
+                "unknown" if outcome_unknown else "refused")
         payment = paypalrestsdk.Payment.find(payment_id)
         if not executed and payment.state != 'approved':
-            if timed_out:
-                # PayPal may still finish the capture; reconcile credits the
-                # order if it turns 'approved', and never executes it itself.
-                raise PaymentPendingError("Payment capture timed out; reconciliation will retry")
+            if outcome_unknown:
+                # PayPal never applied the capture (e.g. a refused connection
+                # it never saw), so the buyer is not charged. reconcile never
+                # executes a sale, so only a retried /execute can finish it;
+                # answering "pending" here left the order unpaid forever.
+                raise PaymentNotCapturedError("Payment capture did not reach PayPal; retry /execute")
             raise RuntimeError("Payment is not captured; retry payment confirmation")
     return _credit_captured_payment(payment, order, db)
 
@@ -190,7 +224,6 @@ def reconcile_payments():
     """Recover pending credits. Never initiate an unapproved remote sale."""
     if not PAYPAL_CLIENT_ID or not PAYPAL_CLIENT_SECRET:
         return
-    import logging
     from database import SessionLocal
     with SessionLocal() as db:
         ids = [row[0] for row in db.query(PaymentOrder.payment_id)

@@ -15,6 +15,11 @@ router = APIRouter(prefix="/api/payments", tags=["payments"])
 logger = logging.getLogger(__name__)
 
 PENDING_DETAIL = "Payment received; your tokens will be added within a few minutes."
+# Only used while PayPal still shows the payment unapproved, i.e. not captured,
+# so "not charged" is true; once it is approved the 202/200 paths take over.
+NOT_CAPTURED_DETAIL = ("We couldn't confirm your payment with PayPal yet. Please wait a moment while we "
+                       "retry; you have not been charged until this succeeds.")
+NOT_CAPTURED_RETRY_AFTER_SECONDS = 5
 
 
 class CreatePaymentRequest(BaseModel):
@@ -47,6 +52,8 @@ async def create_payment(
     202: {"description": "Paid, but PayPal has not settled the sale yet; tokens are credited "
                          "automatically by reconciliation. Body: {\"status\": \"pending\", \"detail\": ...}"},
     400: {"description": "The payment does not match the signed-in account, package or amount."},
+    503: {"description": "The capture call failed and PayPal has not applied it; the buyer is not "
+                         "charged. Retry /execute after the Retry-After header."},
 })
 async def execute_payment(
     payment_id: str = Query(...),
@@ -62,6 +69,11 @@ async def execute_payment(
     except paypal_service.PaymentPendingError:
         # Not a failure: reconcile_payments credits the order once PayPal settles.
         return JSONResponse(status_code=202, content={"status": "pending", "detail": PENDING_DETAIL})
+    except paypal_service.PaymentNotCapturedError:
+        # reconcile_payments never captures, so the client must retry /execute.
+        logger.warning("PayPal capture not applied for %s; client should retry", payment_id)
+        return JSONResponse(status_code=503, content={"status": "retry", "detail": NOT_CAPTURED_DETAIL},
+                            headers={"Retry-After": str(NOT_CAPTURED_RETRY_AFTER_SECONDS)})
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception:
