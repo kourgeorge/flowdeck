@@ -34,6 +34,16 @@ TOKEN_PACKAGES = {
 }
 
 
+class PaymentPendingError(Exception):
+    """The buyer paid (or may have paid) but PayPal has not settled the sale yet.
+
+    Kept apart from ValueError, which means a real mismatch: a sale held for
+    PayPal fraud review or an eCheck clears on its own minutes later, and
+    reconcile_payments credits it then. Telling that buyer "failed" invites
+    support tickets, disputes and a second purchase.
+    """
+
+
 def create_payment(user_id: int, package_id: str, db: Session) -> dict:
     """Create a PayPal payment and return approval URL."""
     # Check if PayPal is configured
@@ -123,7 +133,13 @@ def _credit_captured_payment(payment, order, db: Session):
     # Approval alone does not prove that the sale has settled.
     sales = [r.sale for r in (getattr(payment.transactions[0], 'related_resources', None) or [])
              if getattr(r, 'sale', None)]
-    if payment.state != 'approved' or len(sales) != 1 or sales[0].state != 'completed':
+    if payment.state != 'approved' or len(sales) != 1:
+        raise ValueError("Payment has not completed; reconciliation will retry")
+    if sales[0].state == 'pending':
+        # Fraud review / eCheck: the order stays 'created' and only
+        # reconcile_payments credits it once PayPal marks the sale completed.
+        raise PaymentPendingError("Sale is pending at PayPal; reconciliation will credit it")
+    if sales[0].state != 'completed':
         raise ValueError("Payment has not completed; reconciliation will retry")
     if sales[0].amount.currency != order.currency or Decimal(sales[0].amount.total) != Decimal(order.amount):
         raise ValueError("Captured amount does not match order")
@@ -153,12 +169,19 @@ def execute_payment(payment_id: str, payer_id: str, db: Session, *, user_id: int
     order.payer_id = payer_id
     db.commit()
     if payment.state != 'approved':
+        timed_out = False
         try:
             executed = payment.execute({'payer_id': payer_id})
         except Exception:
-            executed = False  # a timeout can occur after successful remote capture
+            # A timeout can occur after successful remote capture, so the
+            # outcome is unknown rather than failed.
+            executed, timed_out = False, True
         payment = paypalrestsdk.Payment.find(payment_id)
         if not executed and payment.state != 'approved':
+            if timed_out:
+                # PayPal may still finish the capture; reconcile credits the
+                # order if it turns 'approved', and never executes it itself.
+                raise PaymentPendingError("Payment capture timed out; reconciliation will retry")
             raise RuntimeError("Payment is not captured; retry payment confirmation")
     return _credit_captured_payment(payment, order, db)
 

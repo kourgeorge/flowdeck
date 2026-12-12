@@ -306,6 +306,59 @@ class TestWatchlistUpdates(unittest.TestCase):
         gone_calls = [c for c in self.gateway.get_historical.call_args_list if c.args[0] == "GONE"]
         self.assertEqual(len(gone_calls), 1)
 
+    def _run_with_real_research(self, get_news):
+        """AAPL and SMLL both move; only AAPL has news. Uses the real research_article."""
+        self.db.query(Subscription).delete()
+        self.db.add_all([Subscription(user_id=1, ticker="AAPL", email_updates=True),
+                         Subscription(user_id=1, ticker="SMLL", email_updates=True)])
+        self.db.commit()
+        self.gateway.get_news.side_effect = get_news
+        model = Mock()
+        model.invoke.return_value = SimpleNamespace(content="Research notes.")
+        model.with_structured_output.return_value.invoke.return_value = service.WatchlistArticle.model_validate(ARTICLE)
+        with patch("ai_engine.llm_provider.get_llm", return_value=model), \
+             patch("ai_engine.tradingagents.agents.utils.article_fetcher.enrich_articles_with_content"):
+            result = service.run_watchlist_updates(self.db, now=self.now, gateway=self.gateway,
+                                                  researcher=service.research_article, sender=self.sender)
+        return result, model
+
+    def _assert_only_aapl_covered(self, result, model):
+        self.assertEqual(result["sent"], 1)
+        model.invoke.assert_called_once()
+        prompt = model.invoke.call_args.args[0][1].content
+        context = json.loads(prompt[prompt.index("{"):])
+        self.assertEqual([e["move"]["ticker"] for e in context["evidence"]], ["AAPL"])
+        article = self.sender.call_args.args[1]
+        self.assertEqual([s["url"] for s in article["sources"]], ["https://example.com/aapl"])
+        self.assertEqual(article["covered_tickers"], ["AAPL"])
+        self.assertEqual([m["ticker"] for m in self.sender.call_args.args[2]], ["AAPL"])
+        row = self.db.query(WatchlistUpdate).one()
+        self.assertEqual(row.status, "sent")
+        self.assertEqual([m["ticker"] for m in json.loads(row.moves_json)], ["AAPL"])
+
+    AAPL_NEWS = {"articles": [{"title": "Apple update", "summary": "Apple said something.",
+                               "link": "https://example.com/aapl"}]}
+
+    def test_one_ticker_without_news_does_not_block_others(self):
+        result, model = self._run_with_real_research(
+            lambda ticker, **_: self.AAPL_NEWS if ticker == "AAPL" else {"articles": []})
+        self._assert_only_aapl_covered(result, model)
+
+    def test_news_error_for_one_ticker_does_not_block_others(self):
+        def get_news(ticker, **_):
+            if ticker == "SMLL":
+                raise ConnectionError("news feed timed out")
+            return self.AAPL_NEWS
+        result, model = self._run_with_real_research(get_news)
+        self._assert_only_aapl_covered(result, model)
+
+    def test_no_news_for_any_ticker_fails_and_retries(self):
+        result, model = self._run_with_real_research(lambda ticker, **_: {"articles": []})
+        self.assertEqual(result["failed"], 1)
+        self.assertEqual(self.db.query(WatchlistUpdate).one().status, "failed")
+        model.invoke.assert_not_called()
+        self.sender.assert_not_called()
+
 
 class TestResearchAndEmail(unittest.TestCase):
     def test_two_pass_analysis_reads_articles_and_keeps_verified_sources(self):

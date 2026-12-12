@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from typing import Optional
@@ -26,7 +27,7 @@ from models.schemas import (
     HistoricalAnalysis,
 )
 from ai_engine.report_meta import pick_recommendation_meta
-from api_docs import quote_provider_unavailable_error
+from api_docs import TICKER_LIST_MAX, TICKER_LIST_RESPONSES, quote_provider_unavailable_error
 from data_layer import get_data_gateway
 from data_layer.vendors.quote import QuoteProviderUnavailable
 from services import token_service
@@ -41,6 +42,40 @@ from processing import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/tickers", tags=["Ticker Pages"])
+
+# These list routes are public; without a cap one logged-out request carrying
+# thousands of symbols fanned out to thousands of Yahoo quote/profile calls and
+# tied up the 4 shared event warm-up threads, getting us rate-limited for all users.
+# The frontend sends subscription lists in chunks of this size.
+MAX_TICKERS_PER_REQUEST = TICKER_LIST_MAX
+# Same symbol rule as /api/analyses/start and subscriptions.
+_TICKER_RE = re.compile(r"[A-Z0-9.^=-]{1,32}")
+
+
+def _parse_ticker_list(tickers: str) -> list[str]:
+    """Split a comma-separated tickers query into a clean, capped list.
+
+    Strips, upper-cases, drops empties and de-duplicates (keeping order) before
+    counting, so "AAPL,,aapl" counts as one. Raises 422 on a bad symbol or when
+    more than MAX_TICKERS_PER_REQUEST remain, before any loader runs.
+    """
+    result: list[str] = []
+    seen: set[str] = set()
+    for raw in tickers.split(","):
+        ticker = raw.strip().upper()
+        if not ticker or ticker in seen:
+            continue
+        if not _TICKER_RE.fullmatch(ticker):
+            # Echo at most 32 chars so a huge junk item can't bloat the error.
+            raise HTTPException(status_code=422, detail=f"Invalid ticker symbol: {ticker[:32]!r}")
+        seen.add(ticker)
+        result.append(ticker)
+        if len(result) > MAX_TICKERS_PER_REQUEST:
+            raise HTTPException(
+                status_code=422,
+                detail=f"At most {MAX_TICKERS_PER_REQUEST} tickers per request",
+            )
+    return result
 
 
 def _normalize_confidence(value: object) -> Optional[float]:
@@ -93,7 +128,7 @@ def _get_ticker_widgets_sync(
     major_set: set[str] = set()
     total_count: Optional[int] = None
     if tickers:
-        ticker_list = [t.strip().upper() for t in tickers.split(",")]
+        ticker_list = _parse_ticker_list(tickers)
     else:
         report_date = date or datetime.now().strftime("%Y-%m-%d")
         recent_window_days = recent_days if recent_days and recent_days > 1 else None
@@ -287,13 +322,7 @@ def _get_ticker_widgets_sync(
 def _get_ticker_event_summaries_sync(tickers: str) -> TickerEventSummariesResponse:
     """Batch-load deterministic event summaries for list views."""
     gw = get_data_gateway()
-    ticker_list: list[str] = []
-    seen: set[str] = set()
-    for ticker in tickers.split(","):
-        ticker_upper = ticker.strip().upper()
-        if ticker_upper and ticker_upper not in seen:
-            ticker_list.append(ticker_upper)
-            seen.add(ticker_upper)
+    ticker_list = _parse_ticker_list(tickers)
 
     if not ticker_list:
         return TickerEventSummariesResponse(summaries={})
@@ -353,13 +382,7 @@ def _get_ticker_event_summaries_sync(tickers: str) -> TickerEventSummariesRespon
 def _get_ticker_event_details_sync(tickers: str) -> TickerEventDetailsResponse:
     """Batch-load full deterministic event details (including the event list) for views like Portfolio Pulse."""
     gw = get_data_gateway()
-    ticker_list: list[str] = []
-    seen: set[str] = set()
-    for ticker in tickers.split(","):
-        ticker_upper = ticker.strip().upper()
-        if ticker_upper and ticker_upper not in seen:
-            ticker_list.append(ticker_upper)
-            seen.add(ticker_upper)
+    ticker_list = _parse_ticker_list(tickers)
 
     if not ticker_list:
         return TickerEventDetailsResponse(summaries={})
@@ -552,9 +575,9 @@ def _get_ticker_page_sync(ticker: str, include_cost: bool = False) -> TickerPage
     )
 
 
-@router.get("/widgets", response_model=WidgetsResponse)
+@router.get("/widgets", response_model=WidgetsResponse, responses=TICKER_LIST_RESPONSES)
 async def get_ticker_widgets(
-    tickers: Optional[str] = Query(None, description="Comma-separated list of tickers"),
+    tickers: Optional[str] = Query(None, description="Comma-separated list of tickers (at most 100 after de-duplication; each must match [A-Z0-9.^=-]{1,32}, else 422)"),
     date: Optional[str] = Query(None, description="Date (YYYY-MM-DD) for report filter; default today"),
     only_date: bool = Query(False, description="When set with no tickers: return only tickers with reports for the given date (no major-stocks list)"),
     recent_days: Optional[int] = Query(None, ge=1, le=30, description="When only_date: include reports from the last N days ending at date"),
@@ -564,6 +587,14 @@ async def get_ticker_widgets(
     offset: int = Query(0, description="When only_date and limit: pagination offset"),
 ):
     """Get widget data for tickers. Uses cached batch quote fetch for speed. Runs in thread pool (non-blocking)."""
+    if tickers:
+        # Checked here, outside the try below, so a 422 isn't turned into a 500.
+        parsed = _parse_ticker_list(tickers)
+        if not parsed:
+            # e.g. "," -- the caller asked for specific tickers and named none;
+            # don't silently swap in the default major-stocks list.
+            return WidgetsResponse(widgets=[])
+        tickers = ",".join(parsed)
     try:
         return await asyncio.to_thread(
             _get_ticker_widgets_sync,
@@ -582,11 +613,13 @@ async def get_ticker_widgets(
         raise HTTPException(status_code=500, detail="Failed to load widget data")
 
 
-@router.get("/event-summaries", response_model=TickerEventSummariesResponse)
+@router.get("/event-summaries", response_model=TickerEventSummariesResponse, responses=TICKER_LIST_RESPONSES)
 async def get_ticker_event_summaries(
-    tickers: str = Query(..., description="Comma-separated list of tickers"),
+    tickers: str = Query(..., description="Comma-separated list of tickers (at most 100 after de-duplication; each must match [A-Z0-9.^=-]{1,32}, else 422)"),
 ):
     """Batch deterministic event summaries for list views. Loaded lazily by the recent tab."""
+    # Checked here, outside the try below, so a 422 isn't turned into a 500.
+    tickers = ",".join(_parse_ticker_list(tickers))
     try:
         return await asyncio.to_thread(_get_ticker_event_summaries_sync, tickers)
     except Exception:
@@ -595,11 +628,13 @@ async def get_ticker_event_summaries(
         raise HTTPException(status_code=500, detail="Failed to load event summaries")
 
 
-@router.get("/events-batch", response_model=TickerEventDetailsResponse)
+@router.get("/events-batch", response_model=TickerEventDetailsResponse, responses=TICKER_LIST_RESPONSES)
 async def get_ticker_event_details_batch(
-    tickers: str = Query(..., description="Comma-separated list of tickers"),
+    tickers: str = Query(..., description="Comma-separated list of tickers (at most 100 after de-duplication; each must match [A-Z0-9.^=-]{1,32}, else 422)"),
 ):
     """Batch full deterministic event details (event list included) for views that render a portfolio's events at once."""
+    # Checked here, outside the try below, so a 422 isn't turned into a 500.
+    tickers = ",".join(_parse_ticker_list(tickers))
     try:
         return await asyncio.to_thread(_get_ticker_event_details_sync, tickers)
     except Exception:
