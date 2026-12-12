@@ -103,7 +103,7 @@ told to check for new endpoints or behavior changes.
 Two credential types, both sent as `Authorization: Bearer <token>`. Most routes accept either.
 
 - **JWT** -- returned by `POST /api/auth/register` or `/api/auth/login` as `access_token`.
-  HS256, expires after 7 days, the subject (`sub`) is an opaque identifier. Do not parse it. Use `user_id` from the login response instead.
+  HS256, expires after 7 days (or earlier, when the password is changed -- see below), the subject (`sub`) is an opaque identifier. Do not parse it. Use `user_id` from the login response instead.
 - **API key** -- created via `POST /api/api-keys`, shown once as `fd_live_` followed by 43
   URL-safe base64 characters (51 characters total). Use it like a JWT on the same
   header -- not `X-API-Key`. It does not work on the analysis WebSocket, which takes a JWT only.
@@ -116,12 +116,17 @@ API keys, the account, or admin account changes."}`. They are: `POST /api/api-ke
 `DELETE /api/api-keys/{key_id}`, `PATCH /api/api-keys/{key_id}/activate`,
 `DELETE /api/auth/account`, and `PATCH /api/me`. Log in and use the JWT for these.
 
+Changing the password with `PATCH /api/me` signs out every JWT made before the change, including
+the one that sent the request: those get `401` afterwards. The reply carries a fresh `access_token`;
+switch to it. API keys keep working. A name-only change returns `"access_token": null`.
+
 ### Why a 401 is ambiguous
 
 A missing `Authorization` header, an expired JWT, a revoked API key, and a malformed key all
 return the identical `401 {"detail": "Not authenticated"}`. There's no way to tell them apart
 from the response -- re-authenticate (re-login or re-issue a key) rather than branching on the
-error message.
+error message. A login JWT made before a password change also gets this `401` -- see the
+password-change note above and switch to the `access_token` that `PATCH /api/me` returned.
 
 ### Optional auth
 
