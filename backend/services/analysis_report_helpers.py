@@ -13,7 +13,7 @@ cache) are plain parameters, so callers bind them with functools.partial.
 import logging
 import sys
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from ai_engine.tradingagents.agents.utils.trace_utils import sort_agent_steps
 
@@ -100,6 +100,53 @@ def build_report_json(
         meta["key_takeaways"] = [str(t or "").strip() for t in key_takeaways_list[:5] if t]
     meta.update({k: v for k, v in extra.items() if v is not None})
     return {"metadata": meta, "content": content or ""}
+
+
+def build_investment_plan_metadata(
+    chunk: Dict[str, Any],
+    content,
+    takeaways,
+    quote_meta: Optional[Dict[str, Any]],
+    *,
+    analysis_date,
+    generated_at,
+    models_used,
+) -> Tuple[Optional[str], Optional[float], Dict[str, Any]]:
+    """Return (recommendation, confidence, flat metadata) for the investment_plan report.
+
+    Both runners used to build this by hand and drifted: the standalone copy never set
+    recommendation_missing_reason (SKILL.md promises it when the call is null) and once
+    saved everything under metadata.metadata (T-301).
+    """
+    quote_meta = quote_meta or {}
+    # The Research Manager's conviction score (1-5) drives confidence.
+    rec_score = chunk.get("recommendation_score")
+    # No HOLD default: when the Research Manager's structured call fails it falls back
+    # to plain text with recommendation=None, and a made-up HOLD would be saved and
+    # emailed as if the model had said it.
+    recommendation = chunk.get("recommendation") or chunk.get("trader_recommendation") or None
+    confidence = (rec_score / 5.0) if rec_score is not None else None
+    meta = build_report_json(
+        content, rec_score, "Conviction Score", takeaways,
+        analysis_date=analysis_date,
+        generated_at=generated_at,
+        models_used=models_used,
+        recommendation=recommendation,
+        recommendation_missing_reason="structured_output_failed" if recommendation is None else None,
+        confidence=confidence,
+        expected_return_pct=chunk.get("expected_return_pct"),
+        bear_case_return_pct=chunk.get("bear_case_return_pct"),
+        bull_case_return_pct=chunk.get("bull_case_return_pct"),
+        current_price=quote_meta.get("current_price"),
+        currency=quote_meta.get("currency"),
+    )["metadata"]
+    apply_llm_usage(meta, (chunk.get("report_usage") or {}).get("investment_plan"))
+    meta["resources"] = get_report_resources(chunk, "investment_plan")
+    meta["agent_steps"] = get_report_agent_steps(chunk, "investment_plan")
+    meta["bull_viewpoint"] = chunk.get("bull_summary") or []
+    meta["bear_viewpoint"] = chunk.get("bear_summary") or []
+    meta["neutral_viewpoint"] = chunk.get("neutral_summary") or []
+    return recommendation, confidence, meta
 
 
 def get_analysis_quote_meta(ticker: str) -> Dict[str, Any]:

@@ -1093,45 +1093,23 @@ class AnalysisService:
                         _progress_log("Bull/Bear/Research Manager completed → Trader started")
                 
                 if "investment_plan" in chunk and chunk["investment_plan"] and "investment_plan" not in _written_reports:
-                    bull = chunk.get("bull_summary") or []
-                    bear = chunk.get("bear_summary") or []
-                    neutral = chunk.get("neutral_summary") or []
                     content = chunk["investment_plan"]
                     analysis_info["reports"]["investment_plan"] = content
                     inv_takeaways = _get_or_extract_takeaways("investment_plan", content, chunk)
-                    # Research Manager now emits the authoritative BUY/SELL/HOLD recommendation;
-                    # its conviction score (recommendation_score) drives the confidence.
-                    rec_score = chunk.get("recommendation_score")
-                    # No HOLD default: when the Research Manager's structured call fails it
-                    # falls back to plain text with recommendation=None, and a made-up HOLD
-                    # would be saved and emailed as if the model had said it.
-                    final_rec = chunk.get("recommendation") or chunk.get("trader_recommendation") or None
-                    meta = _build_report_json(content, rec_score, "Conviction Score", inv_takeaways,
-                        recommendation=final_rec,
-                        recommendation_missing_reason=(
-                            "structured_output_failed" if final_rec is None else None
-                        ),
-                        confidence=(rec_score / 5.0) if rec_score is not None else None,
-                        expected_return_pct=chunk.get("expected_return_pct"),
-                        bear_case_return_pct=chunk.get("bear_case_return_pct"),
-                        bull_case_return_pct=chunk.get("bull_case_return_pct"),
-                        current_price=analysis_quote_meta.get("current_price"),
-                        currency=analysis_quote_meta.get("currency"))
-                    data = {**meta, "bull_viewpoint": bull, "bear_viewpoint": bear, "neutral_viewpoint": neutral}
-                    inner = meta.get("metadata", meta)
-                    report_helpers.apply_llm_usage(
-                        inner, (chunk.get("report_usage") or {}).get("investment_plan")
+                    final_rec, final_conf, inv_meta = report_helpers.build_investment_plan_metadata(
+                        chunk, content, inv_takeaways, analysis_quote_meta,
+                        analysis_date=analysis_date,
+                        generated_at=generated_at,
+                        models_used=models_used,
                     )
-                    inner["resources"] = _get_report_resources(chunk, "investment_plan")
-                    inner["agent_steps"] = _get_report_agent_steps(chunk, "investment_plan")
                     _written_reports.add("investment_plan")
                     analysis_info["recommendation"] = final_rec
-                    analysis_info["confidence"] = (rec_score / 5.0) if rec_score is not None else None
+                    analysis_info["confidence"] = final_conf
                     save_report(
                         analysis_info["analysis_run_id"],
                         "investment_plan",
                         content=content,
-                        metadata={**inner, "bull_viewpoint": bull, "bear_viewpoint": bear, "neutral_viewpoint": neutral},
+                        metadata=inv_meta,
                     )
                     if write_reports_to_results:
                         _write_report_to_filesystem("investment_plan", content, analysis_info["report_dir"])

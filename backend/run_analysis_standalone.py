@@ -324,40 +324,21 @@ def main() -> None:
                     _progress_log("Bull/Bear/Neutral/Research Manager completed → Trader started")
 
                 if chunk.get("investment_plan") and "investment_plan" not in _written_reports:
-                    bull = chunk.get("bull_summary") or []
-                    bear = chunk.get("bear_summary") or []
-                    neutral = chunk.get("neutral_summary") or []
                     content = chunk["investment_plan"]
                     reports["investment_plan"] = content
                     inv_takeaways = _get_or_extract_takeaways("investment_plan", content, chunk)
-                    # Research Manager now emits the authoritative BUY/SELL/HOLD; conviction drives confidence.
-                    rec_score = chunk.get("recommendation_score")
-                    final_recommendation = chunk.get("recommendation") or chunk.get("trader_recommendation")
-                    final_confidence = (rec_score / 5.0) if rec_score is not None else None
-                    # build_report_json returns {"metadata": ..., "content": ...}; save only the
-                    # inner metadata, as analysis_service does, or every field lands under
-                    # metadata.metadata and the frontend finds no score/recommendation.
-                    meta = _build_report_json(
-                        content, rec_score, "Conviction Score", inv_takeaways,
-                        recommendation=final_recommendation,
-                        confidence=final_confidence,
-                        expected_return_pct=chunk.get("expected_return_pct"),
-                        bear_case_return_pct=chunk.get("bear_case_return_pct"),
-                        bull_case_return_pct=chunk.get("bull_case_return_pct"),
-                        current_price=analysis_quote_meta.get("current_price"),
-                        currency=analysis_quote_meta.get("currency"),
-                    )["metadata"]
-                    report_helpers.apply_llm_usage(
-                        meta, (chunk.get("report_usage") or {}).get("investment_plan")
+                    final_recommendation, final_confidence, inv_meta = report_helpers.build_investment_plan_metadata(
+                        chunk, content, inv_takeaways, analysis_quote_meta,
+                        analysis_date=analysis_date,
+                        generated_at=generated_at,
+                        models_used=models_used,
                     )
-                    meta["resources"] = _get_report_resources(chunk, "investment_plan")
-                    meta["agent_steps"] = _get_report_agent_steps(chunk, "investment_plan")
                     _written_reports.add("investment_plan")
                     save_report(
                         analysis_run_id,
                         "investment_plan",
                         content=content,
-                        metadata={**meta, "bull_viewpoint": bull, "bear_viewpoint": bear, "neutral_viewpoint": neutral},
+                        metadata=inv_meta,
                     )
                     _progress_log(f"Investment plan ready → {final_recommendation or ''} → saved")
 
