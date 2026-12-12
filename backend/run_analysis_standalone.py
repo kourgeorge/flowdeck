@@ -346,20 +346,12 @@ def main() -> None:
                     c = chunk["trader_investment_plan"]
                     reports["trader_investment_plan"] = c
                     agent_statuses["Trader"] = "completed"
-                    report_usage = chunk.get("report_usage") or {}
                     _write_report(
                         "trader_investment_plan",
                         c,
                         None,
                         "Trader Plan",
-                        llm_usage=report_usage.get("trader_investment_plan"),
-                        recommendation=chunk.get("trader_recommendation"),
-                        resources=_get_report_resources(chunk, "trader_investment_plan"),
-                        chunk=chunk,
-                        # Same fields analysis_service stores: the event monitor reads event_score
-                        # from this report as its baseline and skips tickers that lack it.
-                        event_score=analysis_event_meta.get("event_score"),
-                        dominant_events=analysis_event_meta.get("dominant_events"),
+                        **report_helpers.trader_report_kwargs(chunk, analysis_event_meta),
                     )
                     # Trader is the terminal node; the run ends here.
                     _progress_log(f"Trader completed → {final_recommendation or ''} → analysis finished")

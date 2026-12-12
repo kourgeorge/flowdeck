@@ -149,6 +149,31 @@ def build_investment_plan_metadata(
     return recommendation, confidence, meta
 
 
+def trader_report_kwargs(chunk: Dict[str, Any], event_meta: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Keyword arguments both runners pass to _write_report for trader_investment_plan.
+
+    The standalone runner's hand-written call never passed tps_plan, so hand-run reports
+    lost the entry/stop/target plan that report_service and the chat agent's
+    platform_reports tool read. When the Trader withholds a plan (T-265) it emits an
+    empty trader_tps_plan and puts the reason in the report text, the takeaways and the
+    agent step's tps_withheld_reason; tps_plan is then None here, never "", and the reason
+    reaches the saved report through content and agent_steps in both runners.
+    """
+    event_meta = event_meta or {}
+    return {
+        "llm_usage": (chunk.get("report_usage") or {}).get("trader_investment_plan"),
+        "recommendation": chunk.get("trader_recommendation"),
+        "tps_plan": chunk.get("trader_tps_plan") or None,
+        "resources": get_report_resources(chunk, "trader_investment_plan"),
+        "chunk": chunk,
+        # Trader is the terminal node, so this report exists on every completed run --
+        # the one place the event monitor can reliably find the signal, and it skips
+        # tickers whose trader report lacks it.
+        "event_score": event_meta.get("event_score"),
+        "dominant_events": event_meta.get("dominant_events"),
+    }
+
+
 def get_analysis_quote_meta(ticker: str) -> Dict[str, Any]:
     try:
         from data_layer import get_data_gateway
