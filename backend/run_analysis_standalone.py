@@ -36,7 +36,7 @@ from ai_engine.tradingagents.default_config import DEFAULT_CONFIG
 
 # Backend services for report saving, and email notifications
 from services.report_service import save_report, update_execution_status
-from services.analysis_outputs import missing_reports
+from services.analysis_outputs import ANALYST_REPORTS, AGENT_NAMES, REPORT_KEYS, missing_reports
 from services.email_service import notify_subscribers_new_report
 from config import ALL_ANALYSTS
 from database import init_db
@@ -168,28 +168,17 @@ def main() -> None:
         "quick_think": config.get("quick_think_llm"),
     }
 
-    agent_statuses = {
-        "Market Analyst": "pending",
-        "News & Sentiment Analyst": "pending",
-        "Fundamentals Analyst": "pending",
-        "Technical Analyst": "pending",
-        "SEC Analyst": "pending",
+    agent_statuses = {name: "pending" for name in AGENT_NAMES.values()}
+    agent_statuses.update({
         "Bull Researcher": "pending",
         "Bear Researcher": "pending",
         "Neutral Researcher": "pending",
         "Research Manager": "pending",
         "Trader": "pending",
-    }
-    analyst_status_map = {
-        "market": "Market Analyst",
-        "social": "News & Sentiment Analyst",
-        "fundamentals": "Fundamentals Analyst",
-        "technical": "Technical Analyst",
-        "sec": "SEC Analyst",
-    }
-    first_selected = next((a for a in analysts if a in analyst_status_map), None)
+    })
+    first_selected = next((a for a in analysts if a in AGENT_NAMES), None)
     if first_selected:
-        agent_statuses[analyst_status_map[first_selected]] = "in_progress"
+        agent_statuses[AGENT_NAMES[first_selected]] = "in_progress"
 
     reports: dict = {}
     final_recommendation = None
@@ -262,17 +251,9 @@ def main() -> None:
             init_agent_state = graph.propagator.create_initial_state(ticker, analysis_date)
             graph_args = graph.propagator.get_graph_args()
             _progress_log(f"Analysis started ticker={ticker} analysis_run_id={analysis_run_id} analysts={analysts}")
-            analyst_to_report_key = {
-                "market": "market_report",
-                "social": "sentiment_report",
-                "fundamentals": "fundamentals_report",
-                "technical": "technical_report",
-                "sec": "sec_report",
-                "valuation": "valuation_report",
-            }
             last_analyst_report_key = None
             for analyst in reversed(analysts):
-                report_key = analyst_to_report_key.get(analyst)
+                report_key = REPORT_KEYS.get(analyst)
                 if report_key:
                     last_analyst_report_key = report_key
                     break
@@ -292,17 +273,9 @@ def main() -> None:
                     with open(log_file, "a", encoding="utf-8") as f:
                         f.write(f"{ts} [{msg_type}] {content.replace(chr(10), ' ')}\n")
 
-                _reports = [
-                    ("market_report", "market_report", "market_score", "Market Score", "Market Analyst"),
-                    ("sentiment_report", "sentiment_report", "sentiment_score", "Sentiment Score", "News & Sentiment Analyst"),
-                    ("fundamentals_report", "fundamentals_report", "fundamentals_score", "Fundamentals Score", "Fundamentals Analyst"),
-                    ("technical_report", "technical_report", "technical_score", "Technical Score", "Technical Analyst"),
-                    ("sec_report", "sec_report", "sec_score", "SEC Score", "SEC Analyst"),
-                    ("valuation_report", "valuation_report", "valuation_score", "Valuation Score", "Valuation Analyst"),
-                ]
-                for key, chunk_key, score_key, label, agent in _reports:
-                    if chunk_key in chunk and chunk[chunk_key] and key not in _written_reports:
-                        c = chunk[chunk_key]
+                for _analyst, key, score_key, label, agent in ANALYST_REPORTS:
+                    if key in chunk and chunk[key] and key not in _written_reports:
+                        c = chunk[key]
                         reports[key] = c
                         agent_statuses[agent] = "completed"
                         report_usage = chunk.get("report_usage") or {}

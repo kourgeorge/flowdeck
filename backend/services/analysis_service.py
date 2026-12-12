@@ -28,6 +28,7 @@ from services.analysis_executor import AnalysisExecutor, get_analysis_executor
 from services.report_service import save_report, update_execution_status
 from services.email_service import notify_subscribers_new_report
 from services import analysis_report_helpers as report_helpers
+from services.analysis_outputs import ANALYST_REPORTS, AGENT_NAMES, REPORT_KEYS, REPORT_TO_ANALYST
 
 # Load environment variables from .env file (backend or repo root)
 env_path = Path(__file__).parent.parent / '.env'
@@ -649,23 +650,13 @@ class AnalysisService:
             log_file = results_dir / "message_tool.log"
             log_file.touch(exist_ok=True)
             
-            # Map analyst keys to their display names.
-            analyst_status_map = {
-                "market": "Market Analyst",
-                "social": "News & Sentiment Analyst",
-                "fundamentals": "Fundamentals Analyst",
-                "technical": "Technical Analyst",
-                "sec": "SEC Analyst",
-                "valuation": "Valuation Analyst",
-            }
-
             # Initialize agent statuses. Only include analysts actually selected for
             # this ticker (e.g. SEC/fundamentals are excluded for ETFs like QQQ) so the
             # UI shows only relevant agents instead of leaving them as "pending" chips.
             # Downstream agents (research/trading/risk/portfolio) always run.
             agent_statuses = {}
             for analyst_key in analysts:
-                agent_name = analyst_status_map.get(analyst_key)
+                agent_name = AGENT_NAMES.get(analyst_key)
                 if agent_name:
                     agent_statuses[agent_name] = "pending"
             for agent_name in (
@@ -685,16 +676,16 @@ class AnalysisService:
                 # All selected analysts start in parallel
                 current_agents = []
                 for analyst_key in analysts:
-                    if analyst_key in analyst_status_map:
-                        agent_name = analyst_status_map[analyst_key]
+                    if analyst_key in AGENT_NAMES:
+                        agent_name = AGENT_NAMES[analyst_key]
                         agent_statuses[agent_name] = "in_progress"
                         current_agents.append(agent_name)
             else:
                 # Sequential mode: only first analyst is in progress
-                first_selected = next((a for a in analysts if a in analyst_status_map), None)
-                current_agents = [analyst_status_map[first_selected]] if first_selected else []
+                first_selected = next((a for a in analysts if a in AGENT_NAMES), None)
+                current_agents = [AGENT_NAMES[first_selected]] if first_selected else []
                 if first_selected:
-                    agent_statuses[analyst_status_map[first_selected]] = "in_progress"
+                    agent_statuses[AGENT_NAMES[first_selected]] = "in_progress"
 
             analysis_info.update({
                 "results_dir": results_dir,
@@ -903,33 +894,9 @@ class AnalysisService:
             _get_report_agent_steps = report_helpers.get_report_agent_steps
 
             # Determine when analyst phase is complete (last selected analyst report saved).
-            analyst_to_report_key = {
-                "market": "market_report",
-                "social": "sentiment_report",
-                "fundamentals": "fundamentals_report",
-                "technical": "technical_report",
-                "sec": "sec_report",
-                "valuation": "valuation_report",
-            }
-            report_key_to_analyst = {
-                "market_report": "market",
-                "sentiment_report": "social",
-                "fundamentals_report": "fundamentals",
-                "technical_report": "technical",
-                "sec_report": "sec",
-                "valuation_report": "valuation",
-            }
-            analyst_status_map_run = {
-                "market": "Market Analyst",
-                "social": "News & Sentiment Analyst",
-                "fundamentals": "Fundamentals Analyst",
-                "technical": "Technical Analyst",
-                "sec": "SEC Analyst",
-                "valuation": "Valuation Analyst",
-            }
             last_analyst_report_key = None
             for analyst in reversed(analysts):
-                report_key = analyst_to_report_key.get(analyst)
+                report_key = REPORT_KEYS.get(analyst)
                 if report_key:
                     last_analyst_report_key = report_key
                     break
@@ -980,17 +947,9 @@ class AnalysisService:
                     self._record_live_message_activity(analysis_info, last_message)
 
                 # Update reports and agent status
-                _reports = [
-                    ("market_report", "market_report", "market_score", "Market Score", "Market Analyst"),
-                    ("sentiment_report", "sentiment_report", "sentiment_score", "Sentiment Score", "News & Sentiment Analyst"),
-                    ("fundamentals_report", "fundamentals_report", "fundamentals_score", "Fundamentals Score", "Fundamentals Analyst"),
-                    ("technical_report", "technical_report", "technical_score", "Technical Score", "Technical Analyst"),
-                    ("sec_report", "sec_report", "sec_score", "SEC Score", "SEC Analyst"),
-                    ("valuation_report", "valuation_report", "valuation_score", "Valuation Score", "Valuation Analyst"),
-                ]
-                for key, chunk_key, score_key, label, agent in _reports:
-                    if chunk_key in chunk and chunk[chunk_key]:
-                        c = chunk[chunk_key]
+                for _analyst, key, score_key, label, agent in ANALYST_REPORTS:
+                    if key in chunk and chunk[key]:
+                        c = chunk[key]
                         # Only process if not already written
                         if key not in _written_reports:
                             analysis_info["reports"][key] = c
@@ -1010,7 +969,7 @@ class AnalysisService:
                             
                             # Handle next agent based on execution mode
                             parallel_analysts = analysis_info.get("parallel_analysts", True)
-                            analyst_key = report_key_to_analyst.get(key)
+                            analyst_key = REPORT_TO_ANALYST.get(key)
                             
                             if not parallel_analysts and analyst_key is not None and analysts:
                                 # Sequential mode: start next analyst
@@ -1018,7 +977,7 @@ class AnalysisService:
                                     idx = analysts.index(analyst_key)
                                     if idx + 1 < len(analysts):
                                         next_key = analysts[idx + 1]
-                                        next_agent = analyst_status_map_run.get(next_key)
+                                        next_agent = AGENT_NAMES.get(next_key)
                                         if next_agent:
                                             analysis_info["agent_statuses"][next_agent] = "in_progress"
                                             current_agents.append(next_agent)
@@ -1230,9 +1189,7 @@ class AnalysisService:
             # Fallback: ensure optional analyst reports are saved if missed in stream chunks.
             if last_chunk:
                 fallback_reports = [
-                    ("technical", "technical_report", "technical_score", "Technical Score", "Technical Analyst"),
-                    ("sec", "sec_report", "sec_score", "SEC Score", "SEC Analyst"),
-                    ("valuation", "valuation_report", "valuation_score", "Valuation Score", "Valuation Analyst"),
+                    row for row in ANALYST_REPORTS if row[0] in ("technical", "sec", "valuation")
                 ]
                 for analyst_key, report_key, score_key, label, agent in fallback_reports:
                     if analyst_key not in analysts or report_key in analysis_info.get("reports", {}):
