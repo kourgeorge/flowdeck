@@ -684,19 +684,19 @@ Response:
 }
 ```
 
-If no reports exist:
+If no reports exist (including for a symbol we have never analyzed, or one that is unknown):
 ```json
 {"report_run_id": null, "report_date": null, "share_url": null, "reports": {}}
 ```
 
+The report routes (`/reports/{ticker}`, `/reports/{ticker}/dates`, `/reports/batch`) read only saved
+reports and do not check the market data provider, so they keep answering while it is down.
+
 Errors:
 - **400** if `date` is neither `YYYY-MM-DD` nor a plain number:
   `{"detail": "Invalid date '2026-13-45'. Use YYYY-MM-DD or a numeric analysis_run_id."}`
-- **404** if the ticker is unknown (`Ticker 'ZZZZ' not found. Check the symbol and try again.`), or if
-  no run matches `date`:
+- **404** if no run matches `date`:
   `{"detail": "No report found for AAPL matching '2026-01-01'. See /api/data/reports/AAPL/dates for available runs."}`
-- **503** if the market data provider is down, so the ticker can't be checked:
-  `{"detail": "Market data provider unavailable, try again shortly"}`, with `Retry-After: 30`. Retry later.
 
 ### Get reports for a specific historical run
 
@@ -715,7 +715,8 @@ GET /api/data/reports/{ticker}/dates
 Authorization: Bearer YOUR_ACCESS_TOKEN
 ```
 
-Returns `{"ticker": "AAPL", "dates": ["2026-03-04", "2026-02-14", ...]}`.
+Returns `{"ticker": "AAPL", "dates": ["2026-03-04", "2026-02-14", ...]}`; `dates` is empty for a ticker
+with no reports.
 
 ### Get reports for multiple tickers (batch)
 
@@ -728,7 +729,8 @@ Content-Type: application/json
 ```
 
 Up to **50** tickers per request. Each entry has the same
-`{report_run_id, report_date, share_url, reports}` shape:
+`{report_run_id, report_date, share_url, reports}` shape. A ticker with no report (never analyzed,
+delisted or mistyped) gets the empty entry; the other tickers still come back normally:
 
 ```json
 {

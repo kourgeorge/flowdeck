@@ -24,7 +24,6 @@ from api_docs import (
     EDGAR_503_RESPONSES,
     ERR_400_REPORT_DATE,
     ERR_404_REPORT_RUN,
-    ERR_404_TICKER,
     ERR_504_SECTION,
     data_responses,
     edgar_unavailable_error,
@@ -831,6 +830,10 @@ async def data_edgar_filing_content(
 
 
 # --- Report access for AI agents (portfolio deep research, etc.) ---
+# These routes read our own database only and never ask Yahoo whether the ticker
+# exists: with a live-quote check, one delisted or mistyped symbol in a portfolio
+# turned the whole /reports/batch into a 404, and a Yahoo blip turned every saved
+# report into a 503 (T-317). A ticker with no saved run gets the empty entry.
 
 
 @reports_router.get(
@@ -839,25 +842,11 @@ async def data_edgar_filing_content(
     response_description="Latest (or a specific date's) analysis reports for a ticker.",
     responses=data_responses(
         "reports",
+        ticker_404=False,
         auth=True,
         extra={
             400: {"content": {"application/json": {"example": ERR_400_REPORT_DATE}}},
-            404: {
-                "content": {
-                    "application/json": {
-                        "examples": {
-                            "ticker_not_found": {
-                                "summary": "Unknown ticker",
-                                "value": ERR_404_TICKER,
-                            },
-                            "no_matching_run": {
-                                "summary": "No run matches ?date=",
-                                "value": ERR_404_REPORT_RUN,
-                            },
-                        }
-                    }
-                }
-            },
+            404: {"content": {"application/json": {"example": ERR_404_REPORT_RUN}}},
         },
     ),
 )
@@ -870,7 +859,6 @@ async def data_reports_ticker(
     _current_user=Depends(get_current_user),
 ):
     """Get reports for one ticker. Requires authentication. Use ?date= to fetch a specific run (YYYY-MM-DD or run_id). Omit for latest."""
-    await _ensure_ticker_exists(ticker)
     gw = _gateway()
     t = ticker.upper()
     ar_id: Optional[int] = None
@@ -912,14 +900,13 @@ async def data_reports_ticker(
     "/reports/{ticker}/dates",
     summary="Available report dates",
     response_description="Available report dates for a ticker, newest first.",
-    responses=data_responses("reports_dates", auth=True),
+    responses=data_responses("reports_dates", ticker_404=False, auth=True),
 )
 async def data_reports_ticker_dates(
     ticker: str,
     _current_user=Depends(get_current_user),
 ):
     """List available report dates for a ticker (newest first). Requires authentication."""
-    await _ensure_ticker_exists(ticker)
     dates = await asyncio.to_thread(_gateway().list_report_dates, ticker.upper())
     return {"ticker": ticker.upper(), "dates": dates}
 
@@ -937,8 +924,6 @@ async def data_reports_batch(
     """Get latest reports for multiple tickers. Requires authentication. Body: { \"tickers\": [\"AAPL\", \"MSFT\", ...] }. Returns tickers -> { report_date, reports }."""
     tickers = [str(t).upper() for t in (body.tickers or []) if t][:50]
     gw = _gateway()
-    for t in tickers:
-        await _ensure_ticker_exists(t)
     result = {}
     for t in tickers:
         latest = await asyncio.to_thread(gw.get_latest_execution_for_ticker, t)
