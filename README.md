@@ -149,12 +149,11 @@ _, decision = ta.propagate("NVDA", "2024-05-10")
 print(decision)
 ```
 
-To run one analysis without writing code, use the ready-made script (it also saves the reports). Note that its own default analyst list also leaves out `sec` and `valuation`, so pass `--analysts`:
+To run one analysis without writing code, use the ready-made script (it also saves the reports). By default it runs all six analysts; pass `--analysts` to pick a subset (it stops with an error on an unknown name):
 
 ```bash
 python backend/run_analysis_standalone.py --ticker NVDA --analysis-date 2024-05-10 \
-  --info-service-url http://127.0.0.1:8002 \
-  --analysts market,social,technical,fundamentals,sec,valuation
+  --info-service-url http://127.0.0.1:8002
 ```
 
 **Analysis flow:**

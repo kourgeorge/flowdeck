@@ -106,7 +106,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Run TradingAgents analysis (standalone for Node backend)")
     parser.add_argument("--ticker", required=True, help="Ticker symbol")
     parser.add_argument("--analysis-date", required=True, help="Analysis date YYYY-MM-DD")
-    parser.add_argument("--analysts", default="market,social,news,fundamentals,technical", help="Comma-separated analysts (social = sentiment/social media)")
+    parser.add_argument("--analysts", default=",".join(ALL_ANALYSTS), help="Comma-separated analysts (social = sentiment/social media)")
     parser.add_argument("--research-depth", type=int, default=2, help="Max debate rounds")
     parser.add_argument("--llm-provider", default="", help="LLM provider (default: LLM_PROVIDER from the environment)")
     parser.add_argument("--results-dir", default="results", help="Results directory (absolute or relative to repo)")
@@ -121,6 +121,13 @@ def main() -> None:
     analysts = [a.strip() for a in args.analysts.split(",") if a.strip()]
     if not analysts:
         analysts = list(ALL_ANALYSTS)
+    # Checked before record_analysis_run: an unknown name (the old default had "news")
+    # only fails inside graph setup, after a run row was saved that would never finish.
+    unknown = [a for a in analysts if a not in ALL_ANALYSTS]
+    if unknown:
+        parser.error(
+            f"unknown analyst(s): {', '.join(unknown)}; valid names are: {', '.join(ALL_ANALYSTS)}"
+        )
 
     os.environ["INFO_SERVICE_URL"] = args.info_service_url.strip().rstrip("/")
 
