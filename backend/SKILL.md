@@ -777,7 +777,7 @@ produced are simply absent rather than filled with a guess.
 
 ## AI analysis (authenticated, costs tokens)
 
-Flowdeck runs a full multi-agent pipeline (analysts → research debate → trader → risk review) and produces a
+Flowdeck runs a full multi-agent pipeline (analysts → research debate (the Research Manager makes the BUY/SELL/HOLD call) → trader) and produces a
 BUY/SELL/HOLD report. **Each run costs 200 tokens.**
 
 ### Start analysis
@@ -800,7 +800,7 @@ Content-Type: application/json
 | `ticker` | ✅ | Ticker symbol (e.g. AAPL) |
 | `analysis_date` | No | YYYY-MM-DD (default: today) |
 | `analysts` | No | Default **all six**: `["market", "social", "fundamentals", "technical", "sec", "valuation"]` |
-| `research_depth` | No | Debate rounds; default 2 |
+| `research_depth` | No | Debate rounds, a whole number from 1 to 5; default 2 |
 | `llm_provider` | No | Leave it out. The server picks its own provider and models. If you send it, it must match the server's provider, or the API returns 422. |
 
 Each analyst maps to one report key: `market` → `market_report`, `social` → `sentiment_report`,
@@ -817,6 +817,14 @@ Response (200):
 
 Errors:
 - **400** – Missing ticker or invalid JSON
+- **422** – The request body is not valid. The message is one of:
+  - `"Request body must contain a ticker string"`
+  - `"Invalid ticker symbol"`
+  - `"analysis_date must be YYYY-MM-DD"`
+  - `"research_depth must be an integer between 1 and 5"`
+  - `"Select at least one supported analyst"` (also returned for an unknown name such as `news`)
+  - `"Provider endpoints and models are configured by the server"`
+  - `"Provider is configured by the server"`
 - **402** – `"Insufficient token balance. Need 200 tokens to create a report."`
 - **404** – `"Ticker '{ticker}' not found. Check the symbol and try again."`
 - **503** – Try again later; you are not charged. Two causes, both with a `Retry-After` header:
