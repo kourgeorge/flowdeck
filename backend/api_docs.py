@@ -8,6 +8,7 @@ fresh, so the two don't drift the way ``SKILL.md``, the old hand-written
 frontend docs page, and ``docs/API_KEY_AUTHENTICATION.md`` had.
 """
 
+import re
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple, Union
 
 from fastapi import FastAPI, HTTPException
@@ -70,6 +71,23 @@ OPENAPI_TAGS: List[Dict[str, str]] = [
     {"name": "Prediction Markets", "description": "Polymarket prediction markets and their probabilities for tickers (no computed sentiment)."},
     {"name": "Share Links", "description": "Public, auth-free views of shared reports and digests."},
 ]
+
+# Cap on the comma-separated `tickers=` routes in routers/tickers.py. Those are public,
+# and with no cap one logged-out request with thousands of symbols fanned out to
+# thousands of Yahoo calls (T-319).
+TICKER_LIST_MAX = 100
+
+# The one ticker-symbol rule for /api/analyses/start, subscriptions and the ticker list
+# routes. It used to be copied in each router; if they drift, users could subscribe to
+# tickers they can't analyse. Callers upper-case before checking.
+TICKER_PATTERN = r"[A-Z0-9.^=-]{1,32}"
+TICKER_RE = re.compile(TICKER_PATTERN)
+
+
+def is_valid_ticker(ticker: str) -> bool:
+    """True when the whole (already upper-cased) string matches TICKER_PATTERN."""
+    return TICKER_RE.fullmatch(ticker) is not None
+
 
 API_DESCRIPTION = """
 Flowdeck is an AI-powered ticker analysis platform for agents. This reference covers every
@@ -178,7 +196,7 @@ No published rate limits exist today. Back off on 5xx rather than assuming a spe
 | 403 | Admin access required | `"Admin access required"` |
 | 403 | Signed-in session required (API key used on a session-only route) | `"This action needs a signed-in session. ..."` |
 | 404 | Ticker or resource not found | `"Ticker 'ZZZZ' not found. Check the symbol and try again."` |
-| 422 | Invalid input | `"Invalid ticker symbol: '<SCRIPT>'"` or `"At most 100 tickers per request"` -- the `tickers=` list on `/api/tickers/widgets`, `/api/tickers/event-summaries` and `/api/tickers/events-batch` takes at most 100 symbols after removing blanks and repeats, each matching `[A-Z0-9.^=-]{1,32}` (case-insensitive); send larger lists in chunks of 100 |
+| 422 | Invalid input | `"Invalid ticker symbol: '<SCRIPT>'"` or `"At most 100 tickers per request"` -- the `tickers=` list on `/api/tickers/widgets`, `/api/tickers/event-summaries` and `/api/tickers/events-batch` takes at most 100 symbols after removing blanks and repeats, each matching `""" + TICKER_PATTERN + """` (case-insensitive); send larger lists in chunks of 100 |
 | 500 | Server-side failure | e.g. analysis pipeline failed to start |
 | 503 | Upstream data source unavailable, so it is **not** a "not found" or "no data"; retry after `Retry-After` seconds. Either the market data provider is down (we could not check the ticker or fetch its data, e.g. fundamentals, financial statements, financial charts, analyst recommendations, insider transactions, company profile, extended info, fund info, company officers, similar tickers, price history from `/api/data/ticker-data/{ticker}` and `/api/data/historical/{ticker}`, technical indicators from `/api/data/indicators/{ticker}`, market movers from `/api/data/market-movers`, the market overview from `/api/data/market-overview` and `/api/data/market-overview/section` when no price at all came back), or every global news source failed (`/api/data/global-news`; a source that answers with no matching articles is still a 200), or Polymarket is down (`/api/polymarket/markets/relevant/{ticker}`, `/markets/trending`, `/market/{market_id}` and `/market/{market_id}/history`; there a 404 still means the market ID is unknown), or SEC EDGAR is down (`/api/data/edgar-filings/{ticker}` and `/api/data/edgar-filing-content/{ticker}`; a ticker that really is not an SEC filer still answers 200 with `error: "Ticker not found in SEC EDGAR"`) | `"Market data provider unavailable, try again shortly"`, `"Global news is temporarily unavailable, try again shortly"`, `"Polymarket data temporarily unavailable"` or `"SEC EDGAR temporarily unavailable, try again shortly"` |
 | 504 | Upstream section timed out | retry with a smaller `limit` or a shorter `range` |
@@ -282,17 +300,15 @@ _NO_TICKER_503_EXAMPLES: Dict[str, Dict[str, Any]] = {"global_news": ERR_503_GLO
 QUOTE_PROVIDER_RETRY_AFTER_SEC = 30
 
 
-# 422 bodies for the comma-separated `tickers=` routes in routers/tickers.py. Those are
-# public, and with no cap one logged-out request with thousands of symbols fanned out to
-# thousands of Yahoo calls (T-319). Strings match routers/tickers.py:_parse_ticker_list.
-TICKER_LIST_MAX = 100
+# 422 bodies for the comma-separated `tickers=` routes in routers/tickers.py. Strings
+# match routers/tickers.py:_parse_ticker_list.
 ERR_422_TOO_MANY_TICKERS: Dict[str, Any] = {"detail": f"At most {TICKER_LIST_MAX} tickers per request"}
 ERR_422_BAD_TICKER: Dict[str, Any] = {"detail": "Invalid ticker symbol: '<SCRIPT>'"}
 TICKER_LIST_RESPONSES: Dict[Union[int, str], Dict[str, Any]] = {
     422: {
         "description": (
             f"More than {TICKER_LIST_MAX} distinct tickers, or a symbol that does not match "
-            "[A-Z0-9.^=-]{1,32}. Blank items and repeats are dropped before counting."
+            f"{TICKER_PATTERN}. Blank items and repeats are dropped before counting."
         ),
         "content": {
             "application/json": {

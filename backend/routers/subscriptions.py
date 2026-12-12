@@ -1,11 +1,10 @@
 """Ticker subscription endpoints."""
 
-import re
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from api_docs import is_valid_ticker
 from auth import get_current_user
 from database import get_db
 from models.db_models import User
@@ -66,10 +65,10 @@ def subscribe(
     ticker = (req.ticker or "").strip().upper()
     if not ticker:
         raise HTTPException(status_code=400, detail="Ticker is required")
-    # Same rule as POST /api/analyses/start. SQLite does not enforce String(32),
+    # Shared rule with POST /api/analyses/start. SQLite does not enforce String(32),
     # and the stored value later goes into digests, watchlist emails and the
     # admin notification, so junk must be stopped here.
-    if not re.fullmatch(r"[A-Z0-9.^=-]{1,32}", ticker):
+    if not is_valid_ticker(ticker):
         raise HTTPException(status_code=400, detail="Invalid ticker symbol")
     sub, created = subscription_service.subscribe(
         db, current_user.id, ticker, email_updates=req.email_updates

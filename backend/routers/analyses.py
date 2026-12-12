@@ -3,7 +3,6 @@
 import asyncio
 import json
 import logging
-import re
 from datetime import datetime
 from typing import Any, Dict, Optional, Union
 
@@ -11,7 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from sqlalchemy.orm import Session
 
 import app_services
-from api_docs import ERR_402, ERR_404_TICKER, quote_provider_unavailable_error
+from api_docs import ERR_402, ERR_404_TICKER, is_valid_ticker, quote_provider_unavailable_error
 from auth import get_current_user, get_current_admin_user, decode_token, token_issued_after_password_change
 from database import get_db, SessionLocal
 from models.db_models import User as UserModel
@@ -326,7 +325,7 @@ async def start_analysis(
         ticker = body.get("ticker", "").strip().upper()
         if not ticker:
             raise HTTPException(status_code=400, detail="Ticker is required")
-        if not re.fullmatch(r"[A-Z0-9.^=-]{1,32}", ticker):
+        if not is_valid_ticker(ticker):
             raise HTTPException(422, "Invalid ticker symbol")
 
         analysis_date = _validated_analysis_date(body)
