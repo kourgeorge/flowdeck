@@ -24,7 +24,7 @@
 ```
 flowdeck/
 ├── ai_engine/
-│   ├── tradingagents/          # Multi-agent analysis graph (analysts, researchers, risk mgmt, trader)
+│   ├── tradingagents/          # Multi-agent analysis graph (analysts, researchers, trader)
 │   └── watchlist_consulting/   # Watchlist deep-research pipeline
 ├── backend/                    # FastAPI API server
 │   ├── main.py
