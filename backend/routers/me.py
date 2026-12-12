@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from auth import (
+    create_access_token,
     get_current_admin_user,
     get_current_user,
     get_current_user_session_only,
@@ -39,6 +40,12 @@ class MeResponse(BaseModel):
     is_admin: bool = False
     has_password: bool = True
     has_completed_investor_profile: bool = False
+
+
+class UpdateMeResponse(MeResponse):
+    # Set only after a password change: the change refuses every login token
+    # made before it, including the one this request came with.
+    access_token: Optional[str] = None
 
 
 class InvestorProfileResponse(BaseModel):
@@ -89,7 +96,7 @@ async def get_me(current_user=Depends(get_current_user), db: Session = Depends(g
     return MeResponse(**profile)
 
 
-@router.patch("/me", response_model=MeResponse)
+@router.patch("/me", response_model=UpdateMeResponse)
 async def update_me(
     body: UpdateProfileRequest,
     current_user=Depends(get_current_user_session_only),
@@ -111,7 +118,8 @@ async def update_me(
         raise HTTPException(status_code=400, detail=msg)
     balance = token_service.get_balance(user.id, db)
     profile = me_service.get_profile(user, balance)
-    return MeResponse(**profile)
+    access_token = create_access_token(user.auth_subject) if body.new_password is not None else None
+    return UpdateMeResponse(**profile, access_token=access_token)
 
 
 @router.get("/me/investor-profile", response_model=InvestorProfileResponse)

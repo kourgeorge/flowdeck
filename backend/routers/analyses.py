@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 import app_services
 from api_docs import ERR_402, ERR_404_TICKER, quote_provider_unavailable_error
-from auth import get_current_user, get_current_admin_user, decode_token
+from auth import get_current_user, get_current_admin_user, decode_token, token_issued_after_password_change
 from database import get_db, SessionLocal
 from models.db_models import User as UserModel
 from services.analysis_service import AnalysisService
@@ -430,6 +430,9 @@ async def websocket_endpoint(websocket: WebSocket, analysis_run_id: str, token: 
         user = db.query(UserModel).filter(UserModel.auth_subject == sub).first()
         if not user:
             await websocket.close(code=4001, reason="User not found")
+            return
+        if not token_issued_after_password_change(user, token):
+            await websocket.close(code=4001, reason="Invalid or expired token")
             return
     finally:
         db.close()
