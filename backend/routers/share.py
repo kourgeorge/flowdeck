@@ -5,6 +5,7 @@ Token encodes execution_id only. Report type is determined from Execution.execut
 Resolvers are registered per execution_type; add a new resolver to support a new report kind.
 """
 
+import asyncio
 import json
 from typing import Any, Callable, Dict, List
 
@@ -291,7 +292,15 @@ async def get_shared_report(token: str):
     execution_id = decode_share_token(token)
     if execution_id is None:
         raise HTTPException(status_code=404, detail="Invalid or expired link")
+    # Building the response is blocking work: DB queries, and for ticker runs
+    # get_company_info, which on a cache miss makes up to two Yahoo calls with
+    # a 30 s timeout (and since T-275 an outage is not cached, so every view
+    # retries). The backend runs one uvicorn process, so doing this inline
+    # would make every other request wait on Yahoo.
+    return await asyncio.to_thread(_build_shared_response, execution_id)
 
+
+def _build_shared_response(execution_id: int) -> Dict[str, Any]:
     db = SessionLocal()
     try:
         ex = db.query(Execution).filter(Execution.id == execution_id).first()
