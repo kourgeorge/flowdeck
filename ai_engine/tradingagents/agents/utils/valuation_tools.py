@@ -49,6 +49,40 @@ def _get_statements(ticker: str, statement_type: str, freq: str) -> Optional[Dic
     )
 
 
+def _get_statements_both_freqs(ticker: str, statement_type: str) -> Optional[Dict[str, Any]]:
+    """Annual and quarterly reports merged into one payload (two calls).
+
+    Since T-318 the backend returns only the asked-for freq's list, and callers here
+    read annualReports and quarterlyReports from the same payload (e.g. the balance
+    sheet's quarterly share count with an annual fallback).
+    """
+    annual = _get_statements(ticker, statement_type, "annual")
+    quarterly = _get_statements(ticker, statement_type, "quarterly")
+    if not isinstance(annual, dict) and not isinstance(quarterly, dict):
+        return None
+    annual = annual if isinstance(annual, dict) else {}
+    quarterly = quarterly if isinstance(quarterly, dict) else {}
+    ann_st = annual.get("statements") or {}
+    qtr_st = quarterly.get("statements") or {}
+    merged: Dict[str, Any] = {}
+    for key in list(ann_st) + [k for k in qtr_st if k not in ann_st]:
+        a, q = ann_st.get(key) or {}, qtr_st.get(key) or {}
+        a_data = a.get("data") if isinstance(a.get("data"), dict) else None
+        q_data = q.get("data") if isinstance(q.get("data"), dict) else None
+        if a_data is None and q_data is None:
+            merged[key] = a or q
+            continue
+        merged[key] = {
+            "format": a.get("format") or q.get("format"),
+            "data": {
+                "annualReports": (a_data or {}).get("annualReports") or [],
+                "quarterlyReports": (q_data or {}).get("quarterlyReports") or [],
+            },
+        }
+    base = {k: v for k, v in (annual or quarterly).items() if k not in ("statements", "frequency")}
+    return {**base, "statements": merged}
+
+
 def _statements_outage_json(ticker: str) -> str:
     return json.dumps(
         {"ticker": ticker.upper(), "error": STATEMENTS_OUTAGE_ERROR, "data_unavailable_reason": "statements_outage"},
@@ -1071,7 +1105,7 @@ def get_wacc_inputs(
     if not isinstance(fundamentals, dict):
         fundamentals = {}
     try:
-        balance_sheet_data = _get_statements(ticker, "balance_sheet", "quarterly")
+        balance_sheet_data = _get_statements_both_freqs(ticker, "balance_sheet")
         income_data = _get_statements(ticker, "income_statement", "annual")
     except StatementsUnavailable:
         return _statements_outage_json(ticker)
@@ -1330,7 +1364,7 @@ def get_dcf_inputs(
         cashflow_data = _get_statements(ticker, "cashflow", "annual")
         cashflow_quarterly = _get_statements(ticker, "cashflow", "quarterly")
         income_data = _get_statements(ticker, "income_statement", "annual")
-        balance_sheet_data = _get_statements(ticker, "balance_sheet", "quarterly")
+        balance_sheet_data = _get_statements_both_freqs(ticker, "balance_sheet")
     except StatementsUnavailable:
         return _statements_outage_json(ticker)
     
@@ -1575,7 +1609,7 @@ def calculate_multi_method_valuation(
         return json.dumps({"ticker": ticker_upper, "error": "Unable to determine current price for valuation"}, indent=2)
 
     try:
-        statements_payload = _get_statements(ticker_upper, "all", "annual") or {}
+        statements_payload = _get_statements_both_freqs(ticker_upper, "all") or {}
     except StatementsUnavailable:
         # Refuse rather than value the company from revenue x margin guesses.
         return json.dumps(

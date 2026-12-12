@@ -110,6 +110,11 @@ def _statement_to_str(statements: dict, key: str) -> str:
 
 
 def _load_statement(ticker: str, key: str, freq: str, no_data_text: str) -> str:
+    # The backend answers 422 for any other freq (T-318), which the client turns into
+    # None; without this check the analyst would read "No ... data available".
+    freq = (freq or "").strip().lower()
+    if freq not in ("annual", "quarterly"):
+        return "freq must be 'annual' or 'quarterly'; call again with one of those."
     try:
         data = get_financial_statements(ticker, statement_type=key, freq=freq, raise_on_outage=True)
     except StatementsUnavailable:

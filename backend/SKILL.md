@@ -216,8 +216,8 @@ temporary failure, not a filing with no risk factors or no content; retry later.
 | GET | `/api/data/reddit-company-social/{ticker}?search_terms=Apple,AAPL&start_date=2026-08-01&end_date=2026-08-19` | Reddit chatter (**`search_terms`, `start_date`, `end_date` required**; dates are `YYYY-MM-DD`) |
 | GET | `/api/data/fundamentals/{ticker}` | Fundamental data |
 | GET | `/api/data/fund-info/{ticker}` | ETF/fund data (AUM, expense ratio, holdings, sector weightings) |
-| GET | `/api/data/financial-statements/{ticker}?statement_type=all&freq=quarterly` | Balance sheet, cashflow, income statement |
-| GET | `/api/data/financial-charts/{ticker}?freq=annual` | Chart-ready fundamental time series |
+| GET | `/api/data/financial-statements/{ticker}?statement_type=all&freq=quarterly` | Balance sheet, cashflow, income statement. `statement_type`: `all`, `balance_sheet`, `cashflow`, `income_statement`. `freq`: `annual` (only `annualReports`), `quarterly` (only `quarterlyReports`) or `both` (both lists). Any other value answers 422 |
+| GET | `/api/data/financial-charts/{ticker}?freq=annual` | Chart-ready fundamental time series. `freq`: `annual` or `quarterly` (anything else answers 422) |
 | GET | `/api/data/historical/{ticker}?period=6mo&interval=1d` | OHLCV history (`period`: 1d, 5d, 1mo, 3mo, 6mo, 1y, 2y, 5y, 10y, ytd, max) |
 | GET | `/api/data/ticker-data/{ticker}?start_date=2026-01-01&end_date=2026-06-30` | OHLCV as CSV-like text for agents |
 | GET | `/api/data/indicators/{ticker}?indicator=rsi&curr_date=2026-08-19&look_back_days=30` | Technical indicator series (**`indicator` and `curr_date` required**, `YYYY-MM-DD`) |

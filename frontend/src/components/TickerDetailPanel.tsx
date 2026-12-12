@@ -825,7 +825,7 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
       setIsLoadingFundamentals(true);
       Promise.all([
         tickerApi.getFundamentals(ticker).catch(() => null),
-        tickerApi.getFinancialStatements(ticker, 'all', 'quarterly').catch(() => null),
+        tickerApi.getFinancialStatements(ticker, 'all', 'both').catch(() => null),
       ]).then(([fundamentals, st]) => {
         if (fundamentals) setFundamentalsData(fundamentals.fundamentals);
         if (st) setFinancialStatements(st.statements);
@@ -833,7 +833,7 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
       });
     } else {
       setIsLoadingFundamentals(true);
-      tickerApi.getFinancialStatements(ticker, 'all', 'quarterly').then((r) => setFinancialStatements(r.statements)).catch(() => {}).finally(() => setIsLoadingFundamentals(false));
+      tickerApi.getFinancialStatements(ticker, 'all', 'both').then((r) => setFinancialStatements(r.statements)).catch(() => {}).finally(() => setIsLoadingFundamentals(false));
     }
   }, [activeTab, ticker, fundamentalsData, financialStatements, isLoadingFundamentals, companyInfo?.quoteType]);
 
@@ -1036,7 +1036,7 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
     if (!ticker || !companyInfo || !hasFundamentals || financialStatements || isLoadingFundamentals || tabPrewarmRef.current.financialStatements) return;
     tabPrewarmRef.current.financialStatements = true;
     setIsLoadingFundamentals(true);
-    tickerApi.getFinancialStatements(ticker, 'all', 'quarterly')
+    tickerApi.getFinancialStatements(ticker, 'all', 'both')
       .then((response) => setFinancialStatements(response.statements))
       .catch(() => {})
       .finally(() => setIsLoadingFundamentals(false));

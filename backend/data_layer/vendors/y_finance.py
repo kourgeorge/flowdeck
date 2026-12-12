@@ -1433,12 +1433,20 @@ def get_financial_statements(
                 result["statements"][key] = {"format": "error", "data": str(e)}
         return result
 
+    # Only the asked-for frequency (T-318): returning both lists under one "frequency"
+    # label let callers read the other list without knowing they had not asked for it.
+    # "both" stays for the ticker page, whose Annual/Quarterly switch uses one request.
+    f = freq.lower()
+
     def add_stmt(key: str, df_ann, df_qtr) -> None:
         if statement_type not in ("all", key):
             return
-        annual = _dataframe_to_reports(df_ann)
-        quarterly = _dataframe_to_reports(df_qtr)
-        result["statements"][key] = {"format": "json", "data": {"annualReports": annual, "quarterlyReports": quarterly}}
+        data: Dict[str, Any] = {}
+        if f in ("annual", "both"):
+            data["annualReports"] = _dataframe_to_reports(df_ann)
+        if f in ("quarterly", "both"):
+            data["quarterlyReports"] = _dataframe_to_reports(df_qtr)
+        result["statements"][key] = {"format": "json", "data": data}
 
     add_stmt("balance_sheet", bs_ann, bs_qtr)
     add_stmt("cashflow", cf_ann, cf_qtr)

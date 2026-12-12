@@ -18,7 +18,7 @@ from typing import Dict, Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from api_docs import (
     EDGAR_503_RESPONSES,
@@ -433,6 +433,13 @@ async def data_fundamentals(ticker: str):
     return await _fundamentals_or_503(_gateway().get_fundamentals, ticker)
 
 
+# Fixed values so FastAPI answers 422 (T-318): "income" used to return 200 with no
+# statements, which agents read as "this company has no financial statements".
+StatementType = Literal["all", "balance_sheet", "cashflow", "income_statement"]
+StatementFreq = Literal["annual", "quarterly", "both"]
+ChartFreq = Literal["annual", "quarterly"]
+
+
 @fundamentals_router.get(
     "/financial-statements/{ticker}",
     summary="Financial statements",
@@ -441,10 +448,19 @@ async def data_fundamentals(ticker: str):
 )
 async def data_financial_statements(
     ticker: str,
-    statement_type: str = Query("all", description="all | balance_sheet | cashflow | income_statement"),
-    freq: str = Query("quarterly", description="quarterly | annual"),
+    statement_type: StatementType = Query("all", description="Which statement(s) to return."),
+    freq: StatementFreq = Query(
+        "quarterly",
+        description=(
+            "`annual` returns only `annualReports`, `quarterly` only `quarterlyReports`, "
+            "`both` returns both lists."
+        ),
+    ),
 ):
-    """Get balance sheet, cashflow, and/or income statement."""
+    """Get balance sheet, cashflow, and/or income statement.
+
+    `freq` picks which report list comes back: `annual`, `quarterly`, or `both`.
+    """
     await _ensure_ticker_exists(ticker)
     gw = _gateway()
     return await _fundamentals_or_503(
@@ -460,7 +476,7 @@ async def data_financial_statements(
 )
 async def data_financial_charts(
     ticker: str,
-    freq: str = Query("annual", description="annual | quarterly"),
+    freq: ChartFreq = Query("annual", description="Annual or quarterly periods."),
 ):
     """Get chart-ready time series for fundamentals (Revenue, EPS, Debt, FCF, etc.)."""
     await _ensure_ticker_exists(ticker)

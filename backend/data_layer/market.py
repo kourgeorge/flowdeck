@@ -314,7 +314,8 @@ class MarketDataLayer:
         return _cached(f"fundamentals:v2:{ticker.upper()}", DATA_CACHE_TTL_FUNDAMENTALS, fetch)
 
     def get_financial_statements(self, ticker: str, statement_type: str = "all", freq: str = "quarterly") -> Dict[str, Any]:
-        return _cached(f"fs:v2:{ticker.upper()}:{statement_type}:{freq}", DATA_CACHE_TTL_FINANCIAL_STATEMENTS,
+        # v3: each entry holds only the asked-for freq's reports, both only for freq=both (T-318); v2 always held both.
+        return _cached(f"fs:v3:{ticker.upper()}:{statement_type}:{freq}", DATA_CACHE_TTL_FINANCIAL_STATEMENTS,
                       lambda: yf_get_financial_statements(ticker, statement_type=statement_type, freq=freq))
 
     def get_financial_charts(self, ticker: str, freq: str = "annual") -> Dict[str, Any]:
