@@ -132,7 +132,7 @@ Responses stream token-by-token. Each message shows the number of tools accessed
 
 ## The Multi-Agent Analysis Engine
 
-Flowdeck's analysis is produced by the `tradingagents` package — a LangGraph-based multi-agent graph. You can run it directly in your own scripts:
+Flowdeck's analysis is produced by the `tradingagents` package — a LangGraph-based multi-agent graph. You can run it directly in your own scripts. The engine reads all its data (quotes, filings, news) from a running Flowdeck backend. So start the backend first, and set `INFO_SERVICE_URL` to its address (for example `export INFO_SERVICE_URL=http://127.0.0.1:8002`). Without it, the engine stops at once with "INFO_SERVICE_URL ... must be set".
 
 ```python
 from ai_engine.tradingagents.graph.trading_graph import TradingAgentsGraph
@@ -142,9 +142,19 @@ config = DEFAULT_CONFIG.copy()
 # config["deep_think_llm"] = "gpt-4o"
 # config["quick_think_llm"] = "gpt-4o-mini"
 
-ta = TradingAgentsGraph(debug=True, config=config)
+# The default list leaves out "sec", so name all six analysts here
+analysts = ["market", "social", "technical", "fundamentals", "sec", "valuation"]
+ta = TradingAgentsGraph(selected_analysts=analysts, debug=True, config=config)
 _, decision = ta.propagate("NVDA", "2024-05-10")
 print(decision)
+```
+
+To run one analysis without writing code, use the ready-made script (it also saves the reports). Note that its own default analyst list also leaves out `sec` and `valuation`, so pass `--analysts`:
+
+```bash
+python backend/run_analysis_standalone.py --ticker NVDA --analysis-date 2024-05-10 \
+  --info-service-url http://127.0.0.1:8002 \
+  --analysts market,social,technical,fundamentals,sec,valuation
 ```
 
 **Analysis flow:**
