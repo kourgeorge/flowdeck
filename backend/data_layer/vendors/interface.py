@@ -27,6 +27,12 @@ from .config import get_config
 
 logger = logging.getLogger(__name__)
 
+
+class NewsProviderUnavailable(QuoteProviderUnavailable, RuntimeError):
+    """Every global-news source failed (T-308). Before, the plain RuntimeError below reached
+    /api/data/global-news as a bare 500, while the other market-data routes answer a
+    retryable 503. Still a RuntimeError so existing direct callers that catch that keep working."""
+
 METHOD_ALIASES = {
     # Backward compatibility after stock->ticker rename.
     "get_stock_data": "get_ticker_data",
@@ -301,12 +307,17 @@ def _route(method: str, *args, **kwargs):
         if provider_unavailable is not None:
             raise provider_unavailable
         # Propagate failure so the data cache never stores an outage as news.
+        # Only global news gets the provider-down type: its sources raise ValueError /
+        # RuntimeError / YahooNewsError on an outage, and turning every all-failed method into
+        # a 503 would hide real bugs elsewhere as "try again".
         error_details = "\n".join(f"  - {err}" for err in vendor_errors) if vendor_errors else "  (No detailed error information available)"
         error_message = (
             f"All vendor implementations failed for method '{method}'. "
             f"Attempted {vendor_attempt_count} vendor(s).\n"
             f"Errors:\n{error_details}"
         )
+        if method == "get_global_news":
+            raise NewsProviderUnavailable(error_message)
         raise RuntimeError(error_message)
     else:
         logger.info("Method '%s' completed with %s result(s) from %s vendor attempt(s)", method, len(results), vendor_attempt_count)

@@ -558,5 +558,31 @@ class TestNarrativePromptComposition(unittest.TestCase):
         )
 
 
+@patch.dict("sys.modules", {"langchain_community.callbacks": None})  # import fails -> callback is None
+@patch("ai_engine.briefing_agent.runner.run_narrative_writer", return_value=("No-callback brief", "Watch rates."))
+@patch("ai_engine.briefing_agent.runner.run_recent_briefs_summarizer", return_value="")
+@patch("ai_engine.briefing_agent.runner.run_market_interpreter", return_value=MarketInterpretation(summary="Mixed.", relevance_to_portfolio="Broad."))
+@patch("ai_engine.briefing_agent.runner.run_ticker_interpreter", return_value={})
+@patch("ai_engine.briefing_agent.runner.run_focus_selector", return_value=None)
+@patch("ai_engine.briefing_agent.runner.get_llm", return_value=object())
+@patch("ai_engine.briefing_agent.runner.get_config_from_env", return_value={})
+@patch(
+    "ai_engine.briefing_agent.runner.build_digest_context",
+    return_value=DigestContext(tickers=[], priority_tickers=[], global_news={"items": ["Fed"]}),
+)
+def test_run_digest_without_openai_callback_still_writes_narrative(*mocks) -> None:
+    # Without langchain_community the five steps must still run once; only token counts go missing.
+    mock_narrative = mocks[-1]
+    mock_market = mocks[-3]
+    result = run_digest(user_id=7, digest_date="2026-03-16", db=object())
+
+    assert result.narrative == "No-callback brief"
+    assert result.what_to_watch == "Watch rates."
+    assert result.input_tokens is None
+    assert result.output_tokens is None
+    mock_market.assert_called_once()
+    mock_narrative.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

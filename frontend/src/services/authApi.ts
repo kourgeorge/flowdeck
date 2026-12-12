@@ -152,6 +152,10 @@ export interface UserStats {
   member_since: string;
 }
 
+export interface UpdateProfileResponse extends MeProfile {
+  access_token?: string | null;  // Only set after a password change
+}
+
 export interface UpdateProfileBody {
   name?: string | null;
   current_password?: string;
@@ -167,12 +171,17 @@ export const profileApi = {
     });
     return res.data;
   },
-  updateProfile: async (body: UpdateProfileBody): Promise<MeProfile> => {
+  updateProfile: async (body: UpdateProfileBody): Promise<UpdateProfileResponse> => {
     const token = getStoredToken();
     if (!token) throw new Error('Not authenticated');
-    const res = await api.patch<MeProfile>('/api/me', body, {
+    const res = await api.patch<UpdateProfileResponse>('/api/me', body, {
       headers: { Authorization: `Bearer ${token}` },
     });
+    // A password change signs out every token made before it, this one too.
+    // Save the fresh token now so the next request (ProfilePage's getMe) works.
+    if (res.data.access_token) {
+      localStorage.setItem(AUTH_KEY, res.data.access_token);
+    }
     return res.data;
   },
   getStats: async (): Promise<UserStats> => {

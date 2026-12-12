@@ -1,5 +1,6 @@
 """Current user profile and stats. Routers delegate DB access here."""
 
+from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import func as sqla_func
@@ -55,6 +56,9 @@ def update_profile(
         if password_too_long(new_password):
             raise ValueError(PASSWORD_TOO_LONG_MESSAGE)
         user.hashed_password = hash_password(new_password)
+        # Signs out every login token made before now; the caller hands the
+        # changing session a fresh one. Naive UTC like the other columns.
+        user.password_changed_at = datetime.now(timezone.utc).replace(tzinfo=None)
     if name is not None:
         user.name = (name or "").strip() or None
     db.commit()
