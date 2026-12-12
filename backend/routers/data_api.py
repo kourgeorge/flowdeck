@@ -34,6 +34,7 @@ from api_docs_examples import EXAMPLES as _EVENTS_EXAMPLES
 from auth import get_current_user
 from ai_engine.processing.event import future_events_unavailable
 from data_layer import get_data_gateway
+from routers._public_report import public_reports
 from data_layer.vendors.interface import NewsProviderUnavailable
 from data_layer.vendors.quote import QuoteProviderUnavailable
 from services.share_service import get_share_url
@@ -852,6 +853,16 @@ async def data_edgar_filing_content(
 # report into a 503 (T-317). A ticker with no saved run gets the empty entry.
 
 
+# Any signed-in user may call the reports routes, but the stored reports hold
+# raw tool outputs and provider errors naming internal hosts, full prompts and
+# cost. Non-admins get the cut the public ticker routes give them (T-141);
+# only a real admin (is_admin is True, not just truthy) sees them as stored.
+def _reports_for_viewer(reports: Any, user: object) -> Any:
+    if getattr(user, "is_admin", False) is True:
+        return reports
+    return public_reports(reports)
+
+
 @reports_router.get(
     "/reports/{ticker}",
     summary="Reports for a ticker",
@@ -872,7 +883,7 @@ async def data_reports_ticker(
         None,
         description="Optional. YYYY-MM-DD or analysis_run_id to fetch a specific run. Omit for latest.",
     ),
-    _current_user=Depends(get_current_user),
+    current_user=Depends(get_current_user),
 ):
     """Get reports for one ticker. Requires authentication. Use ?date= to fetch a specific run (YYYY-MM-DD or run_id). Omit for latest."""
     gw = _gateway()
@@ -907,7 +918,10 @@ async def data_reports_ticker(
             ar_id, date_display = latest
     if ar_id is None:
         return {"report_run_id": None, "report_date": None, "reports": {}, "share_url": None}
-    reports = await asyncio.to_thread(gw.get_reports_with_scores, ar_id, execution_type="ticker")
+    reports = _reports_for_viewer(
+        await asyncio.to_thread(gw.get_reports_with_scores, ar_id, execution_type="ticker"),
+        current_user,
+    )
     share_url = get_share_url(ar_id)
     return {"report_run_id": ar_id, "report_date": date_display, "reports": reports, "share_url": share_url}
 
@@ -935,7 +949,7 @@ async def data_reports_ticker_dates(
 )
 async def data_reports_batch(
     body: ReportsBatchBody,
-    _current_user=Depends(get_current_user),
+    current_user=Depends(get_current_user),
 ):
     """Get latest reports for multiple tickers. Requires authentication. Body: { \"tickers\": [\"AAPL\", \"MSFT\", ...] }. Returns tickers -> { report_date, reports }."""
     tickers = [str(t).upper() for t in (body.tickers or []) if t][:50]
@@ -947,7 +961,10 @@ async def data_reports_batch(
             result[t] = {"report_run_id": None, "report_date": None, "reports": {}, "share_url": None}
         else:
             ar_id, date_display = latest
-            reports = await asyncio.to_thread(gw.get_reports_with_scores, ar_id, execution_type="ticker")
+            reports = _reports_for_viewer(
+                await asyncio.to_thread(gw.get_reports_with_scores, ar_id, execution_type="ticker"),
+                current_user,
+            )
             share_url = get_share_url(ar_id)
             result[t] = {"report_run_id": ar_id, "report_date": date_display, "reports": reports, "share_url": share_url}
     return {"tickers": result}
