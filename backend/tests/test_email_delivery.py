@@ -1,0 +1,120 @@
+"""Each recipient gets an email at most once across SMTP and the HTTP API.
+
+An SMTP timeout may come after the server accepted the message, so falling back
+to the API for the whole list used to send every subscriber a second copy; and
+a partial SMTP failure used to count as success, silently dropping the rest.
+"""
+
+import smtplib
+import socket
+from types import SimpleNamespace
+
+from services import email_service
+
+
+def _fake_smtp(behaviour):
+    """behaviour: email -> "ok" | "timeout" | "refused" | "login"."""
+    sent_smtp = []
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=None, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def login(self, user, password):
+            pass
+
+        def sendmail(self, from_addr, to_addrs, msg):
+            (email,) = to_addrs
+            mode = behaviour[email]
+            if mode == "timeout":
+                raise socket.timeout("timed out")
+            if mode == "refused":
+                raise smtplib.SMTPRecipientsRefused({email: (550, b"no such user")})
+            if mode == "login":
+                raise AssertionError("sendmail reached after failed login")
+            sent_smtp.append(email)
+
+    def factory(host, port, timeout=None, **kwargs):
+        smtp = FakeSMTP(host, port, timeout=timeout)
+        if any(m == "login" for m in behaviour.values()):
+            def bad_login(user, password):
+                raise smtplib.SMTPAuthenticationError(535, b"bad credentials")
+            smtp.login = bad_login
+        return smtp
+
+    return factory, sent_smtp
+
+
+def _setup(monkeypatch, behaviour=None, smtp_configured=True):
+    monkeypatch.setattr(email_service, "_get_api_key", lambda: "key")
+    monkeypatch.setattr(email_service, "_get_inbox_id", lambda: "inbox")
+    monkeypatch.setattr(email_service, "_get_smtp_password", lambda: "pw" if smtp_configured else None)
+    factory, sent_smtp = _fake_smtp(behaviour or {})
+    monkeypatch.setattr(email_service.smtplib, "SMTP_SSL", factory)
+
+    api_calls = []
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        api_calls.append(list(json["to"]))
+        return SimpleNamespace(status_code=200)
+
+    monkeypatch.setattr(email_service.requests, "post", fake_post)
+    return sent_smtp, api_calls
+
+
+EMAILS = ["a@example.invalid", "b@example.invalid", "c@example.invalid"]
+
+
+def test_smtp_timeouts_are_never_resent_via_api(monkeypatch):
+    sent_smtp, api_calls = _setup(monkeypatch, {e: "timeout" for e in EMAILS})
+    result = email_service.send_report_notification(EMAILS, "AAPL", "BUY", 0.7)
+    assert api_calls == []
+    assert sent_smtp == []
+    # Nothing is confirmed delivered, so the caller is told so.
+    assert result is False
+    summary = email_service._deliver(EMAILS, "s", "t", "<p>h</p>")
+    assert summary == {"sent": [], "unknown": EMAILS, "failed": []}
+
+
+def test_only_recipients_refused_before_delivery_go_to_api(monkeypatch):
+    behaviour = {EMAILS[0]: "ok", EMAILS[1]: "refused", EMAILS[2]: "refused"}
+    sent_smtp, api_calls = _setup(monkeypatch, behaviour)
+    result = email_service.send_report_notification(EMAILS, "AAPL", "BUY", 0.7)
+    assert result is True
+    assert sent_smtp == [EMAILS[0]]
+    assert sorted(api_calls) == [[EMAILS[1]], [EMAILS[2]]]
+
+
+def test_smtp_login_failure_sends_everyone_via_api_once(monkeypatch):
+    sent_smtp, api_calls = _setup(monkeypatch, {e: "login" for e in EMAILS})
+    result = email_service.send_report_notification(EMAILS, "AAPL", "BUY", 0.7)
+    assert result is True
+    assert sent_smtp == []
+    assert sorted(api_calls) == [[e] for e in EMAILS]
+
+
+def test_smtp_not_configured_uses_api_only(monkeypatch):
+    def no_smtp(*args, **kwargs):
+        raise AssertionError("SMTP must not be used when it is not configured")
+
+    sent_smtp, api_calls = _setup(monkeypatch, smtp_configured=False)
+    monkeypatch.setattr(email_service.smtplib, "SMTP_SSL", no_smtp)
+    assert email_service.send_report_notification(EMAILS, "AAPL", "BUY", 0.7) is True
+    assert sorted(api_calls) == [[e] for e in EMAILS]
+
+
+def test_single_recipient_senders_do_not_double_send_on_timeout(monkeypatch):
+    one = "a@example.invalid"
+    _, api_calls = _setup(monkeypatch, {one: "timeout", email_service.CONTACT_FORM_RECIPIENT: "timeout",
+                                        email_service.ADMIN_SUBSCRIBE_NOTIFY_EMAIL: "timeout"})
+    assert email_service.send_welcome_email(one) is False
+    assert email_service.send_subscription_confirmation(one, "AAPL") is False
+    assert email_service.send_contact_form_email("Ann", one, "Hi") is False
+    email_service.notify_admin_new_subscription(one, "AAPL")
+    assert api_calls == []

@@ -427,27 +427,43 @@ def _build_report_email_bodies(
     return subject, text_body, html_body
 
 
-def _send_via_smtp(
+# Per-recipient SMTP outcomes. "unknown" exists because a timeout (or a dropped
+# connection) after the message data went out may still mean the server accepted
+# it; re-sending that recipient through the API could deliver the email twice.
+SENT = "sent"
+UNKNOWN = "unknown"
+FAILED = "failed"
+
+
+def _smtp_send_each(
     to_emails: List[str],
     subject: str,
     text_body: str,
     html_body: str,
     *,
     timeout: Optional[float] = None,
-) -> bool:
-    """Send emails via SMTP. Returns True if at least one sent."""
+) -> dict:
+    """Send via SMTP, one connection per recipient. Returns {email: SENT|UNKNOWN|FAILED}.
+
+    FAILED means we know the message was not delivered (connection refused, login
+    rejected, recipient or message rejected by the server), so another transport
+    may safely try it. Invalid addresses are skipped and not in the result.
+    """
     if timeout is None:
         timeout = SMTP_TIMEOUT_SECONDS
     user = _get_smtp_user()
     password = _get_smtp_password()
     host = _get_smtp_host()
     port = _get_smtp_port()
-    if not password:
-        return False
-    sent = 0
+    outcomes: dict = {}
     for email in to_emails:
         if not email or "@" not in email:
             continue
+        if not password:
+            outcomes[email] = FAILED
+            continue
+        sendmail_started = False
+        sendmail_returned = False
         try:
             msg = MIMEMultipart("related")
             msg["Subject"] = subject
@@ -470,13 +486,44 @@ def _send_via_smtp(
 
             with smtplib.SMTP_SSL(host, port, timeout=timeout) as server:
                 server.login(user, password)
+                sendmail_started = True
                 server.sendmail(user, [email], msg.as_string())
-            sent += 1
+                sendmail_returned = True
+            outcomes[email] = SENT
         except (socket.timeout, TimeoutError):
-            logger.warning("SMTP send to %s timed out after %ss", host, timeout)
+            if sendmail_returned:
+                # The server accepted the message; only the closing QUIT hung.
+                outcomes[email] = SENT
+            else:
+                logger.warning("SMTP send to %s timed out after %ss; delivery unknown", host, timeout)
+                outcomes[email] = UNKNOWN
+        except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, smtplib.SMTPDataError):
+            # The server answered with a rejection, so nothing was delivered.
+            outcomes[email] = FAILED
         except Exception:
-            pass
-    return sent > 0
+            if sendmail_returned:
+                outcomes[email] = SENT
+            elif sendmail_started:
+                # Connection dropped while the message was in flight.
+                outcomes[email] = UNKNOWN
+            else:
+                outcomes[email] = FAILED
+    return outcomes
+
+
+def _send_via_smtp(
+    to_emails: List[str],
+    subject: str,
+    text_body: str,
+    html_body: str,
+    *,
+    timeout: Optional[float] = None,
+) -> bool:
+    """Send emails via SMTP. Returns True if at least one sent."""
+    if not _get_smtp_password():
+        return False
+    outcomes = _smtp_send_each(to_emails, subject, text_body, html_body, timeout=timeout)
+    return any(o == SENT for o in outcomes.values())
 
 
 def _send_via_api(
@@ -486,25 +533,82 @@ def _send_via_api(
     html_body: str,
 ) -> bool:
     """Send emails via AgentMail HTTP API. Returns True if at least one sent."""
+    outcomes = _api_send_each(to_emails, subject, text_body, html_body)
+    return any(o == SENT for o in outcomes.values())
+
+
+def _api_send_each(
+    to_emails: List[str],
+    subject: str,
+    text_body: str,
+    html_body: str,
+) -> dict:
+    """Send via the AgentMail HTTP API. Returns {email: SENT|UNKNOWN|FAILED}."""
     api_key = _get_api_key()
-    inbox_id = _get_inbox_id()
+    inbox_id = _get_inbox_id() if api_key else None
+    valid = [e for e in to_emails if e and "@" in e]
     if not api_key or not inbox_id:
-        return False
+        return {e: FAILED for e in valid}
     url = f"{_get_agentmail_base()}/inboxes/{inbox_id}/messages/send"
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    payload = {"to": [], "subject": subject, "text": text_body, "html": html_body}
-    sent = 0
-    for email in to_emails:
-        if not email or "@" not in email:
-            continue
-        payload["to"] = [email]
+    outcomes: dict = {}
+    for email in valid:
+        payload = {"to": [email], "subject": subject, "text": text_body, "html": html_body}
         try:
             r = requests.post(url, headers=headers, json=payload, timeout=15)
-            if r.status_code in (200, 201):
-                sent += 1
+            outcomes[email] = SENT if r.status_code in (200, 201) else FAILED
+        except requests.Timeout:
+            outcomes[email] = UNKNOWN
         except Exception:
-            pass
-    return sent > 0
+            outcomes[email] = FAILED
+    return outcomes
+
+
+def _deliver(
+    to_emails: List[str],
+    subject: str,
+    text_body: str,
+    html_body: str,
+) -> dict:
+    """Send each recipient the email at most once across SMTP and the HTTP API.
+
+    SMTP goes first when configured. Only recipients whose SMTP attempt surely
+    failed before delivery are retried through the API; a recipient whose SMTP
+    attempt timed out may already have the email, so they are not retried (a
+    timeout used to send the whole subscriber list a second copy). Without SMTP
+    the API is used for everyone.
+
+    Returns {"sent": [...], "unknown": [...], "failed": [...]}.
+    """
+    outcomes: dict = {}
+    if _get_smtp_password():
+        outcomes = _smtp_send_each(to_emails, subject, text_body, html_body)
+        retry = [e for e, o in outcomes.items() if o == FAILED]
+    else:
+        retry = [e for e in to_emails if e and "@" in e]
+    if retry and _get_api_key():
+        outcomes.update(_api_send_each(retry, subject, text_body, html_body))
+    else:
+        for e in retry:
+            outcomes.setdefault(e, FAILED)
+    summary = {
+        status: [e for e, o in outcomes.items() if o == status]
+        for status in (SENT, UNKNOWN, FAILED)
+    }
+    if summary[UNKNOWN] or summary[FAILED]:
+        logger.warning(
+            "Email %r: sent=%d unknown=%d failed=%d (unknown: %s; failed: %s)",
+            subject, len(summary[SENT]), len(summary[UNKNOWN]), len(summary[FAILED]),
+            ", ".join(summary[UNKNOWN]), ", ".join(summary[FAILED]),
+        )
+    else:
+        logger.info("Email %r: sent=%d", subject, len(summary[SENT]))
+    return summary
+
+
+def _delivered_any(to_emails: List[str], subject: str, text_body: str, html_body: str) -> bool:
+    """True when at least one recipient is confirmed delivered."""
+    return bool(_deliver(to_emails, subject, text_body, html_body)[SENT])
 
 
 def send_watchlist_update_email(user_email: str, article: dict, moves: list, local_date: str) -> bool:
@@ -540,9 +644,9 @@ def send_report_notification(
 ) -> bool:
     """
     Send one email per recipient with report link and optional summary.
-    Uses SMTP (smtp.agentmail.to) if AGENTMAIL_SMTP_PASSWORD or AGENTMAIL_API_KEY is set;
-    otherwise falls back to AgentMail HTTP API.
-    Returns True if at least one email was sent successfully.
+    Delivered by _deliver: SMTP first, the HTTP API only for recipients SMTP
+    surely failed for (never for SMTP timeouts, which may have been delivered).
+    Returns True if at least one email was confirmed sent.
     """
     if not to_emails:
         return True
@@ -552,12 +656,7 @@ def send_report_notification(
         confidence=confidence,
         scores=scores,
     )
-    if _get_smtp_password():
-        if _send_via_smtp(to_emails, subject, text_body, html_body):
-            return True
-    if _get_api_key():
-        return _send_via_api(to_emails, subject, text_body, html_body)
-    return False
+    return _delivered_any(to_emails, subject, text_body, html_body)
 
 
 # Admin email to notify when a user subscribes
@@ -593,11 +692,7 @@ def notify_admin_new_subscription(user_email: str, ticker: str) -> None:
         )
     
     to_emails = [ADMIN_SUBSCRIBE_NOTIFY_EMAIL]
-    if _get_smtp_password():
-        if _send_via_smtp(to_emails, subject, text_body, html_body):
-            return
-    if _get_api_key():
-        _send_via_api(to_emails, subject, text_body, html_body)
+    _deliver(to_emails, subject, text_body, html_body)
 
 
 # Contact form submissions are sent to the same admin address
@@ -646,11 +741,7 @@ def send_contact_form_email(name: str, email: str, message: str) -> bool:
             inner_body=inner,
         )
     to_emails = [CONTACT_FORM_RECIPIENT]
-    if _get_smtp_password() and _send_via_smtp(to_emails, subject, text_body, html_body):
-        return True
-    if _get_api_key() and _send_via_api(to_emails, subject, text_body, html_body):
-        return True
-    return False
+    return _delivered_any(to_emails, subject, text_body, html_body)
 
 
 def send_welcome_email(user_email: str) -> bool:
@@ -684,11 +775,7 @@ def send_welcome_email(user_email: str) -> bool:
     to_emails = [user_email]
     if not to_emails or "@" not in (to_emails[0] or ""):
         return True
-    if _get_smtp_password() and _send_via_smtp(to_emails, subject, text_body, html_body):
-        return True
-    if _get_api_key() and _send_via_api(to_emails, subject, text_body, html_body):
-        return True
-    return False
+    return _delivered_any(to_emails, subject, text_body, html_body)
 
 
 def send_subscription_confirmation(user_email: str, ticker: str) -> bool:
@@ -727,11 +814,7 @@ def send_subscription_confirmation(user_email: str, ticker: str) -> bool:
         )
     
     to_emails = [user_email]
-    if _get_smtp_password() and _send_via_smtp(to_emails, subject, text_body, html_body):
-        return True
-    if _get_api_key() and _send_via_api(to_emails, subject, text_body, html_body):
-        return True
-    return False
+    return _delivered_any(to_emails, subject, text_body, html_body)
 
 
 def notify_subscribers_new_report(
@@ -1203,10 +1286,6 @@ def send_daily_digest_email_to_user(execution_id: int, user_email: str) -> bool:
             )
 
         to_emails = [user_email]
-        if _get_smtp_password() and _send_via_smtp(to_emails, subject, text_body, html_body):
-            return True
-        if _get_api_key() and _send_via_api(to_emails, subject, text_body, html_body):
-            return True
-        return False
+        return _delivered_any(to_emails, subject, text_body, html_body)
     finally:
         db.close()
