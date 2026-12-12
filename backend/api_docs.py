@@ -116,6 +116,10 @@ API keys, the account, or admin account changes."}`. They are: `POST /api/api-ke
 `DELETE /api/api-keys/{key_id}`, `PATCH /api/api-keys/{key_id}/activate`,
 `DELETE /api/auth/account`, and `PATCH /api/me`. Log in and use the JWT for these.
 
+Changing the password with `PATCH /api/me` signs out every JWT made before the change, including
+the one that sent the request: those get `401` afterwards. The reply carries a fresh `access_token`;
+switch to it. API keys keep working. A name-only change returns `"access_token": null`.
+
 ### Why a 401 is ambiguous
 
 A missing `Authorization` header, an expired JWT, a revoked API key, and a malformed key all

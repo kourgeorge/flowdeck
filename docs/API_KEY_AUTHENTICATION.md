@@ -239,7 +239,7 @@ A leaked key must not be able to create more keys, switch an old key back on, or
 - `PATCH /api/api-keys/{key_id}/activate`
 - `DELETE /api/api-keys/{key_id}`
 - `DELETE /api/auth/account` (delete the account)
-- `PATCH /api/me` (update profile or password)
+- `PATCH /api/me` (update profile or password). A password change makes every login JWT made before it, including the one that sent the request, return `401`; use the `access_token` in the reply instead. API keys are not affected, and a name-only change returns `access_token: null`.
 - `POST /api/tokens/top-up` (admin only)
 - Two admin user routes: add tokens to a user, and delete a user
 

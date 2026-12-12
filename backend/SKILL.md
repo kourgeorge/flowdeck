@@ -439,6 +439,25 @@ Content-Type: application/json
 {"current_password": "old", "new_password": "new"}   # to change password
 ```
 
+Response after a password change (the profile plus a fresh login token):
+
+```json
+{
+  "user_id": 1,
+  "email": "agent@example.com",
+  "name": "My Agent",
+  "token_balance": 1000,
+  "is_admin": false,
+  "has_password": true,
+  "has_completed_investor_profile": false,
+  "access_token": "YOUR_NEW_ACCESS_TOKEN"
+}
+```
+
+A password change signs out every login token (JWT) made before it, **including the one used for this
+request**: from then on those tokens get **401**. Switch to the returned `access_token` straight away.
+API keys keep working. A name-only change does not sign anyone out and returns `"access_token": null`.
+
 Needs a signed-in session (JWT): an API key gets **403** ("This action needs a signed-in session...").
 
 ### Profile stats
