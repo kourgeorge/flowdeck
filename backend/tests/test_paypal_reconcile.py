@@ -300,3 +300,85 @@ def test_execute_endpoint_returns_400_for_tampered_payment(runtime, monkeypatch,
 
     assert response.status_code == 400, response.text
     _assert_not_credited(runtime, order_expected)
+
+
+# A sale held by PayPal (fraud review, eCheck) is paid, not failed: the buyer
+# gets 202 pending and reconcile_payments is the only path that credits it.
+
+def _client(runtime, user_id=1):
+    from auth import get_current_user
+    from routers import payments
+    app = FastAPI()
+    app.include_router(payments.router)
+
+    def get_db():
+        with runtime.sessions() as db:
+            yield db
+    app.dependency_overrides[database.get_db] = get_db
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=user_id)
+    return TestClient(app)
+
+
+def _execute(client):
+    return client.post('/api/payments/execute', params={'payment_id': 'PAY-test', 'PayerID': 'payer'})
+
+
+def test_execute_pending_sale_returns_pending(runtime, monkeypatch):
+    payment = _fake_payment(runtime.subject, sale_state='pending')
+    payment.execute = Mock(side_effect=AssertionError('approved sale must not be executed again'))
+    monkeypatch.setattr(service.paypalrestsdk.Payment, 'find', lambda _id: payment)
+
+    response = _execute(_client(runtime))
+
+    assert response.status_code == 202, response.text
+    assert response.json() == {'status': 'pending',
+                               'detail': 'Payment received; your tokens will be added within a few minutes.'}
+    assert _order(runtime).status == 'created'
+    assert _purchase_count(runtime) == 0
+
+    # Still pending at the next reconcile: nothing credited yet.
+    service.reconcile_payments()
+    assert _purchase_count(runtime) == 0
+
+    payment.transactions[0].related_resources[0].sale.state = 'completed'
+    service.reconcile_payments()
+    service.reconcile_payments()
+    assert _order(runtime).status == 'credited'
+    assert _purchase_count(runtime) == 1
+    with runtime.sessions() as db:
+        assert token_service.get_balance_from_ledger(1, db) == 500
+
+
+def test_execute_capture_timeout_not_yet_approved_returns_pending(runtime, monkeypatch):
+    _add_order(runtime)
+    payment = _fake_payment(runtime.subject, state='created', sale_state=None)
+    payment.execute = Mock(side_effect=TimeoutError('read timed out'))
+    monkeypatch.setattr(service.paypalrestsdk.Payment, 'find', lambda _id: payment)
+
+    response = _execute(_client(runtime))
+
+    assert response.status_code == 202, response.text
+    assert response.json()['status'] == 'pending'
+    assert _order(runtime).status == 'created'
+    assert _purchase_count(runtime) == 0
+
+
+def test_execute_amount_mismatch_returns_400(runtime, monkeypatch):
+    _add_order(runtime)
+    payment = _fake_payment(runtime.subject)
+    payment.transactions[0].related_resources[0].sale.amount = SimpleNamespace(total='1.00', currency='USD')
+    monkeypatch.setattr(service.paypalrestsdk.Payment, 'find', lambda _id: payment)
+
+    response = _execute(_client(runtime))
+
+    assert response.status_code == 400, response.text
+    assert _purchase_count(runtime) == 0
+
+
+def test_execute_unexpected_error_hides_raw_text(runtime, monkeypatch):
+    _not_captured_payment(runtime, monkeypatch)
+
+    response = _execute(_client(runtime))
+
+    assert response.status_code == 500
+    assert 'retry payment confirmation' not in response.text

@@ -1,6 +1,9 @@
 """PayPal payment endpoints."""
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -9,6 +12,9 @@ from database import get_db
 from services import paypal_service
 
 router = APIRouter(prefix="/api/payments", tags=["payments"])
+logger = logging.getLogger(__name__)
+
+PENDING_DETAIL = "Payment received; your tokens will be added within a few minutes."
 
 
 class CreatePaymentRequest(BaseModel):
@@ -37,7 +43,11 @@ async def create_payment(
         raise HTTPException(status_code=500, detail=f"Failed to create payment: {str(e)}")
 
 
-@router.post("/execute")
+@router.post("/execute", responses={
+    202: {"description": "Paid, but PayPal has not settled the sale yet; tokens are credited "
+                         "automatically by reconciliation. Body: {\"status\": \"pending\", \"detail\": ...}"},
+    400: {"description": "The payment does not match the signed-in account, package or amount."},
+})
 async def execute_payment(
     payment_id: str = Query(...),
     payer_id: str = Query(..., alias="PayerID"),
@@ -49,10 +59,14 @@ async def execute_payment(
         import asyncio
         result = await asyncio.to_thread(paypal_service.execute_payment, payment_id, payer_id, db, user_id=current_user.id)
         return result
+    except paypal_service.PaymentPendingError:
+        # Not a failure: reconcile_payments credits the order once PayPal settles.
+        return JSONResponse(status_code=202, content={"status": "pending", "detail": PENDING_DETAIL})
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to execute payment: {str(e)}")
+    except Exception:
+        logger.exception("PayPal execute failed for %s", payment_id)
+        raise HTTPException(status_code=500, detail="Failed to execute payment. Please contact support.")
 
 
 @router.get("/packages")

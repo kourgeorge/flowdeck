@@ -656,8 +656,9 @@ export const tickerApi = {
   // Get financial statements (raw market data via /api/data)
   getFinancialStatements: async (
     ticker: string,
-    statementType: string = 'all',
-    freq: string = 'quarterly'
+    statementType: 'all' | 'balance_sheet' | 'cashflow' | 'income_statement' = 'all',
+    // annual / quarterly return only that list; 'both' is for views that switch between them.
+    freq: 'annual' | 'quarterly' | 'both' = 'quarterly'
   ): Promise<{ ticker: string; date: string; frequency: string; statements: any }> => {
     const response = await getCachedRequest(
       `financial-statements:${ticker.toUpperCase()}:${statementType}:${freq}`,

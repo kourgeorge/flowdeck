@@ -221,7 +221,7 @@ credential rotation, and payment checks in
 The container database, cache, and generated results now live under `/app/data`.
 Existing login tokens are invalidated and legacy API keys must be recreated.
 
-**Permissions:** Ensure the service user can read `backend/.env` (it holds `JWT_SECRET`) and write to `results/`:
+**Permissions:** Ensure the service user can read `backend/.env` (it holds `JWT_SECRET`) and write to `results/` (only needed if you turn on `WRITE_AI_REPORTS_TO_RESULTS`):
 
 ```bash
 sudo chown -R www-data:www-data /opt/flowdeck/results /opt/flowdeck/backend
@@ -250,7 +250,9 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
-    location /api {
+    # Regex-anchored so it matches only /api and /api/*,
+    # not the frontend's /api-docs route (a prefix match on "/api" would swallow it).
+    location ~ ^/api(/|$) {
         proxy_pass http://flowdeck_backend;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -325,7 +327,7 @@ Certbot will adjust the Nginx config for HTTPS and renewal.
 |-------|----------------|
 | Backend won’t start | `sudo journalctl -u flowdeck-backend -f`; ensure `PYTHONPATH=/opt/flowdeck` and `tradingagents` is importable from `backend/`. |
 | CORS errors | Set `CORS_ORIGINS` to the exact frontend URL(s); restart backend. |
-| Reports not found | `results/` exists and is writable by the service user; `RESULTS_DIR` in `backend/config.py`. |
+| Reports not found | Reports are stored in the database, not in `results/`. Check that `DATABASE_URL` points at the right database. Only completed runs count as reports. |
 | 502 Bad Gateway | Backend running on 8002; Nginx upstream points to `127.0.0.1:8002`. |
 | Wrong API in browser | Rebuild frontend with correct `VITE_API_URL` and redeploy `frontend/dist/`. |
 

@@ -168,14 +168,25 @@ def research_article(gateway: Any, moves: list[dict], watchlist: list[str]) -> d
     from langchain_core.messages import HumanMessage, SystemMessage
 
     evidence, sources = [], []
+    uncovered = []
     for move in moves:
-        raw = gateway.get_news(move["ticker"], lookback_days=7) or {}
-        articles = [dict(a) for a in (raw.get("articles") or []) if isinstance(a, dict)][:6]
-        # Links originate in the trusted market-news adapter, never a model-generated URL.
-        for article in articles:
-            article["link"] = _safe_url(article.get("link")) or ""
-        enrich_articles_with_content(articles, max_articles=4, max_workers=4, timeout=6, max_chars=6000)
-        usable = []
+        ticker = move["ticker"]
+        # One ticker's news feed failing (or a small cap with no coverage) must not
+        # cancel the morning article for the other moves; the same rule T-201 and
+        # T-298 apply to price history and event scores.
+        try:
+            raw = gateway.get_news(ticker, lookback_days=7) or {}
+            articles = [dict(a) for a in (raw.get("articles") or []) if isinstance(a, dict)][:6]
+            # Links originate in the trusted market-news adapter, never a model-generated URL.
+            for article in articles:
+                article["link"] = _safe_url(article.get("link")) or ""
+            enrich_articles_with_content(articles, max_articles=4, max_workers=4, timeout=6, max_chars=6000)
+        except Exception:
+            logger.warning("News unavailable for %s; leaving it out of the watchlist article", ticker,
+                           exc_info=True)
+            uncovered.append(ticker)
+            continue
+        usable, move_sources = [], []
         for article in articles:
             if not (article.get("content") or article.get("summary")):
                 continue
@@ -183,11 +194,19 @@ def research_article(gateway: Any, moves: list[dict], watchlist: list[str]) -> d
                     for k in ("title", "summary", "content", "publisher", "link", "published_time")}
             usable.append(item)
             if item["link"]:
-                sources.append({"title": item["title"], "url": item["link"],
-                                "publisher": item["publisher"], "published_time": item["published_time"]})
+                move_sources.append({"title": item["title"], "url": item["link"],
+                                     "publisher": item["publisher"], "published_time": item["published_time"]})
         if not usable:
-            raise RuntimeError(f"No substantive news available to research {move['ticker']}")
+            uncovered.append(ticker)
+            continue
+        sources.extend(move_sources)
         evidence.append({"move": move, "news": usable})
+    # No evidence for any move looks like a news outage (or a truly quiet day):
+    # raise so the update is retried rather than sending an ungrounded article.
+    if not evidence:
+        raise RuntimeError(f"No substantive news available to research {', '.join(uncovered)}")
+    if uncovered:
+        logger.warning("Watchlist article left out tickers with no usable news: %s", ", ".join(uncovered))
 
     llm = get_llm("deep", get_config_from_env(), request_timeout=120, max_tokens=5000)
     system = SystemMessage(content=(
@@ -216,6 +235,9 @@ def research_article(gateway: Any, moves: list[dict], watchlist: list[str]) -> d
     ])
     article = WatchlistArticle.model_validate(result).model_dump()
     article["sources"] = list({source["url"]: source for source in sources}.values())
+    # The caller trims its price table and saved moves to these, so the email never
+    # lists a move the article has no evidence for.
+    article["covered_tickers"] = [item["move"]["ticker"] for item in evidence]
     return article
 
 
@@ -337,6 +359,10 @@ def run_watchlist_updates(db: Session, *, now: Optional[datetime] = None,
                 stats["skipped"] += 1
                 continue
             article = researcher(gateway, moves, tickers)
+            covered = article.get("covered_tickers")
+            if covered is not None:
+                covered = set(covered)
+                moves = [m for m in moves if m["ticker"] in covered]
             # A user may opt out or unfollow while the model is working.
             db.expire_all()
             allowed = {t.upper() for (t,) in db.query(Subscription.ticker).filter_by(
