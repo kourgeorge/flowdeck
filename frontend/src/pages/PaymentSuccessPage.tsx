@@ -10,6 +10,15 @@ const PENDING_CHECK_INTERVAL_MS = 20_000;
 const PENDING_CHECK_ATTEMPTS = 9; // ~3 minutes
 const PENDING_MESSAGE = 'Payment received; your tokens will be added within a few minutes.';
 const FAILURE_MESSAGE = 'Failed to process payment. Please contact support.';
+// A 503 means the capture call failed and PayPal still shows the payment
+// unapproved, so the buyer is not charged and nothing on the server will finish
+// it: only calling /execute again can. Retrying is safe because the backend
+// credits a payment once no matter how many times /execute runs.
+const CAPTURE_RETRY_ATTEMPTS = 3;
+const CAPTURE_RETRY_DEFAULT_DELAY_MS = 5_000;
+const CAPTURE_RETRY_FAILED_MESSAGE =
+  "We still couldn't confirm your payment with PayPal, and you have not been charged for it. " +
+  'Please try the purchase again in a few minutes, or contact support if the problem continues.';
 const PENDING_TIMEOUT_MESSAGE =
   'Your payment was received, but the tokens have not arrived yet. ' +
   'They are usually added within a few minutes; if they are still missing later, please contact support.';
@@ -20,6 +29,7 @@ export default function PaymentSuccessPage() {
   const [processing, setProcessing] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -34,11 +44,31 @@ export default function PaymentSuccessPage() {
       return;
     }
 
+    const wait = (ms: number) =>
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ms);
+      });
+
+    const executeWithRetry = async () => {
+      for (let retries = 0; ; retries += 1) {
+        try {
+          return await paymentApi.executePayment(paymentId, payerId);
+        } catch (err: any) {
+          const response = err?.response;
+          if (response?.status !== 503 || retries >= CAPTURE_RETRY_ATTEMPTS || cancelled) throw err;
+          setRetrying(response.data?.detail || null);
+          const retryAfter = Number(response.headers?.['retry-after']);
+          await wait(retryAfter > 0 ? retryAfter * 1000 : CAPTURE_RETRY_DEFAULT_DELAY_MS);
+          if (cancelled) throw err;
+        }
+      }
+    };
+
     // Execute the payment
-    paymentApi
-      .executePayment(paymentId, payerId)
+    executeWithRetry()
       .then(async (data) => {
         if (cancelled) return;
+        setRetrying(null);
         if (data?.status === 'pending') {
           setPending(data.detail || PENDING_MESSAGE);
           setProcessing(false);
@@ -84,9 +114,10 @@ export default function PaymentSuccessPage() {
           window.location.reload(); // Reload to get updated token balance
         }, 2000);
       })
-      .catch(() => {
+      .catch((err: any) => {
         if (cancelled) return;
-        setError(FAILURE_MESSAGE);
+        setRetrying(null);
+        setError(err?.response?.status === 503 ? CAPTURE_RETRY_FAILED_MESSAGE : FAILURE_MESSAGE);
         setProcessing(false);
       });
 
@@ -102,7 +133,7 @@ export default function PaymentSuccessPage() {
         <div className="max-w-md text-center">
           <div className="text-6xl mb-4">⏳</div>
           <h1 className="text-2xl font-bold text-white mb-2">Processing Payment...</h1>
-          <p className="text-gray-400">Please wait while we confirm your payment.</p>
+          <p className="text-gray-400">{retrying || 'Please wait while we confirm your payment.'}</p>
         </div>
       </div>
     );
