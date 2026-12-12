@@ -119,3 +119,43 @@ def public_resource_base(res: Dict[str, Any]) -> Dict[str, Any]:
 
 def public_resources(resources: Any) -> List[Dict[str, Any]]:
     return [public_resource_base(r) for r in (resources if isinstance(resources, list) else []) if isinstance(r, dict)]
+
+
+# Report-level cost and token fields report_service adds to every report dict.
+# Only admins see cost (ReportViewer canViewCost); the ticker routes never
+# return these because ReportData has no such fields.
+PRIVATE_REPORT_FIELDS = ("cost_usd", "input_tokens", "output_tokens", "total_tokens")
+
+
+def public_report(report: Any) -> Any:
+    """One report_service report dict as a non-admin may see it.
+
+    Used by /api/data/reports/{ticker} and /reports/batch, which return the
+    report dicts as stored and used to hand any signed-in user raw tool
+    outputs, provider errors naming internal hosts, full prompts and cost.
+    Resources and steps get the same cut as the public ticker routes
+    (tickers._resources_for_viewer / _steps_for_viewer), so both show a
+    non-admin the same thing. Everything else (content, recommendation,
+    confidence, tps_plan, valuation fields) is kept: the app's own agents
+    (platform_reports HTTP fallback, portfolio deep research) read those.
+    """
+    if not isinstance(report, dict):
+        return report
+    clean = {k: v for k, v in report.items() if k not in PRIVATE_REPORT_FIELDS}
+    if "resources" in report:
+        clean["resources"] = public_resources(report.get("resources"))
+    if "agent_steps" in report:
+        steps = report.get("agent_steps")
+        clean["agent_steps"] = [
+            public_step(step, FAILED_STEP_PREVIEW)
+            for step in (steps if isinstance(steps, list) else [])
+            if isinstance(step, dict)
+        ]
+    return clean
+
+
+def public_reports(reports: Any) -> Any:
+    """public_report applied to each value of a {report_type: report} map."""
+    if not isinstance(reports, dict):
+        return reports
+    return {key: public_report(value) for key, value in reports.items()}
