@@ -344,6 +344,25 @@ export const configApi = {
   },
 };
 
+// The backend's /api/tickers/widgets, /event-summaries and /events-batch refuse more than
+// 100 tickers per request (422). Subscriptions have no cap, so a long watchlist is sent in
+// chunks of this size and the results merged.
+const TICKER_CHUNK_SIZE = 100;
+
+function chunkTickers(tickers: string[]): string[][] {
+  const chunks: string[][] = [];
+  for (let i = 0; i < tickers.length; i += TICKER_CHUNK_SIZE) {
+    chunks.push(tickers.slice(i, i + TICKER_CHUNK_SIZE));
+  }
+  return chunks;
+}
+
+// Same clean-up the backend does (trim, upper-case, drop blanks and repeats) so chunk sizes
+// are counted the way the server counts them.
+function normalizeTickers(tickers: string[]): string[] {
+  return Array.from(new Set(tickers.map((ticker) => ticker.trim().toUpperCase()).filter(Boolean)));
+}
+
 export const tickerApi = {
   // Get widgets for tickers (optional date YYYY-MM-DD for report-of-day filter when no tickers).
   // When onlyAnalyzedToday=true and no tickers, returns only tickers that have reports for the date (no major-stocks list).
@@ -361,7 +380,16 @@ export const tickerApi = {
     includeEvents?: boolean
   ): Promise<WidgetsResponse> => {
     const params: Record<string, string> = {};
-    if (tickers?.length) params.tickers = tickers.join(',');
+    const normalized = tickers ? normalizeTickers(tickers) : [];
+    if (normalized.length > TICKER_CHUNK_SIZE) {
+      const parts = await Promise.all(
+        chunkTickers(normalized).map((chunk) =>
+          tickerApi.getWidgets(chunk, date, onlyAnalyzedToday, limit, offset, recentDays, latestAnalyzed, includeEvents)
+        )
+      );
+      return { widgets: parts.flatMap((part) => part.widgets) };
+    }
+    if (normalized.length) params.tickers = normalized.join(',');
     if (date) params.date = date;
     if (onlyAnalyzedToday) params.only_date = 'true';
     if (recentDays != null) params.recent_days = String(recentDays);
@@ -374,32 +402,38 @@ export const tickerApi = {
   },
 
   getEventSummaries: async (tickers: string[]): Promise<TickerEventSummariesResponse> => {
-    const normalized = Array.from(new Set(tickers.map((ticker) => ticker.toUpperCase()).filter(Boolean)));
+    const normalized = normalizeTickers(tickers);
     if (normalized.length === 0) return { summaries: {} };
-    const cacheKey = `ticker-event-summaries:${normalized.join(',')}`;
-    const response = await getCachedRequest(
-      cacheKey,
-      5 * 60 * 1000,
-      () => api.get<TickerEventSummariesResponse>('/api/tickers/event-summaries', {
-        params: { tickers: normalized.join(',') },
-      }),
+    const parts = await Promise.all(
+      chunkTickers(normalized).map((chunk) =>
+        getCachedRequest(
+          `ticker-event-summaries:${chunk.join(',')}`,
+          5 * 60 * 1000,
+          () => api.get<TickerEventSummariesResponse>('/api/tickers/event-summaries', {
+            params: { tickers: chunk.join(',') },
+          }),
+        )
+      )
     );
-    return response.data;
+    return { summaries: Object.assign({}, ...parts.map((part) => part.data.summaries)) };
   },
 
   // Batch full deterministic event details (event list included) for views rendering many tickers' events at once
   getEventsBatch: async (tickers: string[]): Promise<TickerEventDetailsResponse> => {
-    const normalized = Array.from(new Set(tickers.map((ticker) => ticker.toUpperCase()).filter(Boolean)));
+    const normalized = normalizeTickers(tickers);
     if (normalized.length === 0) return { summaries: {} };
-    const cacheKey = `ticker-event-details:${normalized.join(',')}`;
-    const response = await getCachedRequest(
-      cacheKey,
-      5 * 60 * 1000,
-      () => api.get<TickerEventDetailsResponse>('/api/tickers/events-batch', {
-        params: { tickers: normalized.join(',') },
-      }),
+    const parts = await Promise.all(
+      chunkTickers(normalized).map((chunk) =>
+        getCachedRequest(
+          `ticker-event-details:${chunk.join(',')}`,
+          5 * 60 * 1000,
+          () => api.get<TickerEventDetailsResponse>('/api/tickers/events-batch', {
+            params: { tickers: chunk.join(',') },
+          }),
+        )
+      )
     );
-    return response.data;
+    return { summaries: Object.assign({}, ...parts.map((part) => part.data.summaries)) };
   },
 
   // Get stock page data (sends auth when logged in so views count for creator rewards)

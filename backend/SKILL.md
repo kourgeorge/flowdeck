@@ -149,7 +149,7 @@ GET /api/tickers/widgets?latest_analyzed=true&limit=20&offset=0
 
 | Param | Description |
 |-------|-------------|
-| `tickers` | Comma-separated symbols |
+| `tickers` | Comma-separated symbols, at most 100 after blanks and repeats are dropped (`AAPL,,aapl` is one). Each must match `[A-Z0-9.^=-]{1,32}` (case-insensitive). Otherwise `422` with `"At most 100 tickers per request"` or `"Invalid ticker symbol: '...'"` |
 | `date` | Report-of-day filter (YYYY-MM-DD) |
 | `only_date` | Return only tickers with a report on `date` |
 | `recent_days` | Restrict to tickers analyzed within N days |
@@ -302,6 +302,10 @@ same events. Use them to decide *whether* a ticker is worth an analysis before s
 GET /api/data/events/AAPL?lookback_days=10          # 1–365, default 10
 GET /api/tickers/event-summaries?tickers=AAPL,MSFT  # lightweight, batch
 ```
+
+`/api/tickers/event-summaries` and `/api/tickers/events-batch` follow the same `tickers=` rule as
+`/api/tickers/widgets`: at most 100 distinct symbols per request, each matching `[A-Z0-9.^=-]{1,32}`,
+else `422`. Split larger watchlists into chunks of 100.
 
 `/api/data/events/{ticker}` returns:
 
@@ -1099,8 +1103,9 @@ API keys do **not** work on the analysis WebSocket — its `?token=` parameter i
 | POST | `/api/auth/register` | No | Register (email, password) |
 | POST | `/api/auth/login` | No | Login (email, password) |
 | DELETE | `/api/auth/account` | Yes | Delete account. Body `{"password": "..."}` (`{}` for Google-only); 204, or 400/401/403/409 |
-| GET | `/api/tickers/widgets` | No | Widget data (tickers, date, pagination, events) |
-| GET | `/api/tickers/event-summaries` | No | Batch `dominant_events` + `event_count` (both `null` when `available` is `false`; `error` says why) |
+| GET | `/api/tickers/widgets` | No | Widget data (tickers, date, pagination, events). Max 100 tickers |
+| GET | `/api/tickers/event-summaries` | No | Batch `dominant_events` + `event_count` (both `null` when `available` is `false`; `error` says why). Max 100 tickers |
+| GET | `/api/tickers/events-batch` | No | Batch full event details (event list included). Max 100 tickers |
 | GET | `/api/tickers/{ticker}` | Optional | Ticker page (auth records the view) |
 | GET | `/api/tickers/{ticker}/reports/{analysis_run_id}` | Optional | Reports for one historical run |
 | GET | `/api/data/quote|company|extended-info|fundamentals|fund-info/{ticker}` | No | Core ticker data |
@@ -1226,8 +1231,8 @@ curl -s "https://flowdeck.biz/api/data/reports/AAPL" -H "Authorization: Bearer $
   inside** a report, not separate report keys.
 - **Budget against `platform_tokens_used`**, not `tokens_used` — the latter is raw LLM tokens and is ~10,000×
   larger.
-- **Batch instead of looping.** `POST /api/data/reports/batch`, `/api/data/news/batch`, and
-  `/api/tickers/widgets?tickers=` all take up to 50 symbols; `/api/tickers/event-summaries` is the cheap way
+- **Batch instead of looping.** `POST /api/data/reports/batch` and `/api/data/news/batch`
+  take up to 50 symbols, `/api/tickers/widgets?tickers=` up to 100; `/api/tickers/event-summaries` is the cheap way
   to triage a watchlist.
 - **Use the NDJSON stream** (`/api/data/news/batch/stream`) for large ticker sets so you can act on partial
   results.
