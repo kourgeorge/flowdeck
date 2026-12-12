@@ -7,6 +7,7 @@ Uses ai_engine.llm_provider for LLM access (same as chat and analysis services).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 from datetime import datetime, timedelta, timezone
@@ -389,44 +390,14 @@ def run_digest(
     deep_llm = get_llm("deep", cfg)
 
     # Track token usage where supported (OpenAI/Azure via LangChain callbacks).
-    input_tokens: Optional[int] = None
-    output_tokens: Optional[int] = None
-    total_tokens: Optional[int] = None
-    cost_usd: Optional[float] = None
-
     try:
         from langchain_community.callbacks import get_openai_callback  # type: ignore[import]
     except Exception:  # pragma: no cover - callback lib may be missing
         get_openai_callback = None  # type: ignore[assignment]
 
-    if get_openai_callback is not None:
-        with get_openai_callback() as cb:  # type: ignore[misc]
-            logger.info("Digest: running focus selector")
-            focus_tickers = run_focus_selector(state, quick_llm)
-            if focus_tickers:
-                ctx.priority_tickers = focus_tickers
-            state.resources = _build_digest_resources(
-                state,
-                captured_at=datetime.now(timezone.utc).isoformat(),
-            )
-
-            logger.info("Digest: running ticker interpreter for %d tickers", len(ctx.priority_tickers))
-            state.ticker_interpretations = run_ticker_interpreter(state, quick_llm)
-
-            logger.info("Digest: running market interpreter")
-            state.market_interpretation = run_market_interpreter(state, quick_llm)
-
-            logger.info("Digest: summarizing recent briefs")
-            state.recent_briefs_summary = run_recent_briefs_summarizer(state, quick_llm)
-
-            logger.info("Digest: running narrative writer")
-            narrative, what_to_watch = run_narrative_writer(state, deep_llm)
-
-        input_tokens = getattr(cb, "prompt_tokens", None)
-        output_tokens = getattr(cb, "completion_tokens", None)
-        total_tokens = getattr(cb, "total_tokens", None)
-        cost_usd = getattr(cb, "total_cost", None)
-    else:
+    # Without the callback lib the steps still run; token counts just stay None.
+    cb_ctx = get_openai_callback() if get_openai_callback is not None else contextlib.nullcontext()
+    with cb_ctx as cb:  # type: ignore[misc]
         logger.info("Digest: running focus selector")
         focus_tickers = run_focus_selector(state, quick_llm)
         if focus_tickers:
@@ -447,6 +418,12 @@ def run_digest(
 
         logger.info("Digest: running narrative writer")
         narrative, what_to_watch = run_narrative_writer(state, deep_llm)
+
+    # nullcontext() yields None, so every count stays None when the callback lib is missing.
+    input_tokens: Optional[int] = getattr(cb, "prompt_tokens", None)
+    output_tokens: Optional[int] = getattr(cb, "completion_tokens", None)
+    total_tokens: Optional[int] = getattr(cb, "total_tokens", None)
+    cost_usd: Optional[float] = getattr(cb, "total_cost", None)
 
     state.digest_narrative = narrative
     state.what_to_watch = what_to_watch

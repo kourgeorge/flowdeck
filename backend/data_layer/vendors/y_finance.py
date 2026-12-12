@@ -68,12 +68,6 @@ def _check_chart_reachable(ticker_obj: Any) -> None:
         raise _YahooEmptyError(f"chart request for {symbol}: Yahoo Finance is down")
 
 
-# Make stockstats import optional - only needed for technical indicators
-try:
-    from .stockstats_utils import StockstatsUtils
-except ImportError:
-    StockstatsUtils = None  # Will be checked when used
-
 # ETFs/indexes/funds have no earnings dates or financial statements by construction.
 # Fetching them anyway makes yfinance's internal logger emit its own ERROR-level
 # log line (e.g. "possibly delisted; no earnings dates found") before our try/except
@@ -304,19 +298,16 @@ def get_stock_stats_indicators_window(
     return result_str
 
 
-def _get_stock_stats_bulk(
-    symbol: Annotated[str, "ticker symbol of the company"],
-    indicator: Annotated[str, "technical indicator to calculate"],
-    curr_date: Annotated[str, "current date for reference"]
-) -> dict:
-    """
-    Optimized bulk calculation of stock stats indicators.
-    Fetches data once (cached in SQLite) and calculates indicator for all available dates.
-    Returns dict mapping date strings to indicator values.
-    """
+def _load_ohlcv_frame(symbol: str):
+    """Load ~15 years of daily prices for `symbol` as a stockstats frame with "Date" as YYYY-mm-dd.
+
+    Shared by the bulk and per-day indicator paths so the download, the stale-cache fallback
+    and the outage error live in one place: two copies used to drift, and the per-day copy's
+    outage had to be told apart by matching its error text (T-281, T-310). Raises
+    FundamentalsProviderUnavailable when nothing could be downloaded and nothing is cached.
+    stockstats is imported here, not at module load, because only indicators need it."""
     import io
 
-    import pandas as pd
     from stockstats import wrap
     from services.data_cache import get_cached, get_cached_raw
     from config import DATA_CACHE_TTL_VENDOR_OHLCV
@@ -358,7 +349,21 @@ def _get_stock_stats_bulk(
     data = data.dropna(subset=["Date"])
     df = wrap(data)
     df["Date"] = df["Date"].dt.strftime("%Y-%m-%d")
-    
+    return df
+
+
+def _get_stock_stats_bulk(
+    symbol: Annotated[str, "ticker symbol of the company"],
+    indicator: Annotated[str, "technical indicator to calculate"],
+    curr_date: Annotated[str, "current date for reference"]
+) -> dict:
+    """
+    Optimized bulk calculation of stock stats indicators.
+    Fetches data once (cached in SQLite) and calculates indicator for all available dates.
+    Returns dict mapping date strings to indicator values.
+    """
+    df = _load_ohlcv_frame(symbol)
+
     # Calculate the indicator for all rows at once
     df[indicator]  # This triggers stockstats to calculate the indicator
     
@@ -389,18 +394,18 @@ def get_stockstats_indicator(
     curr_date = curr_date_dt.strftime("%Y-%m-%d")
 
     try:
-        if StockstatsUtils is None:
-            raise ImportError("stockstats module is not installed. Please install it to use technical indicators.")
-        indicator_value = StockstatsUtils.get_stock_stats(
-            symbol,
-            indicator,
-            curr_date,
-        )
+        df = _load_ohlcv_frame(symbol)
+        df[indicator]  # trigger stockstats to calculate the indicator
+        matching_rows = df[df["Date"].astype(str).str.startswith(curr_date)]
+        if not matching_rows.empty:
+            indicator_value = matching_rows[indicator].values[0]
+        else:
+            indicator_value = "N/A: Not a trading day (weekend or holiday)"
+    except QuoteProviderUnavailable:
+        # No prices could be downloaded or found in the cache. That is an outage, not a
+        # blank day, so it must not become "" (T-281).
+        raise
     except Exception as e:
-        # StockstatsUtils raises this when no prices could be downloaded or found in the
-        # cache. That is an outage, not a blank day, so it must not become "" (T-281).
-        if str(e).startswith("Stockstats fail:"):
-            raise _provider_unavailable("price history for indicators", symbol, e) from e
         print(
             f"Error getting stockstats indicator data for indicator {indicator} on {curr_date}: {e}"
         )

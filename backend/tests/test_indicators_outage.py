@@ -125,6 +125,28 @@ def test_cached_raw_ohlcv_still_answers(downloads, client):
     float(line.split(": ", 1)[1])  # a real number, not blank
 
 
+def test_per_day_fallback_still_returns_values(downloads, layer, monkeypatch):
+    # The bulk maths failing (not the prices) must still fall back to the per-day path,
+    # which now loads the same frame through _load_ohlcv_frame (T-310).
+    from data_layer.vendors import y_finance
+
+    def broken_bulk(*_a, **_k):
+        raise ValueError("bulk maths broke")
+
+    monkeypatch.setattr(y_finance, "_get_stock_stats_bulk", broken_bulk)
+    data_cache._store.set("vendor_ohlcv:AAPL", _ohlcv_csv(), -1)
+    out = y_finance.get_stock_stats_indicators_window("AAPL", "rsi", CURR_DATE, 3)
+    line = next(l for l in out.splitlines() if l.startswith(f"{CURR_DATE}: "))
+    float(line.split(": ", 1)[1])  # a real number from the per-day path
+
+
+def test_per_day_path_raises_on_outage(downloads, layer):
+    from data_layer.vendors import y_finance
+
+    with pytest.raises(QuoteProviderUnavailable):
+        y_finance.get_stockstats_indicator("AAPL", "rsi", CURR_DATE)
+
+
 def test_alpha_vantage_is_tried_when_a_key_is_set(downloads, layer, monkeypatch):
     monkeypatch.setenv("ALPHA_VANTAGE_API_KEY", "test-key")
     monkeypatch.setitem(
