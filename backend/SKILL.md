@@ -210,7 +210,7 @@ temporary failure, not a filing with no risk factors or no content; retry later.
 | GET | `/api/data/news?ticker=AAPL` | News articles (optional: `lookback_days=7`) |
 | GET | `/api/data/news/batch?tickers=AAPL,MSFT` | Merged, de-duplicated news for up to 50 tickers |
 | GET | `/api/data/news/batch/stream?tickers=AAPL,MSFT` | Same, as an NDJSON progressive stream |
-| GET | `/api/data/global-news?curr_date=2026-08-19&lookback_days=7&limit=10` | Macro / world news (**`curr_date` required**, `YYYY-MM-DD`; optional `query`) |
+| GET | `/api/data/global-news?curr_date=2026-08-19&lookback_days=7&limit=10` | Macro / world news (**`curr_date` required**, `YYYY-MM-DD`; optional `query`). 422 `"curr_date must be YYYY-MM-DD"` for a malformed date; 503 `"Global news is temporarily unavailable, try again shortly"` with `Retry-After: 30` when every news source fails (no matching articles is still a 200) |
 | GET | `/api/data/insider-transactions/{ticker}?limit=50` | Latest insider transactions |
 | GET | `/api/data/insider-sentiment/{ticker}?curr_date=YYYY-MM-DD` | Unavailable: always returns 503 (no data source configured). Use `insider-transactions` instead |
 | GET | `/api/data/reddit-company-social/{ticker}?search_terms=Apple,AAPL&start_date=2026-08-01&end_date=2026-08-19` | Reddit chatter (**`search_terms`, `start_date`, `end_date` required**; dates are `YYYY-MM-DD`) |
@@ -1080,7 +1080,7 @@ API keys do **not** work on the analysis WebSocket — its `?token=` parameter i
 | GET | `/api/data/market-rates` | No | Treasury yields / risk-free rate |
 | GET | `/api/data/market-movers` | No | Top gainers and losers (503 if the market data provider is down) |
 | GET | `/api/data/market-overview`, `/market-overview/section` | No | Indices, sectors, regions, commodities (503 if the market data provider is down) |
-| GET | `/api/data/news`, `/news/batch`, `/news/batch/stream`, `/global-news` | No | News (single, batch, NDJSON stream, macro) |
+| GET | `/api/data/news`, `/news/batch`, `/news/batch/stream`, `/global-news` | No | News (single, batch, NDJSON stream, macro; `/global-news` answers 503 if every news source fails, 422 for a malformed `curr_date`) |
 | GET | `/api/data/insider-transactions/{ticker}`, `/insider-sentiment/{ticker}` | No | Insider activity (`insider-sentiment` is unavailable and returns 503) |
 | GET | `/api/data/reddit-company-social/{ticker}` | No | Reddit chatter (`search_terms` required) |
 | GET | `/api/data/financial-statements|financial-charts/{ticker}` | No | Statements and time series |

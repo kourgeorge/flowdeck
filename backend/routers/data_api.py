@@ -28,12 +28,14 @@ from api_docs import (
     ERR_504_SECTION,
     data_responses,
     edgar_unavailable_error,
+    global_news_unavailable_error,
     quote_provider_unavailable_error,
 )
 from api_docs_examples import EXAMPLES as _EVENTS_EXAMPLES
 from auth import get_current_user
 from ai_engine.processing.event import future_events_unavailable
 from data_layer import get_data_gateway
+from data_layer.vendors.interface import NewsProviderUnavailable
 from data_layer.vendors.quote import QuoteProviderUnavailable
 from services.share_service import get_share_url
 
@@ -528,11 +530,18 @@ async def data_indicators(
     return {"ticker": ticker.upper(), "indicator": indicator, "data": data}
 
 
+GLOBAL_NEWS_BAD_DATE_DETAIL = "curr_date must be YYYY-MM-DD"
+
+
 @news_router.get(
     "/global-news",
     summary="Global/macro news",
     response_description="Global/macro news for agents.",
-    responses=data_responses("global_news", ticker_404=False),
+    responses=data_responses(
+        "global_news",
+        ticker_404=False,
+        extra={422: {"content": {"application/json": {"example": {"detail": GLOBAL_NEWS_BAD_DATE_DETAIL}}}}},
+    ),
 )
 async def data_global_news(
     curr_date: str = Query(..., description="Current date YYYY-MM-DD"),
@@ -541,13 +550,25 @@ async def data_global_news(
     query: Optional[str] = Query(None, description="Optional search focus"),
 ):
     """Get global/macro news for agents."""
-    data = await asyncio.to_thread(
-        _gateway().get_global_news,
-        curr_date,
-        lookback_days,
-        limit,
-        query,
-    )
+    # A malformed date used to reach every news source, each failed parsing it, and the
+    # route answered a bare 500 (T-308). strptime alone accepts "2026-1-5", hence the length check.
+    try:
+        if len(curr_date) != 10:
+            raise ValueError(curr_date)
+        datetime.strptime(curr_date, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(status_code=422, detail=GLOBAL_NEWS_BAD_DATE_DETAIL)
+    try:
+        data = await asyncio.to_thread(
+            _gateway().get_global_news,
+            curr_date,
+            lookback_days,
+            limit,
+            query,
+        )
+    except NewsProviderUnavailable:
+        # Every news source failed: retryable, not "no news" and not a server bug (T-308).
+        raise global_news_unavailable_error()
     return {"data": data}
 
 

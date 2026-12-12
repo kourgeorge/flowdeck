@@ -174,7 +174,7 @@ No published rate limits exist today. Back off on 5xx rather than assuming a spe
 | 403 | Signed-in session required (API key used on a session-only route) | `"This action needs a signed-in session. ..."` |
 | 404 | Ticker or resource not found | `"Ticker 'ZZZZ' not found. Check the symbol and try again."` |
 | 500 | Server-side failure | e.g. analysis pipeline failed to start |
-| 503 | Upstream data source unavailable, so it is **not** a "not found" or "no data"; retry after `Retry-After` seconds. Either the market data provider is down (we could not check the ticker or fetch its data, e.g. fundamentals, financial statements, financial charts, analyst recommendations, insider transactions, company profile, extended info, fund info, company officers, similar tickers, price history from `/api/data/ticker-data/{ticker}` and `/api/data/historical/{ticker}`, technical indicators from `/api/data/indicators/{ticker}`, market movers from `/api/data/market-movers`, the market overview from `/api/data/market-overview` and `/api/data/market-overview/section` when no price at all came back), or Polymarket is down (`/api/polymarket/markets/relevant/{ticker}`, `/markets/trending`, `/market/{market_id}` and `/market/{market_id}/history`; there a 404 still means the market ID is unknown), or SEC EDGAR is down (`/api/data/edgar-filings/{ticker}` and `/api/data/edgar-filing-content/{ticker}`; a ticker that really is not an SEC filer still answers 200 with `error: "Ticker not found in SEC EDGAR"`) | `"Market data provider unavailable, try again shortly"`, `"Polymarket data temporarily unavailable"` or `"SEC EDGAR temporarily unavailable, try again shortly"` |
+| 503 | Upstream data source unavailable, so it is **not** a "not found" or "no data"; retry after `Retry-After` seconds. Either the market data provider is down (we could not check the ticker or fetch its data, e.g. fundamentals, financial statements, financial charts, analyst recommendations, insider transactions, company profile, extended info, fund info, company officers, similar tickers, price history from `/api/data/ticker-data/{ticker}` and `/api/data/historical/{ticker}`, technical indicators from `/api/data/indicators/{ticker}`, market movers from `/api/data/market-movers`, the market overview from `/api/data/market-overview` and `/api/data/market-overview/section` when no price at all came back), or every global news source failed (`/api/data/global-news`; a source that answers with no matching articles is still a 200), or Polymarket is down (`/api/polymarket/markets/relevant/{ticker}`, `/markets/trending`, `/market/{market_id}` and `/market/{market_id}/history`; there a 404 still means the market ID is unknown), or SEC EDGAR is down (`/api/data/edgar-filings/{ticker}` and `/api/data/edgar-filing-content/{ticker}`; a ticker that really is not an SEC filer still answers 200 with `error: "Ticker not found in SEC EDGAR"`) | `"Market data provider unavailable, try again shortly"`, `"Global news is temporarily unavailable, try again shortly"`, `"Polymarket data temporarily unavailable"` or `"SEC EDGAR temporarily unavailable, try again shortly"` |
 | 504 | Upstream section timed out | retry with a smaller `limit` or a shorter `range` |
 
 ## Streaming surfaces
@@ -265,7 +265,12 @@ ERR_503_PROVIDER: Dict[str, Any] = {"detail": QUOTE_PROVIDER_UNAVAILABLE_DETAIL}
 # Endpoints with no ticker (so no 404) that still answer the provider 503: empty
 # movers lists as a 200 read as "no movers today" during a Yahoo outage (T-282).
 # Same for an overview with every price blank, which reads as "no prices" (T-290).
-_PROVIDER_503_NO_TICKER = frozenset({"market_movers", "market_overview", "market_overview_section"})
+# Global news too: with every news source failing it was a bare 500 (T-308).
+_PROVIDER_503_NO_TICKER = frozenset({"market_movers", "market_overview", "market_overview_section", "global_news"})
+# Global news is not served by the quote provider, so its 503 names news, not market data.
+GLOBAL_NEWS_UNAVAILABLE_DETAIL = "Global news is temporarily unavailable, try again shortly"
+ERR_503_GLOBAL_NEWS: Dict[str, Any] = {"detail": GLOBAL_NEWS_UNAVAILABLE_DETAIL}
+_NO_TICKER_503_EXAMPLES: Dict[str, Dict[str, Any]] = {"global_news": ERR_503_GLOBAL_NEWS}
 # Retry-After so every 503 says when to come back; a provider blip usually clears faster
 # than a full analysis queue (60s), hence 30 (T-206).
 QUOTE_PROVIDER_RETRY_AFTER_SEC = 30
@@ -289,6 +294,11 @@ def quote_provider_unavailable_error() -> HTTPException:
 # which reads as "this company does not file with the SEC" (T-283).
 EDGAR_UNAVAILABLE_DETAIL = "SEC EDGAR temporarily unavailable, try again shortly"
 ERR_503_EDGAR: Dict[str, Any] = {"detail": EDGAR_UNAVAILABLE_DETAIL}
+
+
+def global_news_unavailable_error() -> HTTPException:
+    """The 503 /api/data/global-news raises when every news source failed (T-308)."""
+    return upstream_unavailable_error(GLOBAL_NEWS_UNAVAILABLE_DETAIL)
 
 
 def edgar_unavailable_error() -> HTTPException:
@@ -431,7 +441,8 @@ def data_responses(
         # also give it when their own Yahoo fetch fails.
         responses[503] = {"content": {"application/json": {"example": ERR_503_PROVIDER}}}
     elif example_key in _PROVIDER_503_NO_TICKER:
-        responses[503] = {"content": {"application/json": {"example": ERR_503_PROVIDER}}}
+        example_503 = _NO_TICKER_503_EXAMPLES.get(example_key, ERR_503_PROVIDER)
+        responses[503] = {"content": {"application/json": {"example": example_503}}}
     if auth:
         responses[401] = {"content": {"application/json": {"example": ERR_401}}}
     if extra:
