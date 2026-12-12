@@ -66,7 +66,9 @@ OPENAI_API_KEY=sk-...
 ALPHA_VANTAGE_API_KEY=...
 CORS_ORIGINS=https://your-domain.com
 FRONTEND_URL=https://your-domain.com
-BACKEND_URL=https://api.your-domain.com
+# Internal address the analysts use to read data. Keep it loopback when the backend
+# runs on this server. Do not put your public domain here.
+BACKEND_URL=http://127.0.0.1:8002
 ENABLE_DAILY_SYNC=true
 SYNC_SCHEDULE_TIME=06:00
 ```
@@ -75,14 +77,16 @@ SYNC_SCHEDULE_TIME=06:00
 
 ## 3. Build frontend
 
-Build with the production API URL so the app talks to your backend:
+Build the frontend to call the API on the same site. Leave `VITE_API_URL` empty (or unset). The browser then asks `https://your-domain.com/api/...`, and the nginx setup below passes those calls to the backend:
 
 ```bash
 cd /opt/flowdeck/frontend
 npm ci
-export VITE_API_URL=https://api.your-domain.com   # or https://your-domain.com if same origin
+export VITE_API_URL=
 npm run build
 ```
+
+Optional: to serve the API from its own host (for example `https://api.your-domain.com`), you need a separate nginx server block for that host, and you must add `https://your-domain.com` to `CORS_ORIGINS` as well as set `VITE_API_URL` to that host at build time. The rest of this guide assumes the single-host setup.
 
 Output is in `frontend/dist/`. Nginx will serve this directory.
 
@@ -250,6 +254,17 @@ server {
         try_files $uri $uri/ /index.html;
     }
 
+    # Contact form: messages are small, so refuse big bodies before they reach the backend.
+    location = /api/contact {
+        client_max_body_size 16k;
+        proxy_pass http://flowdeck_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
     # Regex-anchored so it matches only /api and /api/*,
     # not the frontend's /api-docs route (a prefix match on "/api" would swallow it).
     location ~ ^/api(/|$) {
@@ -267,8 +282,11 @@ server {
         proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;
     }
+    # Answered by nginx itself. The backend's /health is not public.
     location /health {
-        proxy_pass http://flowdeck_backend;
+        access_log off;
+        return 200 "healthy\n";
+        add_header Content-Type text/plain;
     }
 }
 ```
@@ -304,8 +322,8 @@ Certbot will adjust the Nginx config for HTTPS and renewal.
 | `ALPHA_VANTAGE_API_KEY` | Backend `.env` | Fundamentals/news data |
 | `CORS_ORIGINS` | Backend `.env` | Allowed frontend origins (comma-separated) |
 | `FRONTEND_URL` | Backend `.env` | **Required in production.** Public website address, e.g. `https://your-domain.com`. Used for Google login and PayPal redirects and for share and email links. Defaults to `http://localhost:3003`, which sends users to localhost. |
-| `BACKEND_URL` | Backend `.env` | Public API URL (for analysis callbacks) |
-| `VITE_API_URL` | Build-time | API base URL for frontend (set before `npm run build`) |
+| `BACKEND_URL` | Backend `.env` | Internal address analyses use to read data. Keep `http://127.0.0.1:8002` when the backend is on the same server. |
+| `VITE_API_URL` | Build-time | API base URL for the frontend (set before `npm run build`). Leave empty for same origin through nginx `/api`. |
 | (port) | uvicorn command | The backend port comes from `--port` in the uvicorn or systemd command (we use 8002). There is no `PORT` variable. |
 | `ENABLE_DAILY_SYNC` | Backend `.env` | `true` to run in-process daily sync |
 | `SYNC_SCHEDULE_TIME` | Backend `.env` | e.g. `06:00` |

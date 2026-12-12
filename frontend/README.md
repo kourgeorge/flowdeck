@@ -98,8 +98,8 @@ Set these environment variables to avoid localhost defaults:
 | Variable | Description | Example |
 |----------|-------------|---------|
 | `CORS_ORIGINS` | Comma-separated allowed CORS origins | `https://app.example.com,https://example.com` |
-| `BACKEND_URL` | Backend base URL (for analysis service) | `https://api.example.com` |
-| `VITE_API_URL` | Frontend: API base URL (production) | `https://api.example.com` |
+| `BACKEND_URL` | Internal backend address analyses use for data (keep loopback on the same server) | `http://127.0.0.1:8002` |
+| `VITE_API_URL` | Frontend: API base URL (production). Leave empty for same origin through nginx `/api` | (empty) |
 | `VITE_DEV_PROXY_TARGET` | Frontend: dev proxy target (optional) | `http://127.0.0.1:8002` |
 
 When `CORS_ORIGINS` is not set, the backend allows common local dev origins (localhost:3003, etc.). In production, set `CORS_ORIGINS` to your frontend URL(s).
