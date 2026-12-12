@@ -10,18 +10,13 @@ The **Information Fetcher Engine** is a single service that fetches data from di
 
 ## Endpoints
 
+The full, up-to-date list of endpoints is in the Data API section of `backend/SKILL.md` (also served at `GET /api/SKILL.md`) and on the `/api/docs` page. It is not repeated here, so the two can't drift apart.
+
+One route is worth naming because agents use it:
+
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/quote/{ticker}` | Current market quote |
-| GET | `/news?ticker=...&lookback_days=7` | News articles |
-| GET | `/company/{ticker}` | Company profile (name, sector, industry, etc.) |
-| GET | `/extended-info/{ticker}` | Extended metrics (beta, market cap, PE, etc.) |
-| GET | `/fundamentals/{ticker}` | Fundamental data |
-| GET | `/financial-statements/{ticker}?statement_type=all&freq=quarterly` | Balance sheet, cashflow, income statement |
-| GET | `/financial-charts/{ticker}?freq=annual` | Chart-ready time series (Revenue, EPS, Debt, FCF, etc.) |
-| GET | `/historical/{ticker}?period=6mo&interval=1d` | Historical OHLCV |
-| GET | `/stock-data/{ticker}?start_date=...&end_date=...` | OHLCV time series (for agents) |
-| GET | `/analyst-recommendations/{ticker}` | Analyst recommendations |
+| GET | `/ticker-data/{ticker}?start_date=...&end_date=...` | OHLCV as CSV-like text (for agents) |
 
 Full URLs: e.g. `GET /api/data/quote/AAPL`.
 

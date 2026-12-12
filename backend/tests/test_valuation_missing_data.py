@@ -478,9 +478,11 @@ def test_valuation_and_dcf_inputs_agree_on_current_fcf(monkeypatch, payload, exp
     statements = payload["statements"]
 
     def fake_statements(ticker, statement_type, freq, **_kw):
-        key = "annualReports" if freq == "annual" else "quarterlyReports"
+        # Mimics the backend since T-318: only the asked-for freq's list(s) come back.
+        keys = {"annual": ["annualReports"], "quarterly": ["quarterlyReports"],
+                "both": ["annualReports", "quarterlyReports"]}[freq]
         data = statements.get(statement_type, {}).get("data", {})
-        return {"statements": {statement_type: {"data": {key: data.get(key, [])}}}}
+        return {"statements": {statement_type: {"data": {k: data.get(k, []) for k in keys}}}}
 
     monkeypatch.setattr(vt, "require_info_service", lambda: None)
     monkeypatch.setattr(vt, "get_fundamentals_via_service", lambda t: json.dumps(
@@ -505,3 +507,29 @@ def test_get_statements_always_asks_for_outage_errors(monkeypatch):
     monkeypatch.setattr(vt, "get_financial_statements", fake_statements)
     vt._get_statements("ABC", "cashflow", "annual")
     assert seen == [{"raise_on_outage": True}]
+
+
+@pytest.mark.parametrize("tool", ["calculate_multi_method_valuation", "get_dcf_inputs", "get_wacc_inputs"])
+def test_each_valuation_fetches_each_statement_type_once(monkeypatch, tool):
+    # T-327: these tools used to ask for annual and quarterly separately and merge
+    # them, so each valuation hit Yahoo twice and cached two copies; freq=both
+    # returns both lists in one call.
+    calls = []
+
+    def fake_statements(ticker, statement_type, freq, **_kw):
+        calls.append((statement_type, freq))
+        return _statements(fcf=500_000_000)
+
+    monkeypatch.setattr(vt, "require_info_service", lambda: None)
+    monkeypatch.setattr(vt, "get_fundamentals_via_service", lambda t: json.dumps(
+        {"ticker": "ONCE", "date": "2026-01-02", "fundamentals": _CAPEX_FUNDAMENTALS}))
+    monkeypatch.setattr(vt, "get_quote", lambda t: {"current_price": 40.0})
+    monkeypatch.setattr(vt, "get_analyst_recommendations", lambda t, **_kw: {})
+    monkeypatch.setattr(vt, "get_financial_statements", fake_statements)
+
+    getattr(vt, tool).invoke({"ticker": "ONCE"})
+
+    types = [statement_type for statement_type, _ in calls]
+    assert calls and len(types) == len(set(types)), calls
+    if tool == "calculate_multi_method_valuation":
+        assert calls == [("all", "both")]
