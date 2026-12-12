@@ -23,10 +23,16 @@ LATEST = {"AAPL": (1, "2026-12-01"), "NULLREC": (3, "2026-12-01")}  # MSFT: no r
 
 
 class FakeGateway:
+    def __init__(self):
+        self.latest_calls: list[str] = []
+        self.report_calls: list[int] = []
+
     def get_latest_execution_for_ticker(self, ticker):
+        self.latest_calls.append(ticker)
         return LATEST.get(ticker)
 
     def get_reports_with_scores(self, run_id, execution_type="ticker"):
+        self.report_calls.append(run_id)
         return REPORTS[run_id]
 
 
@@ -46,9 +52,8 @@ class FakeExecutor:
         return tool.execute(ctx, **kwargs)
 
 
-def _run(monkeypatch):
-    gw = FakeGateway()
-    monkeypatch.setattr(portfolio_health, "backend_gateway", lambda: gw)
+def _run(monkeypatch, gw=None):
+    gw = gw or FakeGateway()
     monkeypatch.setattr(platform_reports, "backend_gateway", lambda: gw)
     executor = FakeExecutor({
         "get_user_subscriptions": FakeTool(
@@ -67,11 +72,24 @@ def _run(monkeypatch):
 
 
 def test_buy_call_and_confidence_shown(monkeypatch):
-    result, sections = _run(monkeypatch)
-    # The real tool output carries the call the old line finder missed.
-    aapl_report = next(s for s in result.steps if s.tool_name == "get_platform_reports")
-    assert "Recommendation: **BUY** (80% confidence)" in aapl_report.result.to_str()
+    _, sections = _run(monkeypatch)
     assert "**AI Rec:** BUY (80% confidence)" in sections["AAPL"]
+    # get_platform_reports reads the same run through the same helper and writes the
+    # call the old line finder missed.
+    text = PlatformReportsTool().execute(ExecutionContext(), ticker="aapl").to_str()
+    assert "Recommendation: **BUY** (80% confidence)" in text
+
+
+def test_one_reports_lookup_per_ticker(monkeypatch):
+    # The skill used to call get_platform_reports per ticker and then look the same
+    # run up again for the AI Rec line: two lookups per stock, one result unread.
+    gw = FakeGateway()
+    result, _ = _run(monkeypatch, gw)
+    assert gw.latest_calls == ["AAPL", "MSFT", "NULLREC"]
+    assert gw.report_calls == [1, 3]  # MSFT has no run, so no reports fetch
+    assert [s.tool_name for s in result.steps] == [
+        "get_user_subscriptions", "get_ticker_quote", "get_ticker_quote", "get_ticker_quote",
+    ]
 
 
 def test_no_report_says_so(monkeypatch):

@@ -5,7 +5,7 @@ Steps (per subscribed ticker):
   1. get_user_subscriptions — fetch the user's subscribed tickers
   2. For each ticker:
      a. get_ticker_quote     — current price and daily change
-     b. get_platform_reports — latest AI recommendation + return scenarios
+     b. latest report data (same source as get_platform_reports) — AI recommendation
 
 Synthesizes all results into a portfolio health summary with
 overall sentiment (bullish/bearish/mixed) and top movers.
@@ -20,7 +20,7 @@ from __future__ import annotations
 from typing import Any
 
 from ai_engine.agent.skill import BaseSkill, SkillResult, SkillSpec, SkillStep
-from ai_engine.agent.tools._backend_gateway import backend_gateway
+from ai_engine.agent.tools.platform_reports import latest_reports_with_scores
 from ai_engine.report_meta import pick_recommendation_meta
 from ai_engine.agent.tool import ExecutionContext
 from ai_engine.agent.skills._subscriptions import parse_subscribed_tickers
@@ -41,7 +41,7 @@ _SPEC = SkillSpec(
         "required": [],
     },
     tags=["portfolio", "user", "overview", "health"],
-    uses_tools=["get_user_subscriptions", "get_ticker_quote", "get_platform_reports"],
+    uses_tools=["get_user_subscriptions", "get_ticker_quote"],
 )
 
 
@@ -78,15 +78,15 @@ class PortfolioHealthSkill(BaseSkill):
                 steps=steps,
             )
 
-        # Step 2+: Per-ticker quote + reports
+        # Step 2+: Per-ticker quote. The AI Rec line reads the report data directly
+        # (_recommendation_text), so calling get_platform_reports here too would fetch
+        # each run twice and build a long formatted summary nothing reads.
         ticker_data: list[dict] = []
         for ticker in tickers[:10]:  # cap at 10 to avoid huge payloads
             quote_result = call("get_ticker_quote", symbol=ticker)
-            reports_result = call("get_platform_reports", ticker=ticker)
             ticker_data.append({
                 "ticker": ticker,
                 "quote": quote_result.to_str() if quote_result.ok else f"unavailable ({quote_result.to_str()})",
-                "reports": reports_result.to_str() if reports_result.ok else f"unavailable ({reports_result.to_str()})",
             })
 
         # Synthesize
@@ -113,30 +113,16 @@ _NO_REPORT = "no AI report yet"
 def _latest_reports(ticker: str) -> dict | None:
     """Return the latest run's report data for ticker, or None when there is no run.
 
-    Reads the same data get_platform_reports does (gateway in-process, public HTTP
-    API otherwise). The skill used to search that tool's formatted text for
-    "Final Trade Decision" / "AI Recommendation", which the tool never writes, so no
-    stock ever showed a call and the model left them out or made them up.
+    Reads the same data get_platform_reports does, through the same helper. The skill
+    used to search that tool's formatted text for "Final Trade Decision" /
+    "AI Recommendation", which the tool never writes, so no stock ever showed a call
+    and the model left them out or made them up.
     """
-    try:
-        gw = backend_gateway()
-        latest = gw.get_latest_execution_for_ticker(ticker)
-        if not latest:
-            return None
-        run_id, _date = latest
-        return gw.get_reports_with_scores(run_id, execution_type="ticker") or {}
-    except (ImportError, RuntimeError):
-        from ai_engine.tradingagents.datasources.info_service_client import (
-            get_reports,
-            is_configured,
-        )
-
-        if not is_configured():
-            raise
-        data = get_reports(ticker)
-        if not data:
-            return None
-        return data.get("reports") or {}
+    latest = latest_reports_with_scores(ticker)
+    if latest is None:
+        return None
+    reports, _date = latest
+    return reports or {}
 
 
 def _recommendation_text(ticker: str) -> str:
