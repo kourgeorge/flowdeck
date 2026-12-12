@@ -107,7 +107,7 @@ def test_trading_graph_module_imports():
 
 
 def test_openai_callback_still_available():
-    # stocks_discovery and briefing runners read token counts and cost from it.
+    # The briefing runner reads token counts and cost from it.
     from langchain_community.callbacks import get_openai_callback
 
     with get_openai_callback() as cb:
