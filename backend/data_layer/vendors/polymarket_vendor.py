@@ -44,8 +44,14 @@ REQUEST_TIMEOUT = 10
 
 
 class PolymarketAPIError(Exception):
-    """Base exception for Polymarket API errors."""
-    pass
+    """Base exception for Polymarket API errors.
+
+    `status_code` is Polymarket's HTTP status when the error came from one,
+    else None; search_markets_by_keywords uses it to tell our own bad query
+    (400) from Polymarket failing (T-315).
+    """
+
+    status_code: Optional[int] = None
 
 
 class PolymarketUnavailableError(PolymarketAPIError):
@@ -155,8 +161,20 @@ def _make_request(
             logger.error(f"Polymarket API server error {response.status_code}: {url}")
             raise PolymarketUnavailableError(f"Polymarket answered HTTP {response.status_code}")
 
+        # A 403 means Polymarket (or its CDN) is blocking us: no request will
+        # work until that lifts, so it is an outage, not "no markets" (T-315).
+        if response.status_code == 403:
+            logger.error(f"Polymarket API refused the request (403): {url}")
+            raise PolymarketUnavailableError("Polymarket answered HTTP 403")
+
         response.raise_for_status()
-        return response.json()
+        try:
+            return response.json()
+        except ValueError:
+            # A 200 with an HTML error/challenge page instead of JSON is an
+            # outage too; requests' JSONDecodeError is a ValueError (T-315).
+            logger.error(f"Polymarket API answered 200 without JSON: {url}")
+            raise PolymarketUnavailableError("Polymarket answered with a non-JSON page")
 
     except PolymarketAPIError:
         # Raised above on purpose; the catch-all below would re-wrap it as a
@@ -180,7 +198,9 @@ def _make_request(
         
     except requests.exceptions.HTTPError as e:
         logger.error(f"Polymarket API HTTP error: {e}")
-        raise PolymarketAPIError(f"HTTP error: {e}")
+        error = PolymarketAPIError(f"HTTP error: {e}")
+        error.status_code = getattr(e.response, "status_code", None)
+        raise error
         
     except Exception as e:
         logger.error(f"Unexpected error calling Polymarket API: {e}")
@@ -463,8 +483,16 @@ def search_markets_by_keywords(
     # One bad keyword should not hide the others' results, but if every search
     # failed this is an outage, not "no relevant markets" (T-225). Returning []
     # here made callers tell users and the analyst there was simply nothing to show.
+    # Raise it as an outage: callers only pass on PolymarketUnavailableError,
+    # so a plain error here (e.g. a 403 or a broken page on every keyword)
+    # still came out as "No relevant markets found" (T-315). A 400 on every
+    # keyword is the exception: that is our query, not Polymarket being down.
     if last_error is not None and succeeded == 0:
-        raise last_error
+        if isinstance(last_error, PolymarketUnavailableError) or last_error.status_code == 400:
+            raise last_error
+        raise PolymarketUnavailableError(
+            f"Every Polymarket search failed: {last_error}"
+        ) from last_error
 
     logger.info(f"Found {len(all_markets)} unique markets across {len(keywords)} keywords")
     return all_markets, None

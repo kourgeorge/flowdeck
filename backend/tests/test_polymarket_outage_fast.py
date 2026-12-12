@@ -230,3 +230,125 @@ def test_hanging_server_one_keyword_makes_one_attempt(hanging_server):
 
     assert len(hanging_server) == 1
     assert elapsed < 4
+
+
+# --- T-315: an error on every keyword, a 403 or a non-JSON 200 is an outage ---
+#
+# These use the backend.* import path because the router catches that module's
+# PolymarketUnavailableError; the data_layer.* alias above may be a separate copy.
+
+import asyncio
+
+import httpx
+from fastapi import FastAPI
+
+from auth import get_current_user_optional
+from backend.data_layer.vendors import polymarket_vendor as bpv
+from backend.services.polymarket_service import PolymarketService
+from routers import polymarket as polymarket_router
+
+
+class _NotJsonResponse(_FakeResponse):
+    def __init__(self):
+        super().__init__(200)
+
+    def json(self):
+        raise requests.exceptions.JSONDecodeError("Expecting value", "<html>", 0)
+
+
+class _AnswerSession:
+    def __init__(self, answer):
+        self.answer = answer
+
+    def get(self, url, params=None, timeout=None):
+        return self.answer(url, params or {})
+
+
+def _service_with_keywords(monkeypatch, keywords=("Apple", "iPhone")):
+    service = PolymarketService()
+    monkeypatch.setattr(
+        service.keyword_generator,
+        "generate_search_keywords",
+        lambda ticker, company_info=None, limit=15: list(keywords),
+    )
+    return service
+
+
+def _app(monkeypatch, service):
+    async def no_company_info(ticker):
+        return None
+
+    monkeypatch.setattr(polymarket_router, "get_polymarket_service", lambda: service)
+    monkeypatch.setattr(polymarket_router, "_fetch_company_info", no_company_info)
+    app = FastAPI()
+    app.include_router(polymarket_router.router)
+    app.dependency_overrides[get_current_user_optional] = lambda: None
+    return app
+
+
+def _get(app, path):
+    async def call():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            return await client.get(path)
+
+    return asyncio.run(call())
+
+
+def _every_keyword_raises_403(monkeypatch):
+    # The plain API error the scout reproduced, raised straight from fetch_markets.
+    def fail(**kwargs):
+        raise bpv.PolymarketAPIError("HTTP error: 403 Client Error: Forbidden")
+
+    monkeypatch.setattr(bpv, "fetch_markets", fail)
+
+
+def test_every_keyword_plain_error_reports_outage(monkeypatch):
+    _every_keyword_raises_403(monkeypatch)
+    result = _service_with_keywords(monkeypatch).get_ticker_sentiment("AAPL")
+    assert result["error"] == "Polymarket data temporarily unavailable"
+
+
+def test_every_keyword_plain_error_relevant_route_answers_503(monkeypatch):
+    _every_keyword_raises_403(monkeypatch)
+    response = _get(_app(monkeypatch, _service_with_keywords(monkeypatch)), "/api/polymarket/markets/relevant/AAPL")
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Polymarket data temporarily unavailable"
+
+
+def test_403_from_polymarket_is_unavailable(monkeypatch):
+    monkeypatch.setattr(bpv, "_get_session", lambda: _AnswerSession(lambda u, p: _FakeResponse(403)))
+    with pytest.raises(bpv.PolymarketUnavailableError):
+        bpv.get_trending_markets()
+
+
+def test_non_json_200_trending_route_answers_503(monkeypatch):
+    monkeypatch.setattr(bpv, "_get_session", lambda: _AnswerSession(lambda u, p: _NotJsonResponse()))
+    response = _get(_app(monkeypatch, PolymarketService()), "/api/polymarket/markets/trending")
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Polymarket data temporarily unavailable"
+
+
+def test_one_keyword_400_other_keyword_market_is_kept(monkeypatch):
+    def answer(url, params):
+        if params.get("q") == "Apple":
+            return _FakeResponse(400)
+        return _FakeResponse(200, {"events": [{"title": "E", "markets": [_market("m2")]}]})
+
+    monkeypatch.setattr(bpv, "_get_session", lambda: _AnswerSession(answer))
+    result, outage = bpv.search_markets_by_keywords(["Apple", "iPhone"])
+    assert [m["id"] for m in result] == ["m2"]
+    assert outage is None
+
+
+def test_400_is_still_a_plain_api_error(monkeypatch):
+    monkeypatch.setattr(bpv, "_get_session", lambda: _AnswerSession(lambda u, p: _FakeResponse(400)))
+    with pytest.raises(bpv.PolymarketAPIError) as info:
+        bpv.get_market_details("bad")
+    assert not isinstance(info.value, bpv.PolymarketUnavailableError)
+
+
+def test_single_market_404_stays_not_found(monkeypatch):
+    monkeypatch.setattr(bpv, "_get_session", lambda: _AnswerSession(lambda u, p: _FakeResponse(404)))
+    response = _get(_app(monkeypatch, PolymarketService()), "/api/polymarket/market/0xmissing")
+    assert response.status_code == 404
