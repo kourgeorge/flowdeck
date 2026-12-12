@@ -11,8 +11,8 @@ The decision is fully deterministic; no LLM is involved.
 
 This service keeps no state of its own. The baseline it compares against is the
 ``event_score`` each analysis records in its own ``trader_investment_plan`` report metadata
-(see ``analysis_service._get_analysis_event_meta``), and the cooldown is that analysis's
-timestamp. So a ticker analyzed before that recording existed simply has no baseline and is
+(see ``analysis_service._get_analysis_event_meta``), and the cooldown is the timestamp of the
+ticker's newest run of any status. So a ticker analyzed before that recording existed simply has no baseline and is
 skipped until its next real analysis -- the repo's "refuse to compute rather than guess"
 default, and the reason nothing here needs a backfill.
 """
@@ -50,8 +50,10 @@ MIN_EVENT_SCORE = 10.0  # "high signal"
 # latter so a single mundane event appearing cannot clear the bar on its own.
 MIN_SCORE_DELTA = 4.0  # "changed a lot" since the last analysis
 
-# Cost brakes. The cooldown is self-limiting: a re-analysis stamps a fresh event_score and
-# resets its own clock, so a firing ticker cannot fire again for COOLDOWN_HOURS.
+# Cost brakes. The cooldown clock is the newest ticker run of *any* status (queued, running,
+# completed or failed), so a firing ticker cannot fire again for COOLDOWN_HOURS after the
+# run it started -- even when that run failed -- and never gets a second run next to one
+# still in flight. Only the baseline score is read from the last *completed* run.
 MAX_TICKERS_PER_RUN = 25
 COOLDOWN_HOURS = 72
 
@@ -148,6 +150,29 @@ def load_last_analysis(db: Session, ticker: str) -> Optional[Dict[str, Any]]:
     }
 
 
+IN_FLIGHT_STATUSES = ("queued", "running")
+
+
+def load_last_run(db: Session, ticker: str) -> Optional[Tuple[Optional[datetime], str]]:
+    """``(created_at, status)`` of the ticker's newest run of any status; the cooldown clock.
+
+    Deliberately not filtered on status: a re-analysis that failed (LLM or data outage,
+    admin stop) was still paid for, and counting only completed runs let the monitor start
+    a fresh full run every weekday until one finally succeeded.
+    """
+    row = (
+        db.query(Execution.created_at, Execution.status)
+        .filter(
+            Execution.execution_type == "ticker",
+            Execution.subject_type == "ticker",
+            Execution.subject_id == ticker.upper(),
+        )
+        .order_by(Execution.created_at.desc(), Execution.id.desc())
+        .first()
+    )
+    return (row[0], str(row[1] or "")) if row is not None else None
+
+
 def _start_rerun(
     db: Session,
     ticker: str,
@@ -204,11 +229,20 @@ def check_ticker(
         result["status"] = "skipped_no_analysis"
         return result
 
-    # The cooldown is the analysis's own age, so a ticker the monitor just re-analyzed is
-    # quiet for COOLDOWN_HOURS without any separate anchor being written.
-    if last["analyzed_at"] is not None and last["analyzed_at"] > now - timedelta(hours=COOLDOWN_HOURS):
+    # The cooldown is the newest run's own age, whatever became of it, so a ticker the
+    # monitor just re-analyzed is quiet for COOLDOWN_HOURS without any separate anchor being
+    # written. A run still queued or running counts as cooldown whatever its age, so no
+    # second run starts next to it (startup recovery marks abandoned runs failed, so this
+    # cannot hold a ticker forever).
+    last_run = load_last_run(db, ticker)
+    last_run_at, last_run_status = last_run if last_run is not None else (last["analyzed_at"], "")
+    in_flight = last_run_status in IN_FLIGHT_STATUSES
+    if in_flight or (
+        last_run_at is not None and last_run_at > now - timedelta(hours=COOLDOWN_HOURS)
+    ):
         result["status"] = "skipped_cooldown"
-        result["last_analyzed_at"] = last["analyzed_at"].isoformat()
+        result["last_analyzed_at"] = last_run_at.isoformat() if last_run_at else None
+        result["last_run_status"] = last_run_status or None
         return result
 
     baseline_score = last["event_score"]

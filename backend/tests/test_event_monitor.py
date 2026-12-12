@@ -271,6 +271,75 @@ class TestEventMonitorService(unittest.TestCase):
 
         self.assertEqual(result["status"], "skipped_cooldown")
 
+    def _check_at(self, ticker: str, now: datetime, *, analysis_service=None):
+        return ems.check_ticker(
+            self.db,
+            ticker,
+            gateway=self.gateway,
+            analysis_service=analysis_service,
+            as_of_date=now.strftime("%Y-%m-%d"),
+            now=now,
+        )
+
+    def test_failed_rerun_still_starts_the_cooldown(self) -> None:
+        """The scout's repro: a paid re-analysis that failed must not be retried every day."""
+        self._add_analysis(
+            "AAPL", created_at=self.now - timedelta(hours=73), event_score=self.quiet
+        )
+        service = _FakeAnalysisService()
+
+        with self._summary(self.high):
+            day1 = self._check_at("AAPL", self.now, analysis_service=service)
+        self.assertEqual(day1["status"], "rerun_started")
+        failed = self.db.get(Execution, day1["analysis_run_id"])
+        failed.status = "failed"
+        failed.created_at = self.now
+        self.db.commit()
+
+        with self._summary(self.high):
+            day2 = self._check_at("AAPL", self.now + timedelta(days=1), analysis_service=service)
+        self.assertEqual(day2["status"], "skipped_cooldown")
+        self.assertEqual(len(service.calls), 1)
+
+        with self._summary(self.high):
+            later = self._check_at(
+                "AAPL",
+                self.now + timedelta(hours=ems.COOLDOWN_HOURS, minutes=1),
+                analysis_service=service,
+            )
+        self.assertEqual(later["status"], "rerun_started")
+        # The failed run has no score, so the baseline is still the last completed run's.
+        self.assertEqual(later["baseline_score"], self.quiet)
+        self.assertEqual(len(service.calls), 2)
+
+    def test_running_rerun_blocks_a_second_one(self) -> None:
+        self._add_analysis(
+            "AAPL", created_at=self.now - timedelta(days=10), event_score=self.quiet
+        )
+        # In flight longer than the cooldown window -- still must not get a sibling.
+        self._add_analysis(
+            "AAPL", created_at=self.now - timedelta(hours=ems.COOLDOWN_HOURS + 5), status="running"
+        )
+        service = _FakeAnalysisService()
+
+        with self._summary(self.high):
+            result = self._check("AAPL", analysis_service=service)
+
+        self.assertEqual(result["status"], "skipped_cooldown")
+        self.assertEqual(result["last_run_status"], "running")
+        self.assertEqual(service.calls, [])
+
+    def test_baseline_ignores_a_newer_failed_run(self) -> None:
+        self._add_analysis("AAPL", created_at=self.now - timedelta(days=9), event_score=self.quiet)
+        self._add_analysis("AAPL", created_at=self.stale, status="failed")
+        service = _FakeAnalysisService()
+
+        with self._summary(self.high):
+            result = self._check("AAPL", analysis_service=service)
+
+        self.assertEqual(result["baseline_score"], self.quiet)
+        self.assertEqual(result["status"], "rerun_started")
+
     # --- the fire path ------------------------------------------------------
 
     def test_signal_spike_starts_a_rerun_and_writes_no_bookkeeping(self) -> None:

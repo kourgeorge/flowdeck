@@ -304,7 +304,8 @@ async def lifespan(app: FastAPI):
     # is derived from market data that does not move over the weekend.
     #
     # Spend is bounded by COOLDOWN_HOURS in event_monitor_service: a ticker that fires cannot
-    # fire again for three days, because the analysis it starts resets its own clock.
+    # fire again for three days after the run it started, whether that run completed or
+    # failed, and never gets a second run while one is still queued or running.
     if is_scheduler_leader and os.environ.get("ENABLE_EVENT_MONITOR", "true").lower() in ("true", "1", "yes"):
         try:
             if scheduler is None:
