@@ -127,6 +127,50 @@ class PlatformReportsTool(BaseTool):
             return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
 
 
+class PlatformReportsUnavailable(RuntimeError):
+    """Neither the in-process gateway nor INFO_SERVICE_URL is available."""
+
+
+def latest_reports_with_scores(ticker: str) -> tuple[dict, str] | None:
+    """Return (reports_with_scores, run date) for the ticker's latest run, or None without one.
+
+    Shared by get_platform_reports and the portfolio health skill so both read the
+    same run the same way. Prefers the in-process gateway (no auth needed); falls back
+    to the public HTTP API, which needs INFO_SERVICE_URL and a Bearer token. Raises
+    PlatformReportsUnavailable when neither is there. The gateway's reports dict is
+    returned as-is (it may be empty).
+    """
+    try:
+        gw = backend_gateway()
+        latest = gw.get_latest_execution_for_ticker(ticker)
+        if not latest:
+            return None
+        run_id, date_display = latest
+        return gw.get_reports_with_scores(run_id, execution_type="ticker"), date_display
+    except (ImportError, RuntimeError):
+        from ai_engine.tradingagents.datasources.info_service_client import (
+            get_reports,
+            is_configured,
+        )
+
+        if not is_configured():
+            raise PlatformReportsUnavailable("INFO_SERVICE_URL is not set") from None
+        data = get_reports(ticker, date=None)
+        if not data:
+            return None
+        return data.get("reports") or {}, str(data.get("report_date") or "")
+
+
+_UNAVAILABLE_MSG = (
+    "Platform reports unavailable: set INFO_SERVICE_URL to your FlowDeck backend, "
+    "or run the chat agent from within the backend process."
+)
+_NO_REPORTS_MSG = (
+    "No AI analysis reports found for **{ticker}** on FlowDeck. "
+    "Reports are generated when a full analysis is run for this ticker."
+)
+
+
 def _fetch_platform_reports(
     ticker: str,
     report_type: str | None = None,
@@ -158,10 +202,17 @@ def _fetch_platform_reports(
     reports_with_scores: dict = {}
     date_display = ""
 
-    try:
-        gw = backend_gateway()
-        analysis_run_id: int | None = None
-        if date:
+    if not date:
+        try:
+            latest = latest_reports_with_scores(ticker)
+        except PlatformReportsUnavailable:
+            return _UNAVAILABLE_MSG
+        if latest is None:
+            return _NO_REPORTS_MSG.format(ticker=ticker)
+        reports_with_scores, date_display = latest
+    else:
+        try:
+            gw = backend_gateway()
             date = date.strip()
             resolved = gw.get_analysis_run_for_date(ticker, date)
             if not resolved:
@@ -171,36 +222,20 @@ def _fetch_platform_reports(
                     f"Available dates: {', '.join(all_dates[:10])}."
                 )
             analysis_run_id, date_display = resolved
-        if analysis_run_id is None:
-            latest = gw.get_latest_execution_for_ticker(ticker)
-            if not latest:
-                return (
-                    f"No AI analysis reports found for **{ticker}** on FlowDeck. "
-                    f"Reports are generated when a full analysis is run for this ticker."
-                )
-            analysis_run_id, date_display = latest
-        reports_with_scores = gw.get_reports_with_scores(analysis_run_id, execution_type="ticker")
-    except (ImportError, RuntimeError):
-        # Backend not available; use HTTP (requires INFO_SERVICE_URL and Bearer auth for reports)
-        if not is_configured():
-            return (
-                "Platform reports unavailable: set INFO_SERVICE_URL to your FlowDeck backend, "
-                "or run the chat agent from within the backend process."
-            )
-        data = get_reports(ticker, date=date.strip() if date else None)
-        if not data:
-            if date:
+            reports_with_scores = gw.get_reports_with_scores(analysis_run_id, execution_type="ticker")
+        except (ImportError, RuntimeError):
+            # Backend not available; use HTTP (requires INFO_SERVICE_URL and Bearer auth for reports)
+            if not is_configured():
+                return _UNAVAILABLE_MSG
+            data = get_reports(ticker, date=date.strip())
+            if not data:
                 all_dates = get_report_dates(ticker)
                 return (
                     f"No reports found for {ticker} on date '{date}'. "
                     f"Available dates: {', '.join(all_dates[:10])}."
                 )
-            return (
-                f"No AI analysis reports found for **{ticker}** on FlowDeck. "
-                f"Reports are generated when a full analysis is run for this ticker."
-            )
-        reports_with_scores = data.get("reports") or {}
-        date_display = str(data.get("report_date") or "")
+            reports_with_scores = data.get("reports") or {}
+            date_display = str(data.get("report_date") or "")
 
     # --- Fetch specific report ---
     if canonical_type:
