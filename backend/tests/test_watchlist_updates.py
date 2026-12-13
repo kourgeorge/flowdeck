@@ -187,6 +187,43 @@ class TestWatchlistUpdates(unittest.TestCase):
         self.assertEqual(self.sender.call_count, 1)
         self.assertEqual(self.db.query(WatchlistUpdate).order_by(WatchlistUpdate.id).first().status, "delivery_unknown")
 
+    def test_unknown_outcome_is_not_retried_automatically(self):
+        self.sender.return_value = "unknown"
+        self.run_updates()
+        self.run_updates(self.now + timedelta(minutes=15))
+        self.assertEqual(self.sender.call_count, 1)
+        self.assertEqual(self.db.query(WatchlistUpdate).one().status, "delivery_unknown")
+
+    def test_failed_outcome_is_retried_and_later_sent(self):
+        # A rotated SMTP password used to end as "delivery_unknown", so nobody got
+        # that day's email and nothing retried.
+        self.sender.return_value = "failed"
+        result = self.run_updates()
+        self.assertEqual(result["failed"], 1)
+        self.assertEqual(self.db.query(WatchlistUpdate).one().status, "failed")
+        self.sender.return_value = "sent"
+        result = self.run_updates(self.now + timedelta(minutes=15))
+        self.assertEqual(result["sent"], 1)
+        self.assertEqual(self.sender.call_count, 2)
+        self.assertEqual(self.sender.call_args.args[2][0]["ticker"], "TEST")
+        row = self.db.query(WatchlistUpdate).one()
+        self.assertEqual(row.status, "sent")
+        self.assertIsNotNone(row.sent_at)
+
+    def test_sent_outcome_ends_sent(self):
+        self.sender.return_value = "sent"
+        self.assertEqual(self.run_updates()["sent"], 1)
+        self.assertEqual(self.db.query(WatchlistUpdate).one().status, "sent")
+
+    def test_default_sender_reports_each_outcome(self):
+        from services import email_service
+        for outcome in ("sent", "unknown", "failed"):
+            summary = {"sent": [], "unknown": [], "failed": []}
+            summary[outcome] = ["test@example.invalid"]
+            with patch.object(email_service, "_deliver", return_value=summary):
+                self.assertEqual(email_service.deliver_watchlist_update_email(
+                    "test@example.invalid", ARTICLE, [], "2026-10-06"), outcome)
+
     def test_active_claim_is_not_claimed_twice(self):
         now = self.now.replace(tzinfo=None)
         self.assertIsNotNone(service._claim(self.db, 1, self.now.date(), now))

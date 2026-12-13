@@ -286,8 +286,8 @@ def run_watchlist_updates(db: Session, *, now: Optional[datetime] = None,
         from data_layer import get_data_gateway
         gateway = get_data_gateway()
     if sender is None:
-        from services.email_service import send_watchlist_update_email
-        sender = send_watchlist_update_email
+        from services.email_service import deliver_watchlist_update_email
+        sender = deliver_watchlist_update_email
     researcher = researcher or research_article
     stats = {"checked": 0, "sent": 0, "skipped": 0, "failed": 0}
     candidates = (db.query(User.id).join(Subscription, Subscription.user_id == User.id)
@@ -375,12 +375,26 @@ def run_watchlist_updates(db: Session, *, now: Optional[datetime] = None,
                 "status": "sending", "moves_json": json.dumps(moves), "article_json": json.dumps(article),
             }):
                 continue
-            sent = sender(user.email, article, moves, local.date().isoformat())
-            _finish_phase(db, row.id, attempt, {
-                "status": "sent" if sent else "delivery_unknown", "sent_at": now_db if sent else None,
-                "error_message": None if sent else "Email transport did not confirm delivery; inspect before retrying.",
-            }, expected="sending")
-            stats["sent" if sent else "failed"] += 1
+            outcome = sender(user.email, article, moves, local.date().isoformat())
+            # A bare bool (older senders) can't tell a sure failure from a timeout, so
+            # False stays "unknown": never risk a second copy on a guess.
+            if outcome is True:
+                outcome = "sent"
+            elif outcome not in ("sent", "failed"):
+                outcome = "unknown"
+            if outcome == "sent":
+                changes = {"status": "sent", "sent_at": now_db, "error_message": None}
+            elif outcome == "failed":
+                # Surely not delivered (e.g. rotated SMTP password): retry later, and
+                # since the status is "failed" these moves don't count as reported.
+                changes = {"status": "failed", "sent_at": None,
+                           "available_at": now_db + timedelta(minutes=15),
+                           "error_message": "Email transport refused the message; will retry."}
+            else:
+                changes = {"status": "delivery_unknown", "sent_at": None,
+                           "error_message": "Email transport did not confirm delivery; inspect before retrying."}
+            _finish_phase(db, row.id, attempt, changes, expected="sending")
+            stats["sent" if outcome == "sent" else "failed"] += 1
         except Exception:
             logger.exception("Morning watchlist update failed user_id=%s", user_id)
             db.rollback()

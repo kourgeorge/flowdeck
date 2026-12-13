@@ -592,8 +592,13 @@ def _delivered_any(to_emails: List[str], subject: str, text_body: str, html_body
     return bool(_deliver(to_emails, subject, text_body, html_body)[SENT])
 
 
-def send_watchlist_update_email(user_email: str, article: dict, moves: list, local_date: str) -> bool:
-    """Send one grounded morning article using escaped plain-prose template fields."""
+def deliver_watchlist_update_email(user_email: str, article: dict, moves: list, local_date: str) -> str:
+    """Send one grounded morning article; return SENT, UNKNOWN or FAILED for the recipient.
+
+    The caller needs all three: a sure failure (rotated SMTP password, refused
+    connection, no transport) must be retried, while a timeout after the message
+    may have gone out must not be, or the user gets a second copy.
+    """
     profile_url = f"{_get_frontend_url()}/profile#overview"
     subject = "Flowdeck watchlist: " + " ".join(str(article["headline"]).split())[:160]
     html_body = _jinja_env.get_template("watchlist_update_email.html").render(
@@ -607,7 +612,16 @@ def send_watchlist_update_email(user_email: str, article: dict, moves: list, loc
     paragraphs.extend(f"{s['title']}: {s['url']}" for s in article.get("sources", []))
     paragraphs.append(f"Manage or turn off morning watchlist updates: {profile_url}")
     text_body = "\n\n".join(paragraphs)
-    return _delivered_any([user_email], subject, text_body, html_body)
+    summary = _deliver([user_email], subject, text_body, html_body)
+    for status in (SENT, UNKNOWN):
+        if user_email in summary.get(status, ()):
+            return status
+    return FAILED
+
+
+def send_watchlist_update_email(user_email: str, article: dict, moves: list, local_date: str) -> bool:
+    """True only when delivery is confirmed; see deliver_watchlist_update_email for the outcome."""
+    return deliver_watchlist_update_email(user_email, article, moves, local_date) == SENT
 
 
 def send_report_notification(
