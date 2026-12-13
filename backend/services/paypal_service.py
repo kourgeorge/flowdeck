@@ -173,6 +173,13 @@ def _credit_captured_payment(payment, order, db: Session):
         raise ValueError("Captured amount does not match order")
     order.status = 'captured'
     db.commit()  # durable recovery point before local credit
+    # Sign-up writes no ledger row: the 1000 starting tokens live only in
+    # User.token_balance until ensure_user_balance copies them in, and it only
+    # does so while the ledger is empty. A purchase that is the user's first
+    # row (API-only use, or reconcile for someone who never opened /api/me)
+    # would otherwise erase those tokens for good. commit=False keeps both
+    # rows in the one commit below.
+    token_service.ensure_user_balance(order.user_id, db, commit=False)
     tx = token_service.record_transaction(
         order.user_id, order.tokens, 'purchase', db, commit=False,
         operation_key=f"paypal:{payment.id}",
