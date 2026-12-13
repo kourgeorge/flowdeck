@@ -159,3 +159,65 @@ def public_reports(reports: Any) -> Any:
     if not isinstance(reports, dict):
         return reports
     return {key: public_report(value) for key, value in reports.items()}
+
+
+def viewer_is_admin(user: Any) -> bool:
+    """Only a real admin flag counts; a truthy "yes" or 1 does not (as data_api)."""
+    return getattr(user, "is_admin", False) is True
+
+
+# Live activity fields anyone may see. detail is left out: for tool calls it is
+# the tool's arguments, for tool results the raw tool output, which for a
+# failed call is requests' "500 Server Error for url:
+# http://info-service.internal:8000/quote". It is replaced by a fixed text.
+PUBLIC_ACTIVITY_FIELDS = ("id", "kind", "agent", "tool_name", "status", "captured_at", "summary")
+
+
+def public_activity(activity: Dict[str, Any]) -> Dict[str, Any]:
+    clean = {k: activity[k] for k in PUBLIC_ACTIVITY_FIELDS if k in activity}
+    kind = activity.get("kind")
+    if kind == "reasoning":
+        # The summary of a reasoning activity is the model's own text, which
+        # can quote tool errors or the user context the prompt carried.
+        clean["summary"] = f"{activity.get('agent') or 'Agent'} is reasoning"
+    if "detail" in activity:
+        # The frontend tells activities from trace steps by the "detail" key,
+        # so keep the key with a fixed text instead of dropping it.
+        failed = is_failed_status(activity.get("status"))
+        if kind in ("tool_call", "tool_result") and failed:
+            clean["detail"] = "Tool failed."
+        elif kind == "tool_result":
+            clean["detail"] = "Tool returned data."
+        elif kind == "tool_call":
+            clean["detail"] = "Tool called."
+        else:
+            clean["detail"] = FAILED_STEP_PREVIEW if failed else ""
+    return clean
+
+
+def _dict_items(value: Any) -> List[Dict[str, Any]]:
+    return [v for v in (value if isinstance(value, list) else []) if isinstance(v, dict)]
+
+
+def public_live_fields(data: Dict[str, Any]) -> Dict[str, Any]:
+    """A live status or progress payload as a non-admin may see it.
+
+    The live run status (AnalysisService.get_analysis_status, the WebSocket
+    status/progress frames) carries the same private step data saved reports
+    do, before the report is saved: live_trace is built from the agent steps
+    (message_preview, observation_preview, tool_args, tool_calls, extra,
+    usage), live_activities hold raw tool arguments and output, and the
+    progress frame's chunk is str() of the raw graph state. Every other key
+    (status, agent_statuses, current_agent(s), ticker, date, error, which is
+    already user_facing_error) is kept so the progress view still works.
+    """
+    if not isinstance(data, dict):
+        return data
+    clean = {k: v for k, v in data.items() if k not in ("chunk", "activity_fingerprints", "trace_fingerprints")}
+    if "live_trace" in data:
+        clean["live_trace"] = [public_step(s, FAILED_STEP_PREVIEW) for s in _dict_items(data.get("live_trace"))]
+    if "live_activities" in data:
+        clean["live_activities"] = [public_activity(a) for a in _dict_items(data.get("live_activities"))]
+    if "reports" in data:
+        clean["reports"] = public_reports(data.get("reports"))
+    return clean
