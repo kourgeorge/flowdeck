@@ -75,7 +75,11 @@ class UsageOperationItem(BaseModel):
     llm_tokens: Optional[int]
     input_tokens: Optional[int]
     output_tokens: Optional[int]
+    # None when any part was unpriced; then known_cost_usd is the priced part and
+    # unknown_cost_calls counts the unpriced calls, so a partial sum never reads as the total.
     cost_usd: Optional[float]
+    known_cost_usd: Optional[float] = None
+    unknown_cost_calls: Optional[int] = None
     created_at: Optional[str]
     execution_id: Optional[int]
     chat_turn_id: Optional[int]

@@ -5,7 +5,9 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Dict, Any
 
+from ai_engine.llm_usage import set_cost
 from ai_engine.tradingagents.agents.utils.trace_utils import sort_agent_steps
+from services.cost_facts import cost_unknown, known_cost
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +75,8 @@ def aggregate_llm_usage_from_reports(execution_id: int, db: Optional[Any] = None
         - input_tokens: Total input tokens across all reports
         - output_tokens: Total output tokens across all reports
         - total_tokens: Total tokens (input + output)
-        - cost_usd: Total cost in USD
+        - cost_usd: Total cost in USD, or None when any report had an unpriced model
+        - known_cost_usd / unknown_cost_calls: only when cost_usd is None (see llm_usage.set_cost)
         - models_used: Dict with provider and model info (from first report)
         - report_count: Number of reports with usage data
     """
@@ -91,7 +94,8 @@ def aggregate_llm_usage_from_reports(execution_id: int, db: Optional[Any] = None
         
         total_input = 0
         total_output = 0
-        total_cost = 0.0
+        known_total = 0.0
+        unknown_calls = 0
         models_used = None
         report_count = 0
         
@@ -107,28 +111,32 @@ def aggregate_llm_usage_from_reports(execution_id: int, db: Optional[Any] = None
             # Extract token counts
             input_tokens = metadata.get("input_tokens")
             output_tokens = metadata.get("output_tokens")
-            cost_usd = metadata.get("cost_usd")
             
             if input_tokens is not None:
                 total_input += int(input_tokens)
                 report_count += 1
             if output_tokens is not None:
                 total_output += int(output_tokens)
-            if cost_usd is not None:
-                total_cost += float(cost_usd)
+            # A report whose model had no price stores cost_usd None. Adding only the
+            # priced reports would store a partial sum in Usage metadata as if it were
+            # the full price, so the total stays unknown and keeps the priced part apart.
+            known_total += known_cost(metadata)
+            if cost_unknown(metadata):
+                unknown_calls += int(metadata.get("unknown_cost_calls") or 1)
             
             # Capture models_used from first report that has it
             if models_used is None and metadata.get("models_used"):
                 models_used = metadata["models_used"]
         
-        return {
+        result = {
             "input_tokens": total_input,
             "output_tokens": total_output,
             "total_tokens": total_input + total_output,
-            "cost_usd": round(total_cost, 6),
             "models_used": models_used,
             "report_count": report_count,
         }
+        set_cost(result, known_total, unknown_calls)
+        return result
     finally:
         if should_close:
             db.close()

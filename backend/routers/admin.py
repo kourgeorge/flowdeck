@@ -717,6 +717,8 @@ class AnalyticsCostBreakdownResponse(BaseModel):
     period_days: int
     total_cost_usd: float
     total_llm_tokens: int
+    # total_cost_usd counts only priced calls; this many operations had an unpriced model.
+    unknown_cost_operations: int = 0
     operations: list[dict[str, Any]]
 
 

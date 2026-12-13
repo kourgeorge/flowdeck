@@ -14,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from database import Base
 from models.db_models import ChatMessage, ChatSession, ChatTurn, Execution, Report, Usage, User
 from services.token_service import llm_tokens_to_platform_tokens
+from routers.tokens import UsageOperationItem
+from services.report_service import aggregate_llm_usage_from_reports
 from services.usage_service import get_user_usage_history
 
 
@@ -231,6 +233,73 @@ class TestTokenUsageService(unittest.TestCase):
 
         self.assertEqual(payload["returned_operations"], 0)
         self.assertEqual(payload["summary"]["chat_count"], 0)
+
+    def _add_analysis(self, execution_id: int, metas: list[dict]) -> None:
+        now = datetime.utcnow()
+        self.db.add(Execution(id=execution_id, execution_type="ticker", subject_type="ticker",
+                              subject_id="MSFT", creator_id=1, status="completed",
+                              created_at=now - timedelta(hours=1)))
+        self.db.flush()
+        for i, meta in enumerate(metas):
+            self.db.add(Report(execution_id=execution_id, report_type=f"report_{i}",
+                               metadata_json=json.dumps(meta)))
+        self.db.add(Usage(user_id=1, amount=-100, balance_after=900,
+                          transaction_type="analysis_cost", related_entity_type="execution",
+                          related_entity_id=execution_id, created_at=now - timedelta(hours=1)))
+        self.db.commit()
+
+    def test_analysis_with_unpriced_report_is_unknown_not_partial(self) -> None:
+        self._add_analysis(801, [
+            {"input_tokens": 100, "output_tokens": 10, "total_tokens": 110, "cost_usd": 0.4},
+            {"input_tokens": 100, "output_tokens": 10, "total_tokens": 110, "cost_usd": None},
+        ])
+        item = get_user_usage_history(self.db, 1, days=30, limit=10)["items"][0]
+        self.assertIsNone(item["cost_usd"])
+        self.assertAlmostEqual(item["known_cost_usd"], 0.4)
+        self.assertEqual(item["unknown_cost_calls"], 1)
+        UsageOperationItem(**item)  # the response model accepts the new fields
+
+    def test_fully_priced_analysis_keeps_its_cost(self) -> None:
+        self._add_analysis(802, [{"total_tokens": 10, "cost_usd": 0.4}, {"total_tokens": 10, "cost_usd": 0.1}])
+        item = get_user_usage_history(self.db, 1, days=30, limit=10)["items"][0]
+        self.assertAlmostEqual(item["cost_usd"], 0.5)
+        self.assertIsNone(item["known_cost_usd"])
+        self.assertIsNone(item["unknown_cost_calls"])
+
+    def test_chat_session_with_unpriced_turn_is_unknown(self) -> None:
+        now = datetime.utcnow()
+        self.db.add(ChatSession(id=901, user_id=1, title="Two turns",
+                                created_at=now - timedelta(hours=1), updated_at=now))
+        self.db.flush()
+        for i, cost in enumerate((0.4, None)):
+            msg_id, turn_id = 910 + i, 920 + i
+            self.db.add(ChatMessage(id=msg_id, session_id=901, role="assistant", content="x",
+                                    sort_order=i, created_at=now - timedelta(minutes=10 - i),
+                                    model_metadata_json=json.dumps({"total_tokens": 50, "cost_usd": cost})))
+            self.db.flush()
+            self.db.add(ChatTurn(id=turn_id, session_id=901, user_id=1, status="completed",
+                                 assistant_message_id=msg_id, created_at=now - timedelta(minutes=10 - i),
+                                 updated_at=now))
+            self.db.add(Usage(user_id=1, amount=-1, balance_after=999, transaction_type="chat_cost",
+                              related_entity_type="chat_message", related_entity_id=msg_id,
+                              created_at=now - timedelta(minutes=10 - i)))
+        self.db.commit()
+        item = get_user_usage_history(self.db, 1, days=30, limit=10)["items"][0]
+        self.assertEqual(item["chat_turn_count"], 2)
+        self.assertIsNone(item["cost_usd"])
+        self.assertAlmostEqual(item["known_cost_usd"], 0.4)
+        self.assertEqual(item["unknown_cost_calls"], 1)
+
+    def test_aggregate_llm_usage_from_reports_keeps_unknown(self) -> None:
+        self._add_analysis(803, [
+            {"input_tokens": 100, "output_tokens": 10, "cost_usd": 0.4},
+            {"input_tokens": 100, "output_tokens": 10, "cost_usd": None},
+        ])
+        usage = aggregate_llm_usage_from_reports(803, self.db)
+        self.assertIsNone(usage["cost_usd"])
+        self.assertAlmostEqual(usage["known_cost_usd"], 0.4)
+        self.assertEqual(usage["unknown_cost_calls"], 1)
+        self.assertEqual(usage["total_tokens"], 220)
 
 
 if __name__ == "__main__":

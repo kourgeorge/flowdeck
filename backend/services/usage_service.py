@@ -9,8 +9,10 @@ from typing import Any, Optional
 from sqlalchemy import and_
 from sqlalchemy.orm import Session, aliased
 
+from ai_engine.llm_usage import set_cost
 from ai_engine.processing.numbers import to_finite_float
 from models.db_models import ChatMessage, ChatSession, ChatTurn, Execution, Report, Usage
+from services.cost_facts import cost_unknown, known_cost
 
 
 def _as_utc(value: Optional[datetime]) -> datetime:
@@ -51,6 +53,32 @@ def _as_int(value: Any) -> Optional[int]:
 _as_float = to_finite_float
 
 
+def _add_cost_parts(total: dict[str, Any], meta: dict[str, Any]) -> None:
+    """Add one report's or turn's cost into total["_known"] / total["_unknown_calls"].
+
+    An unpriced model (cost_usd None) must not count as $0: the parts are kept apart
+    so _finish_cost can mark the whole item unknown, the same rule as llm_usage.set_cost.
+    """
+    if "cost_usd" not in meta and not cost_unknown(meta):
+        return
+    total["_has_cost"] = True
+    total["_known"] += known_cost(meta)
+    if cost_unknown(meta):
+        total["_unknown_calls"] += int(_as_int(meta.get("unknown_cost_calls")) or 1)
+
+
+def _finish_cost(item: dict[str, Any], parts: dict[str, Any]) -> None:
+    """Write cost_usd (None when any part was unpriced), known_cost_usd and unknown_cost_calls."""
+    item["known_cost_usd"] = None
+    item["unknown_cost_calls"] = None
+    if not parts.get("_has_cost"):
+        item["cost_usd"] = None
+        return
+    set_cost(item, parts["_known"], parts["_unknown_calls"])
+    item.setdefault("known_cost_usd", None)
+    item.setdefault("unknown_cost_calls", None)
+
+
 def _summarize_reports_for_executions(db: Session, execution_ids: list[int]) -> dict[int, dict[str, Any]]:
     usage_by_execution: dict[int, dict[str, Any]] = {}
     if not execution_ids:
@@ -68,20 +96,21 @@ def _summarize_reports_for_executions(db: Session, execution_ids: list[int]) -> 
         input_tokens = _as_int(meta.get("input_tokens")) or 0
         output_tokens = _as_int(meta.get("output_tokens")) or 0
         total_tokens = _as_int(meta.get("total_tokens"))
-        cost_usd = _as_float(meta.get("cost_usd")) or 0.0
         existing = usage_by_execution.setdefault(
             execution_id,
             {
                 "input_tokens": 0,
                 "output_tokens": 0,
                 "total_tokens": 0,
-                "cost_usd": 0.0,
+                "_has_cost": False,
+                "_known": 0.0,
+                "_unknown_calls": 0,
             },
         )
         existing["input_tokens"] += input_tokens
         existing["output_tokens"] += output_tokens
         existing["total_tokens"] += total_tokens if total_tokens is not None else input_tokens + output_tokens
-        existing["cost_usd"] += cost_usd
+        _add_cost_parts(existing, meta)
     return usage_by_execution
 
 
@@ -226,7 +255,6 @@ def get_user_usage_history(
         llm_total = _as_int(report_usage.get("total_tokens"))
         input_tokens = _as_int(report_usage.get("input_tokens"))
         output_tokens = _as_int(report_usage.get("output_tokens"))
-        cost_usd = _as_float(report_usage.get("cost_usd"))
 
         if tx.transaction_type == "analysis_cost":
             kind = "analysis"
@@ -257,7 +285,7 @@ def get_user_usage_history(
                 "llm_tokens": llm_total,
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
-                "cost_usd": round(cost_usd, 6) if cost_usd else None,
+                "cost_usd": None,
                 "created_at": _to_iso(tx.created_at),
                 "execution_id": identifier,
                 "chat_turn_id": None,
@@ -267,6 +295,7 @@ def get_user_usage_history(
                 "_sort_at": sort_at,
             }
         )
+        _finish_cost(items[-1], report_usage)
         _add_daily_trend_point(
             daily_trend,
             date_key=_date_key(tx.created_at),
@@ -288,7 +317,6 @@ def get_user_usage_history(
         if llm_total is None and linked_tx is not None:
             llm_total = _as_int(linked_tx.llm_tokens)
         platform_tokens = abs(int(linked_tx.amount or 0))
-        cost_usd = _as_float(model_metadata.get("cost_usd"))
         created_at = message.created_at if message and message.created_at else turn.created_at
         title = session.title.strip() if session and session.title else "Chat session"
         session_id = session.id if session else turn.session_id
@@ -315,6 +343,8 @@ def get_user_usage_history(
                 "_has_input_tokens": False,
                 "_has_output_tokens": False,
                 "_has_cost": False,
+                "_known": 0.0,
+                "_unknown_calls": 0,
                 "_has_tools_called": False,
             },
         )
@@ -342,9 +372,7 @@ def get_user_usage_history(
         if output_tokens is not None:
             session_usage["output_tokens"] += output_tokens
             session_usage["_has_output_tokens"] = True
-        if cost_usd is not None:
-            session_usage["cost_usd"] += cost_usd
-            session_usage["_has_cost"] = True
+        _add_cost_parts(session_usage, model_metadata)
         if message and message.tools_called is not None:
             session_usage["tools_called"] += int(message.tools_called or 0)
             session_usage["_has_tools_called"] = True
@@ -373,9 +401,7 @@ def get_user_usage_history(
         session_usage["output_tokens"] = (
             session_usage["output_tokens"] if session_usage["_has_output_tokens"] else None
         )
-        session_usage["cost_usd"] = (
-            round(session_usage["cost_usd"], 6) if session_usage["_has_cost"] else None
-        )
+        _finish_cost(session_usage, session_usage)
         session_usage["tools_called"] = (
             session_usage["tools_called"] if session_usage["_has_tools_called"] else None
         )
@@ -383,6 +409,8 @@ def get_user_usage_history(
         session_usage.pop("_has_input_tokens", None)
         session_usage.pop("_has_output_tokens", None)
         session_usage.pop("_has_cost", None)
+        session_usage.pop("_known", None)
+        session_usage.pop("_unknown_calls", None)
         session_usage.pop("_has_tools_called", None)
         items.append(session_usage)
 

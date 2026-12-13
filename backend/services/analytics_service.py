@@ -23,11 +23,21 @@ def _load_operations(db, days):
         op = operations.setdefault(key, {"operation_type": fact.operation_type,
             "operation_id": fact.operation_id, "user_id": fact.user_id,
             "subject": fact.subject, "created_at": fact.occurred_at,
-            "cost_usd": 0.0, "llm_tokens": 0, "models": []})
+            "cost_usd": 0.0, "cost_unknown": False, "llm_tokens": 0, "models": []})
+        parts = json.loads(fact.model_usage_json)
+        # fact.cost_usd is only the priced part when a model had no price (the column is
+        # NOT NULL); cost_facts flags that in the parts, so the op is marked partial.
         op["cost_usd"] += fact.cost_usd
+        op["cost_unknown"] = op["cost_unknown"] or any(
+            isinstance(part, dict) and part.get("cost_unknown") for part in parts)
         op["llm_tokens"] += fact.total_tokens
-        op["models"].extend(json.loads(fact.model_usage_json))
+        op["models"].extend(parts)
     return list(operations.values())
+
+
+def _unknown_count(operations):
+    """How many operations include an unpriced model, so a cost total reads as partial."""
+    return sum(1 for op in operations if op["cost_unknown"])
 
 
 def _emails(db, operations):
@@ -45,9 +55,11 @@ def get_cost_breakdown_by_operation(db, days=30, *, _ops=None):
         tokens = sum(op["llm_tokens"] for op in selected)
         result.append({"operation_type": kind, "count": count, "total_cost_usd": round(cost, 6),
             "total_llm_tokens": tokens, "avg_cost_usd": round(cost/count, 6) if count else 0,
-            "avg_llm_tokens": round(tokens/count, 2) if count else 0})
+            "avg_llm_tokens": round(tokens/count, 2) if count else 0,
+            "unknown_cost_count": _unknown_count(selected)})
     return {"period_days": days, "total_cost_usd": round(sum(op["cost_usd"] for op in operations), 6),
-            "total_llm_tokens": sum(op["llm_tokens"] for op in operations), "operations": result}
+            "total_llm_tokens": sum(op["llm_tokens"] for op in operations),
+            "unknown_cost_operations": _unknown_count(operations), "operations": result}
 
 
 def get_cost_per_user(db, days=30, limit=100):
@@ -58,10 +70,11 @@ def get_cost_per_user(db, days=30, limit=100):
         uid = op["user_id"]
         user = users.setdefault(uid, {"user_id": uid, "email": emails.get(uid, f"[deleted user {uid}]"),
             "total_cost_usd": 0.0, "total_llm_tokens": 0, "operation_count": 0,
-            "chat_count": 0, "analysis_count": 0, "digest_count": 0})
+            "chat_count": 0, "analysis_count": 0, "digest_count": 0, "unknown_cost_count": 0})
         user["total_cost_usd"] += op["cost_usd"]
         user["total_llm_tokens"] += op["llm_tokens"]
         user["operation_count"] += 1
+        user["unknown_cost_count"] += int(op["cost_unknown"])
         user[op["operation_type"] + "_count"] += 1
     for user in users.values():
         user["total_cost_usd"] = round(user["total_cost_usd"], 6)
@@ -89,13 +102,15 @@ def get_usage_trends(db, days=30):
     for i in range(days + 1):
         day = (today - timedelta(days=i)).isoformat()
         daily[day] = {"date": day, "total_cost_usd": 0.0, "total_llm_tokens": 0,
-                      "operation_count": 0, "chat_cost": 0.0, "analysis_cost": 0.0, "digest_cost": 0.0}
+                      "operation_count": 0, "chat_cost": 0.0, "analysis_cost": 0.0, "digest_cost": 0.0,
+                      "unknown_cost_count": 0}
     for op in operations:
         data = daily[op["created_at"].date().isoformat()]
         data["total_cost_usd"] += op["cost_usd"]
         data[op["operation_type"] + "_cost"] += op["cost_usd"]
         data["total_llm_tokens"] += op["llm_tokens"]
         data["operation_count"] += 1
+        data["unknown_cost_count"] += int(op["cost_unknown"])
     for data in daily.values():
         for key in ("total_cost_usd", "chat_cost", "analysis_cost", "digest_cost"):
             data[key] = round(data[key], 6)
@@ -106,14 +121,18 @@ def get_model_usage_distribution(db, days=30, *, _ops=None):
     operations = _load_operations(db, days) if _ops is None else _ops
     models = {}
     for op in operations:
-        seen = set()
+        seen, seen_unknown = set(), set()
         for part in op["models"]:
             key = (part["provider"], part["model"])
             model = models.setdefault(key, {"provider": key[0], "model": key[1], "count": 0,
-                                           "total_cost_usd": 0.0, "total_tokens": 0})
+                                           "total_cost_usd": 0.0, "total_tokens": 0,
+                                           "unknown_cost_count": 0})
             if key not in seen:
                 model["count"] += 1
                 seen.add(key)
+            if part.get("cost_unknown") and key not in seen_unknown:
+                model["unknown_cost_count"] += 1
+                seen_unknown.add(key)
             model["total_cost_usd"] += part["cost_usd"]
             model["total_tokens"] += part["total_tokens"]
     for model in models.values():
