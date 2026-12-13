@@ -216,3 +216,24 @@ def test_api_docs_mention_missing_usage_billing():
     text = json.dumps(main.app.openapi())
     assert "usage_estimated" in text
     assert "CHAT_MAX_PLATFORM_TOKENS" in text
+
+
+def test_error_table_lists_every_outage_detail():
+    """Each outage message the data routes send must be in the public 503 row."""
+    from api_docs import (
+        EDGAR_UNAVAILABLE_DETAIL,
+        GLOBAL_NEWS_UNAVAILABLE_DETAIL,
+        QUOTE_PROVIDER_UNAVAILABLE_DETAIL,
+    )
+    from routers.data_api import REDDIT_UNAVAILABLE_DETAIL
+    from routers.polymarket import POLYMARKET_UNAVAILABLE_DETAIL
+
+    for detail in (
+        REDDIT_UNAVAILABLE_DETAIL,
+        GLOBAL_NEWS_UNAVAILABLE_DETAIL,
+        EDGAR_UNAVAILABLE_DETAIL,
+        QUOTE_PROVIDER_UNAVAILABLE_DETAIL,
+        POLYMARKET_UNAVAILABLE_DETAIL,
+    ):
+        assert detail in API_DESCRIPTION, f"outage text missing from API_DESCRIPTION: {detail!r}"
+    assert "/api/data/reddit-company-social/{ticker}" in API_DESCRIPTION
