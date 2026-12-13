@@ -933,27 +933,6 @@ def _convert_markdown_lists_to_html(text: str) -> str:
     return '\n'.join(result)
 
 
-def _escape_text_preserve_html_tags(text: str) -> str:
-    """
-    Escape HTML special characters in text but preserve HTML tags.
-    Used after converting markdown to HTML to protect the HTML tags we created.
-    """
-    import re
-    tag_pattern = r'(<[^>]+>)'
-    segments = re.split(tag_pattern, text)
-    
-    escaped_segments = []
-    for segment in segments:
-        if segment.startswith('<') and segment.endswith('>'):
-            # This is an HTML tag, keep as-is
-            escaped_segments.append(segment)
-        else:
-            # This is text, escape it
-            escaped_segments.append(html.escape(segment))
-    
-    return ''.join(escaped_segments)
-
-
 def _format_brief_narrative_for_email(narrative: str) -> str:
     """
     Format the digest narrative into HTML that roughly matches the Dashboard brief tab styling.
@@ -966,8 +945,15 @@ def _format_brief_narrative_for_email(narrative: str) -> str:
         return ""
 
     lines = narrative.splitlines()
-    # Remove standalone special-token lines.
-    filtered = [ln for ln in lines if ln.strip() not in BRIEF_SECTION_TOKENS]
+    # Remove standalone special-token lines, then escape every line up front.
+    # The narrative is LLM output that may echo raw HTML copied from news pages
+    # (phishing <a href>, tracking <img>). Escaping before the markdown
+    # converters run means the only live tags in the result are the ones our
+    # converters write; none of the markdown syntax we parse (#, -, *, |, `)
+    # is touched by html.escape, so headings/lists/tables still render.
+    filtered = [
+        html.escape(ln) for ln in lines if ln.strip() not in BRIEF_SECTION_TOKENS
+    ]
 
     text = "\n".join(filtered).strip()
     if not text:
@@ -979,9 +965,7 @@ def _format_brief_narrative_for_email(narrative: str) -> str:
         # Convert markdown lists to HTML first
         text_with_lists = _convert_markdown_lists_to_html(text)
         # Then convert inline markdown
-        text_with_inline = _convert_inline_markdown_to_html(text_with_lists)
-        # Finally escape while preserving HTML tags
-        escaped = _escape_text_preserve_html_tags(text_with_inline)
+        escaped = _convert_inline_markdown_to_html(text_with_lists)
         
         # Preserve paragraphs and simple line breaks.
         # Split by double newlines but preserve list HTML
@@ -1127,7 +1111,7 @@ def _format_brief_narrative_for_email(narrative: str) -> str:
         # Header
         html_parts.append("<thead><tr>")
         for cell in header_cells:
-            html_parts.append(f'<th style="{th_style}">{html.escape(cell)}</th>')
+            html_parts.append(f'<th style="{th_style}">{cell}</th>')
         html_parts.append("</tr></thead>")
         
         # Body
@@ -1135,7 +1119,7 @@ def _format_brief_narrative_for_email(narrative: str) -> str:
         for row in body_rows:
             html_parts.append("<tr>")
             for cell in row:
-                html_parts.append(f'<td style="{td_style}">{html.escape(cell)}</td>')
+                html_parts.append(f'<td style="{td_style}">{cell}</td>')
             html_parts.append("</tr>")
         html_parts.append("</tbody>")
         
@@ -1145,14 +1129,15 @@ def _format_brief_narrative_for_email(narrative: str) -> str:
     html_sections: list[str] = []
     for title, body in sections:
         styles = section_styles(title)
-        escaped_title = html.escape(title)
+        escaped_title = title  # already escaped with the rest of the line
         
         # Convert markdown lists to HTML first
         body_with_lists = _convert_markdown_lists_to_html(body)
         # Then convert markdown tables to HTML
         body_with_tables = _convert_markdown_table_to_html(body_with_lists)
         
-        # Process the body: convert inline markdown, escape non-table/list content, preserve HTML
+        # Process the body (text was escaped up front): convert inline markdown and
+        # keep the table/list HTML our converters wrote
         body_parts = []
         for part in body_with_tables.split("\n"):
             part_stripped = part.strip()
@@ -1165,10 +1150,9 @@ def _format_brief_narrative_for_email(narrative: str) -> str:
                 # Inside a table or list, keep accumulating
                 body_parts[-1] += "\n" + part
             else:
-                # Regular text: convert inline markdown first, then escape
+                # Regular text (already escaped): convert inline markdown
                 if part.strip():
-                    part_with_inline = _convert_inline_markdown_to_html(part)
-                    body_parts.append(_escape_text_preserve_html_tags(part_with_inline))
+                    body_parts.append(_convert_inline_markdown_to_html(part))
         
         body_html = "<br>".join(body_parts)
         
