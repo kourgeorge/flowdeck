@@ -180,3 +180,53 @@ def test_watchlist_email_is_not_resent_after_smtp_timeout(monkeypatch):
     sent_smtp, api_calls = _setup(monkeypatch, {email: "timeout"})
     assert _send_watchlist(email) is False
     assert api_calls == []
+
+
+# --- HTTP API outcomes -------------------------------------------------------
+# Since T-349 FAILED watchlist rows are retried, so the API path must only say
+# FAILED when the request surely never reached AgentMail.
+
+import http.client
+
+import pytest
+import requests
+from urllib3.exceptions import MaxRetryError, NewConnectionError, ProtocolError
+
+
+def _dropped_after_send():
+    # What requests raises when the server reads the body and then hangs up.
+    return requests.ConnectionError(
+        ProtocolError("Connection aborted.", http.client.RemoteDisconnected(
+            "Remote end closed connection without response"))
+    )
+
+
+def _connection_refused():
+    reason = NewConnectionError(None, "Failed to establish a new connection: [Errno 61] Connection refused")
+    return requests.ConnectionError(MaxRetryError(None, "/inboxes/inbox/messages/send", reason))
+
+
+@pytest.mark.parametrize(
+    "result, expected",
+    [
+        (_dropped_after_send(), email_service.UNKNOWN),
+        (requests.ConnectTimeout("connect timed out"), email_service.FAILED),
+        (_connection_refused(), email_service.FAILED),
+        (requests.ReadTimeout("read timed out"), email_service.UNKNOWN),
+        (SimpleNamespace(status_code=500), email_service.FAILED),
+        (SimpleNamespace(status_code=200), email_service.SENT),
+    ],
+    ids=["dropped", "connect-timeout", "refused", "read-timeout", "http-500", "http-200"],
+)
+def test_api_send_outcomes(monkeypatch, result, expected):
+    _setup(monkeypatch, smtp_configured=False)
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        if isinstance(result, BaseException):
+            raise result
+        return result
+
+    monkeypatch.setattr(email_service.requests, "post", fake_post)
+    assert email_service._api_send_each(["a@example.invalid"], "s", "t", "<p>h</p>") == {
+        "a@example.invalid": expected
+    }
