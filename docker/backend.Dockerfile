@@ -38,6 +38,9 @@ COPY backend/data_layer/ ./backend/data_layer/
 COPY backend/processing/ ./backend/processing/
 COPY backend/templates/ ./backend/templates/
 COPY backend/TPS/ ./backend/TPS/
+# routers/_dates.py and services/report_service.py import utils.dates; without
+# this the server dies at startup with "No module named 'utils'".
+COPY backend/utils/ ./backend/utils/
 
 # Create necessary directories
 RUN mkdir -p /app/data /app/logs

@@ -149,6 +149,8 @@ def test_create_success_returns_approval_url_and_saves_starter_order(runtime):
 
 
 def test_created_payment_is_accepted_by_execute_payment_and_credits_500(runtime, monkeypatch):
+    # The buyer is a default User (1000 sign-up tokens, no ledger rows), so
+    # the 500 bought land on top of those 1000.
     assert _create(runtime).status_code == 200
     [payment] = runtime.fake.created
     # Mark the very payment create_payment built as approved with a settled
@@ -160,7 +162,7 @@ def test_created_payment_is_accepted_by_execute_payment_and_credits_500(runtime,
 
     with runtime.sessions() as db:
         result = service.execute_payment('PAY-create-test', 'payer', db, user_id=1)
-        assert token_service.get_balance_from_ledger(1, db) == 500
+        assert token_service.get_balance_from_ledger(1, db) == 1500
         assert db.query(Usage).filter_by(transaction_type='purchase').count() == 1
 
     assert result['tokens_credited'] == 500

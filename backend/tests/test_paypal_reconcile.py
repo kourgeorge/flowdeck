@@ -33,6 +33,8 @@ def runtime(tmp_path, monkeypatch):
     monkeypatch.setattr(service, 'PAYPAL_CLIENT_ID', 'test-client')
     monkeypatch.setattr(service, 'PAYPAL_CLIENT_SECRET', 'test-secret')
     with sessions() as db:
+        # Default User keeps its 1000 sign-up tokens, so a 500 purchase ends
+        # at 1500 in the ledger, not 500.
         db.add(User(id=1, email='buyer@example.invalid'))
         db.commit()
         subject = db.get(User, 1).auth_subject
@@ -82,12 +84,12 @@ def test_reconcile_credits_captured_order_once(runtime, monkeypatch):
     assert _order(runtime).status == 'credited'
     assert _purchase_count(runtime) == 1
     with runtime.sessions() as db:
-        assert token_service.get_balance_from_ledger(1, db) == 500
+        assert token_service.get_balance_from_ledger(1, db) == 1500
 
     service.reconcile_payments()
     assert _purchase_count(runtime) == 1
     with runtime.sessions() as db:
-        assert token_service.get_balance_from_ledger(1, db) == 500
+        assert token_service.get_balance_from_ledger(1, db) == 1500
 
 
 def test_reconcile_expires_unapproved_order_older_than_30_days(runtime, monkeypatch):
@@ -347,7 +349,7 @@ def test_execute_pending_sale_returns_pending(runtime, monkeypatch):
     assert _order(runtime).status == 'credited'
     assert _purchase_count(runtime) == 1
     with runtime.sessions() as db:
-        assert token_service.get_balance_from_ledger(1, db) == 500
+        assert token_service.get_balance_from_ledger(1, db) == 1500
 
 
 NOT_CAPTURED_DETAIL = ("We couldn't confirm your payment with PayPal yet. Please wait a moment while we "
@@ -400,7 +402,7 @@ def test_execute_retry_after_capture_error_credits_once(runtime, monkeypatch):
     assert _order(runtime).status == 'credited'
     assert _purchase_count(runtime) == 1
     with runtime.sessions() as db:
-        assert token_service.get_balance_from_ledger(1, db) == 500
+        assert token_service.get_balance_from_ledger(1, db) == 1500
 
 
 def test_execute_capture_error_but_approved_with_pending_sale_returns_202(runtime, monkeypatch):
