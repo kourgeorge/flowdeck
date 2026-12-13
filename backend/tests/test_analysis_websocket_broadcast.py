@@ -27,6 +27,7 @@ def clean_state(monkeypatch):
     monkeypatch.setattr(analyses, "active_connections", {})
     monkeypatch.setattr(analyses, "_send_locks", {})
     monkeypatch.setattr(analyses, "_main_loop", None)
+    monkeypatch.setattr(analyses, "_admin_sockets", set())
 
 
 def _info(run_id=7, status="running"):
@@ -54,7 +55,9 @@ def test_every_send_from_a_pool_thread_arrives_on_the_main_loop():
         analyses.remember_main_loop()
         main_loop = asyncio.get_running_loop()
         ws = FakeSocket()
-        analyses.add_connection("7", ws)
+        # Admin socket: the raw chunk used to check ordering is admin-only
+        # (non-admins get frames without it, see test_live_status_redaction).
+        analyses.add_connection("7", ws, is_admin=True)
         calls = [({"step": i}, _info()) for i in range(5)]
         await asyncio.to_thread(_run_callbacks_in_pool, calls)
         await _drain()
