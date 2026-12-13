@@ -202,8 +202,13 @@ def _get_api_key() -> Optional[str]:
 
 
 def _get_smtp_password() -> Optional[str]:
-    """SMTP password: API key (when set) or explicit AGENTMAIL_SMTP_PASSWORD."""
-    return _get_api_key() or os.environ.get("AGENTMAIL_SMTP_PASSWORD")
+    """SMTP password: AGENTMAIL_SMTP_PASSWORD when set, else the API key.
+
+    An explicitly set SMTP password is an override (the deploy docs and
+    .env.example describe it as "if different from the API key"), so it must
+    win even when AGENTMAIL_API_KEY is also present.
+    """
+    return os.environ.get("AGENTMAIL_SMTP_PASSWORD") or _get_api_key()
 
 
 def _get_agentmail_base() -> str:

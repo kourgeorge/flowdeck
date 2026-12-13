@@ -230,3 +230,23 @@ def test_api_send_outcomes(monkeypatch, result, expected):
     assert email_service._api_send_each(["a@example.invalid"], "s", "t", "<p>h</p>") == {
         "a@example.invalid": expected
     }
+
+
+@pytest.mark.parametrize(
+    "api_key, smtp_password, expected",
+    [
+        ("api-key", "smtp-pw", "smtp-pw"),
+        ("api-key", None, "api-key"),
+        (None, "smtp-pw", "smtp-pw"),
+        (None, None, None),
+    ],
+)
+def test_smtp_password_prefers_explicit_override(monkeypatch, api_key, smtp_password, expected):
+    # The docs call AGENTMAIL_SMTP_PASSWORD an override "if different from the
+    # API key", so a deliberately set password must not be shadowed by the key.
+    for name, value in (("AGENTMAIL_API_KEY", api_key), ("AGENTMAIL_SMTP_PASSWORD", smtp_password)):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+    assert email_service._get_smtp_password() == expected

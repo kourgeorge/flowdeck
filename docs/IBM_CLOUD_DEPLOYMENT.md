@@ -214,7 +214,9 @@ If you use OpenAI instead of Azure, set `LLM_PROVIDER='openai'` and add
 analysis fails when the `AZURE_OPENAI_*` values are missing.
 
 Email uses the `AGENTMAIL_*` names only. The backend does not read `SMTP_*`.
-Without `AGENTMAIL_API_KEY`, emails are silently skipped. A secret does not
+Email needs `AGENTMAIL_INBOX_ID` plus `AGENTMAIL_API_KEY` or
+`AGENTMAIL_SMTP_PASSWORD`; without either key, emails are silently skipped.
+A secret does not
 reach the container by itself: the backend deployment must pass each
 `AGENTMAIL_*` key in as an environment variable.
 

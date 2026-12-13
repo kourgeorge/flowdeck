@@ -308,11 +308,13 @@ AGENTMAIL_INBOX_ID=your-inbox@agentmail.to
 AGENTMAIL_SMTP_USER=your-inbox@agentmail.to
 AGENTMAIL_SMTP_HOST=smtp.agentmail.to
 AGENTMAIL_SMTP_PORT=465
-AGENTMAIL_SMTP_PASSWORD=...  # only if different from the API key
+AGENTMAIL_SMTP_PASSWORD=...  # optional; overrides the API key for SMTP login
 ```
 
 Email uses the `AGENTMAIL_*` names only. The backend does not read `SMTP_*`.
-Without `AGENTMAIL_API_KEY`, emails are silently skipped. Make sure these
+Email needs `AGENTMAIL_INBOX_ID` plus `AGENTMAIL_API_KEY` or
+`AGENTMAIL_SMTP_PASSWORD`; without either key, emails are silently skipped.
+Make sure these
 variables are passed into the container (for example with `--env-file` or in
 the `environment:` list of `docker/compose.yml`). A value in `docker/.env`
 does not reach the container on its own.
