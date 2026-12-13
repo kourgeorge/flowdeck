@@ -395,8 +395,36 @@ async def run_and_store_digest(
             narrative_style=narrative_style,
             user_focus_tickers=user_focus_tickers,
         )
-        persist_digest(execution_id, result, metadata)
     except (Exception, asyncio.CancelledError) as e:
+        _fail_and_refund(execution_id, user_id, db, e)
+        raise
+
+    # persist_digest opens its own sessions (save_report, update_execution_status),
+    # so it can run in a thread. A "database is locked" retry would otherwise
+    # stall every other request in this single backend process.
+    persist_future = asyncio.ensure_future(
+        asyncio.to_thread(persist_digest, execution_id, result, metadata)
+    )
+    try:
+        await asyncio.shield(persist_future)
+    except asyncio.CancelledError as cancel:
+        # The thread cannot be stopped. Wait for it so its final status write does
+        # not land after ours: marking the run failed and then having the thread
+        # mark it completed would hand the user a refunded brief. While this was
+        # a plain call a cancel could not arrive mid-save, so a saved brief kept
+        # its charge; that stays true here.
+        while not persist_future.done():
+            try:
+                await asyncio.shield(persist_future)
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                break
+        persist_error = persist_future.exception()
+        if persist_error is not None:
+            _fail_and_refund(execution_id, user_id, db, persist_error)
+        raise cancel
+    except Exception as e:
         _fail_and_refund(execution_id, user_id, db, e)
         raise
 
@@ -427,7 +455,10 @@ async def run_and_store_digest(
     if user_email:
         try:
             from services.email_service import send_daily_digest_email_to_user
-            send_daily_digest_email_to_user(execution_id, user_email)
+            # A blocking SMTP send (30 s timeout, then a 15 s API fallback) used to
+            # run on the event loop and freeze every request in the process. The
+            # function opens its own SessionLocal, so the thread never touches `db`.
+            await asyncio.to_thread(send_daily_digest_email_to_user, execution_id, user_email)
             logger.info("Brief email sent to user_id=%s execution_id=%s", user_id, execution_id)
         except Exception as e:
             logger.warning("Failed to send brief email to user_id=%s execution_id=%s: %s", user_id, execution_id, e)
