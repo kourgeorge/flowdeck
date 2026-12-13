@@ -117,6 +117,25 @@ function truncateLabel(value: string, maxLength = 18) {
   return `${value.slice(0, maxLength - 1)}…`;
 }
 
+// The backend leaves unpriced operations out of every cost sum (T-354), so a
+// bare amount would read as complete. This note marks it as only the priced part.
+function unknownCostText(count: number | undefined) {
+  return count && count > 0 ? `+ ${new Intl.NumberFormat('en-US').format(count)} with unknown cost` : null;
+}
+
+function UnknownCostNote({ count, className = '' }: { count: number | undefined; className?: string }) {
+  const text = unknownCostText(count);
+  if (!text) return null;
+  return (
+    <span
+      className={`block text-xs font-normal text-amber-300 ${className}`.trim()}
+      title="These operations used a model with no known price, so the amount shown leaves them out."
+    >
+      {text}
+    </span>
+  );
+}
+
 export default function AnalyticsTab({ days, onDaysChange }: AnalyticsTabProps) {
   const [costBreakdown, setCostBreakdown] = useState<AnalyticsCostBreakdown | null>(null);
   const [costPerUser, setCostPerUser] = useState<AnalyticsCostPerUser | null>(null);
@@ -263,6 +282,7 @@ export default function AnalyticsTab({ days, onDaysChange }: AnalyticsTabProps) 
             <div className="rounded-2xl border border-gray-700 bg-gray-800/80 p-5">
               <p className="text-xs font-medium uppercase tracking-wide text-gray-400">Total cost</p>
               <p className="mt-3 text-3xl font-semibold text-white">{formatCurrency(costBreakdown.total_cost_usd)}</p>
+              <UnknownCostNote count={costBreakdown.unknown_cost_operations} className="mt-1 text-sm" />
               <p className="mt-2 text-sm text-gray-500">Across the last {days} days.</p>
             </div>
             <div className="rounded-2xl border border-gray-700 bg-gray-800/80 p-5">
@@ -279,6 +299,7 @@ export default function AnalyticsTab({ days, onDaysChange }: AnalyticsTabProps) 
                   {formatCurrency(totalOperations > 0 ? costBreakdown.total_cost_usd / totalOperations : 0)}
                 </span>
               </p>
+              <UnknownCostNote count={costBreakdown.unknown_cost_operations} className="mt-1" />
             </div>
             <div className="rounded-2xl border border-gray-700 bg-gray-800/80 p-5">
               <p className="text-xs font-medium uppercase tracking-wide text-gray-400">Top spend category</p>
@@ -288,6 +309,7 @@ export default function AnalyticsTab({ days, onDaysChange }: AnalyticsTabProps) 
               <p className="mt-2 text-sm text-gray-500">
                 {topOperation ? formatCurrency(topOperation.total_cost_usd) : 'Nothing recorded in this period.'}
               </p>
+              <UnknownCostNote count={topOperation?.unknown_cost_count} className="mt-1" />
             </div>
           </div>
 
@@ -363,7 +385,10 @@ export default function AnalyticsTab({ days, onDaysChange }: AnalyticsTabProps) 
                           {formatNumber(operation.count)} runs, {formatNumber(operation.total_llm_tokens)} tokens
                         </p>
                       </div>
-                      <p className="text-sm font-semibold text-gray-100">{formatCurrency(operation.total_cost_usd)}</p>
+                      <div className="text-right">
+                        <p className="text-sm font-semibold text-gray-100">{formatCurrency(operation.total_cost_usd)}</p>
+                        <UnknownCostNote count={operation.unknown_cost_count} className="mt-1" />
+                      </div>
                     </div>
                     <div className="mt-3 grid grid-cols-2 gap-3 text-xs text-gray-400">
                       <div className="rounded-xl border border-gray-800 bg-gray-950/70 px-3 py-2">
@@ -371,6 +396,7 @@ export default function AnalyticsTab({ days, onDaysChange }: AnalyticsTabProps) 
                         <div className="mt-1 text-sm font-medium text-gray-200">
                           {formatCurrency(operation.avg_cost_usd)}
                         </div>
+                        <UnknownCostNote count={operation.unknown_cost_count} />
                       </div>
                       <div className="rounded-xl border border-gray-800 bg-gray-950/70 px-3 py-2">
                         Avg tokens
@@ -394,6 +420,7 @@ export default function AnalyticsTab({ days, onDaysChange }: AnalyticsTabProps) 
             description="Daily spend split by workflow, with operation volume overlaid for context."
           >
             {usageTrends.daily_data.length > 0 ? (
+              <div>
               <div className="h-[360px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={usageTrends.daily_data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
@@ -438,6 +465,11 @@ export default function AnalyticsTab({ days, onDaysChange }: AnalyticsTabProps) 
                     <Line yAxisId="ops" type="monotone" dataKey="operation_count" name="Operations" stroke="#a78bfa" strokeDasharray="6 6" strokeWidth={2} dot={false} />
                   </LineChart>
                 </ResponsiveContainer>
+              </div>
+                <UnknownCostNote
+                  count={usageTrends.daily_data.reduce((sum, day) => sum + (day.unknown_cost_count ?? 0), 0)}
+                  className="mt-2"
+                />
               </div>
             ) : (
               <EmptyState
@@ -501,6 +533,7 @@ export default function AnalyticsTab({ days, onDaysChange }: AnalyticsTabProps) 
               <p className="mt-3 text-3xl font-semibold text-white">
                 {formatCurrency(usersWithCost > 0 && costBreakdown ? costBreakdown.total_cost_usd / usersWithCost : 0)}
               </p>
+              <UnknownCostNote count={costBreakdown?.unknown_cost_operations} className="mt-1" />
               <p className="mt-2 text-sm text-gray-500">Based on the users returned for this window.</p>
             </div>
             <div className="rounded-2xl border border-gray-700 bg-gray-800/80 p-5">
@@ -509,6 +542,7 @@ export default function AnalyticsTab({ days, onDaysChange }: AnalyticsTabProps) 
               <p className="mt-2 text-sm text-gray-500">
                 {topUser ? formatCurrency(topUser.total_cost_usd) : 'No tracked spend in this period.'}
               </p>
+              <UnknownCostNote count={topUser?.unknown_cost_count} className="mt-1" />
             </div>
           </div>
 
@@ -542,6 +576,7 @@ export default function AnalyticsTab({ days, onDaysChange }: AnalyticsTabProps) 
                         </td>
                         <td className="px-5 py-4 text-right font-semibold tabular-nums text-white">
                           {formatCurrency(user.total_cost_usd)}
+                          <UnknownCostNote count={user.unknown_cost_count} className="mt-1" />
                         </td>
                         <td className="px-5 py-4 text-right tabular-nums text-gray-300">
                           {formatNumber(user.total_llm_tokens)}
@@ -616,7 +651,16 @@ export default function AnalyticsTab({ days, onDaysChange }: AnalyticsTabProps) 
                         </p>
                       </td>
                       <td className="px-5 py-4 text-right font-semibold tabular-nums text-white">
-                        {formatCurrency(operation.cost_usd)}
+                        {operation.cost_unknown ? (
+                          <span
+                            className="text-amber-300"
+                            title="Part of this run used a model with no known price; only the priced part is counted."
+                          >
+                            unknown (at least {formatCurrency(operation.cost_usd)})
+                          </span>
+                        ) : (
+                          formatCurrency(operation.cost_usd)
+                        )}
                       </td>
                       <td className="px-5 py-4 text-right tabular-nums text-gray-300">
                         {formatNumber(operation.llm_tokens)}
@@ -761,7 +805,10 @@ export default function AnalyticsTab({ days, onDaysChange }: AnalyticsTabProps) 
                         </div>
                         <p className="mt-1 text-xs uppercase tracking-wide text-gray-500">{model.provider}</p>
                       </div>
-                      <p className="text-sm font-semibold text-gray-100">{formatCurrency(model.total_cost_usd)}</p>
+                      <div className="text-right">
+                        <p className="text-sm font-semibold text-gray-100">{formatCurrency(model.total_cost_usd)}</p>
+                        <UnknownCostNote count={model.unknown_cost_count} className="mt-1" />
+                      </div>
                     </div>
                     <div className="mt-3 grid grid-cols-2 gap-3 text-xs text-gray-400">
                       <div className="rounded-xl border border-gray-800 bg-gray-950/70 px-3 py-2">

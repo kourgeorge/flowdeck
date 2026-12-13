@@ -213,12 +213,16 @@ export interface AnalyticsOperationBreakdown {
   total_llm_tokens: number;
   avg_cost_usd: number;
   avg_llm_tokens: number;
+  // Operations with no known price; the cost amounts beside it leave them out.
+  unknown_cost_count?: number;
 }
 
 export interface AnalyticsCostBreakdown {
   period_days: number;
   total_cost_usd: number;
   total_llm_tokens: number;
+  // Operations left out of total_cost_usd because they have no known price.
+  unknown_cost_operations?: number;
   operations: AnalyticsOperationBreakdown[];
 }
 
@@ -231,6 +235,8 @@ export interface AnalyticsUserCost {
   chat_count: number;
   analysis_count: number;
   digest_count: number;
+  // Operations with no known price; the cost amounts beside it leave them out.
+  unknown_cost_count?: number;
 }
 
 export interface AnalyticsCostPerUser {
@@ -244,7 +250,9 @@ export interface AnalyticsExpensiveOperation {
   user_id: number;
   user_email: string;
   subject: string;
+  // cost_usd is only the priced part when true.
   cost_usd: number;
+  cost_unknown?: boolean;
   llm_tokens: number;
   created_at: string;
 }
@@ -262,6 +270,8 @@ export interface AnalyticsDailyData {
   analysis_cost: number;
   digest_cost: number;
   operation_count: number;
+  // Operations with no known price; the cost amounts beside it leave them out.
+  unknown_cost_count?: number;
 }
 
 export interface AnalyticsUsageTrends {
@@ -275,6 +285,8 @@ export interface AnalyticsModelUsage {
   count: number;
   total_cost_usd: number;
   total_tokens: number;
+  // Operations with no known price; the cost amounts beside it leave them out.
+  unknown_cost_count?: number;
 }
 
 export interface AnalyticsModelDistribution {
