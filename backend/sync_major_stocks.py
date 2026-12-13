@@ -1,5 +1,6 @@
 """Sync routine: ensure each major stock has a report for today."""
 
+import logging
 import time
 from datetime import datetime, timezone
 from typing import List, Optional, Tuple
@@ -12,6 +13,9 @@ from config import ALL_ANALYSTS, MAJOR_TICKERS
 from services.report_service import ReportService
 from services.analysis_service import AnalysisService
 from services import token_service
+from services.event_monitor_service import mark_start_failed
+
+logger = logging.getLogger(__name__)
 
 
 def get_missing_and_skipped(
@@ -60,15 +64,30 @@ def run_analyses_for_tickers(
         llm_provider = configured_provider()
     for ticker in tickers:
         analysis_run_id = token_service.record_analysis_run(creator_id, ticker, db)
-        returned_run_id, existing = analysis_service.start_analysis(
-            ticker=ticker,
-            analysis_date=analysis_date,
-            analysts=analysts,
-            research_depth=research_depth,
-            llm_provider=llm_provider,
-            progress_callback=None,
-            analysis_run_id=analysis_run_id,
-        )
+        try:
+            returned_run_id, existing = analysis_service.start_analysis(
+                ticker=ticker,
+                analysis_date=analysis_date,
+                analysts=analysts,
+                research_depth=research_depth,
+                llm_provider=llm_provider,
+                progress_callback=None,
+                analysis_run_id=analysis_run_id,
+            )
+        except Exception:
+            # One failed start (e.g. "database is locked") used to abandon every ticker after
+            # it and leave this placeholder "running" until a restart.
+            logger.exception(
+                "Major-ticker sync could not start analysis ticker=%s run_id=%s",
+                ticker,
+                analysis_run_id,
+            )
+            try:
+                mark_start_failed(db, analysis_run_id)
+            except Exception:
+                logger.exception("Major-ticker sync could not mark run failed run_id=%s", analysis_run_id)
+                db.rollback()
+            continue
         if existing:
             token_service.delete_execution(analysis_run_id, db)
         if wait_for_completion:
