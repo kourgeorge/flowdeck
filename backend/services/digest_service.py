@@ -257,10 +257,19 @@ def build_digest_metadata(
     if getattr(result, "agent_steps", None):
         metadata["agent_steps"] = list(result.agent_steps or [])
     # Optional LLM usage metadata
-    for key in ("input_tokens", "output_tokens", "total_tokens", "cost_usd", "models_used"):
+    for key in (
+        "input_tokens", "output_tokens", "total_tokens", "cost_usd", "known_cost_usd",
+        "unknown_cost_calls", "per_call", "models_used",
+    ):
         value = getattr(result, key, None)
         if value is not None:
             metadata[key] = value
+    # A None cost next to measured tokens means a model had no price. It must be stored
+    # as None: with the key left out, cost_facts reads the brief as a legacy, known $0.
+    if "cost_usd" not in metadata and (
+        metadata.get("total_tokens") is not None or metadata.get("unknown_cost_calls")
+    ):
+        metadata["cost_usd"] = None
     return metadata
 
 
@@ -407,8 +416,9 @@ async def run_and_store_digest(
                 models_used=metadata.get("models_used"),
             )
             logger.info(
-                "Updated Usage entry with LLM data: execution_id=%s tokens=%s cost=$%.4f",
-                execution_id, llm_tokens, metadata.get("cost_usd", 0.0)
+                # %s, not %.4f: cost_usd is None when a model has no price.
+                "Updated Usage entry with LLM data: execution_id=%s tokens=%s cost_usd=%s",
+                execution_id, llm_tokens, metadata.get("cost_usd")
             )
     except Exception as e:
         logger.warning("Failed to update Usage entry with LLM data: %s", e)

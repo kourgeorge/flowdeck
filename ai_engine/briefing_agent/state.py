@@ -285,5 +285,18 @@ class DigestResult(BaseModel):
     input_tokens: Optional[int] = Field(default=None, description="Prompt tokens used by the digest workflow.")
     output_tokens: Optional[int] = Field(default=None, description="Completion tokens used by the digest workflow.")
     total_tokens: Optional[int] = Field(default=None, description="Total tokens used by the digest workflow.")
-    cost_usd: Optional[float] = Field(default=None, description="Approximate USD cost of the digest workflow.")
+    cost_usd: Optional[float] = Field(
+        default=None,
+        description="USD cost of the digest workflow; None when any call's model has no price.",
+    )
+    known_cost_usd: Optional[float] = Field(
+        default=None,
+        description="Priced part of the cost, set only when cost_usd is None because some calls were unpriced.",
+    )
+    unknown_cost_calls: Optional[int] = Field(
+        default=None, description="Number of LLM calls whose model has no price (set only when > 0)."
+    )
+    per_call: Optional[List[Dict[str, Any]]] = Field(
+        default=None, description="Per-LLM-call model, tokens and cost, so costs can be split by model."
+    )
     models_used: Optional[Dict[str, Any]] = Field(default=None, description="LLM provider and model names used.")
