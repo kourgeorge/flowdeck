@@ -555,7 +555,14 @@ def _get_ticker_page_sync(ticker: str, include_cost: bool = False) -> TickerPage
     bear_case_return_pct = investment_plan_meta.get("bear_case_return_pct")
     bull_case_return_pct = investment_plan_meta.get("bull_case_return_pct")
 
-    share_url = get_share_url(latest_analysis_run_id) if latest_analysis_run_id else None
+    # No link while a run is generating: latest_analysis_run_id is then the
+    # running run, whose share link answers 404 until it completes (T-378) and
+    # stays dead if it fails; and a link to the older completed run would not
+    # match the partial sections the card is showing (T-379).
+    if is_generating or not latest_analysis_run_id:
+        share_url = None
+    else:
+        share_url = get_share_url(latest_analysis_run_id)
 
     return TickerPageData(
         ticker=ticker,
