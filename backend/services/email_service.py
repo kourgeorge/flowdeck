@@ -633,13 +633,7 @@ def send_watchlist_update_email(user_email: str, article: dict, moves: list, loc
     paragraphs.extend(f"{s['title']}: {s['url']}" for s in article.get("sources", []))
     paragraphs.append(f"Manage or turn off morning watchlist updates: {profile_url}")
     text_body = "\n\n".join(paragraphs)
-    # Select one transport. A timeout may occur after delivery, so do not fall back
-    # to a second transport and potentially send the same article twice.
-    if _get_smtp_password():
-        return _send_via_smtp([user_email], subject, text_body, html_body, timeout=30)
-    if _get_api_key():
-        return _send_via_api([user_email], subject, text_body, html_body)
-    return False
+    return _delivered_any([user_email], subject, text_body, html_body)
 
 
 def send_report_notification(

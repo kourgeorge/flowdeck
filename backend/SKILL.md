@@ -642,6 +642,16 @@ Read previously generated AI reports without starting a new analysis.
 **Run identifiers:** each run is a row in `analysis_runs`; the canonical identifier is **`analysis_run_id`**
 (integer). Reports and views are keyed by it — there is no separate string run id.
 
+**Admins only:** cost and token counts (`cost_usd`, `input_tokens`, `output_tokens`, `total_tokens`),
+raw tool output and prompts. For API-key and other non-admin users these routes return a cut-down report:
+
+- each `agent_steps` entry keeps only `agent`, `phase`, `kind`, `report_key`, `iteration`, `round_number`,
+  `status`, `summary`, `tool_name`, `captured_at`, plus `output_preview` (a failed step shows
+  `"This step failed."`);
+- each `resources` entry keeps only `type`, `title`, `ticker`, `description`, `url` (public http(s) links
+  only), `tool_name`, `captured_at`, plus `tool_input` limited to `ticker`, `curr_date`, `start_date`,
+  `end_date`.
+
 ### Get reports for a single ticker
 
 ```bash
@@ -786,9 +796,9 @@ For the headline call (`recommendation`, `confidence`, `days_ago`), read **`inve
 | `generated_at` | string | ISO timestamp |
 | `days_ago` | number | Age of the report in days |
 | `models_used` | **object** | `{provider, deep_think, quick_think}` |
-| `resources` | array | Sources cited during the run |
-| `agent_steps` | array | Per-agent trace of the run |
-| `input_tokens`, `output_tokens`, `total_tokens`, `cost_usd` | number | LLM accounting for the report |
+| `resources` | array | Sources cited during the run: `type`, `title`, `ticker`, `description`, `url`, `tool_name`, `captured_at`, and `tool_input` (only `ticker`, `curr_date`, `start_date`, `end_date`). The raw tool output (`tool_output`, `tool_output_preview`) is **admin-only**. |
+| `agent_steps` | array | Per-agent trace of the run: `agent`, `phase`, `kind`, `report_key`, `iteration`, `round_number`, `status`, `summary`, `tool_name`, `captured_at`, `output_preview` (a failed step shows `"This step failed."`). Prompts and tool data (`message_preview`, `observation_preview`, `tool_args`, `tool_calls`, `extra`, `usage`) are **admin-only**. |
+| `input_tokens`, `output_tokens`, `total_tokens`, `cost_usd` | number | LLM accounting for the report. **Admin-only**: absent for API-key and other non-admin users. |
 
 `valuation_report` additionally may carry `fair_value_bear` / `fair_value_base` / `fair_value_bull`,
 `current_discount_pct`, `valuation_conviction`, `valuation_key_assumptions`, `valuation_summary`,
