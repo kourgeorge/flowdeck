@@ -39,8 +39,16 @@ def cost_unknown(meta):
 
 def known_cost(meta):
     """Best measured cost: the full cost, or the priced part of a partly-unknown one."""
-    if meta.get("cost_usd") is None and meta.get("known_cost_usd") is not None:
-        return number(meta.get("known_cost_usd"))
+    if meta.get("cost_usd") is None:
+        if meta.get("known_cost_usd") is not None:
+            return number(meta.get("known_cost_usd"))
+        # analysis_report_helpers.apply_llm_usage stores cost_usd and per_call but not
+        # known_cost_usd, so a mixed report would otherwise store its priced part as 0
+        # while model_usage() still attributes it. Rebuild it from the priced calls.
+        calls = meta.get("per_call")
+        if isinstance(calls, list):
+            return sum(number(c.get("cost_usd")) for c in calls
+                       if isinstance(c, dict) and c.get("cost_usd") is not None)
     return number(meta.get("cost_usd"))
 
 

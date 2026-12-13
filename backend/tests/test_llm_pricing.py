@@ -163,3 +163,23 @@ def test_admin_report_views_show_unknown_cost_not_zero(tmp_path):
     assert analyses["MSFT"]["cost_usd"] == pytest.approx(0.5)
     db.close()
     engine.dispose()
+
+
+def test_stored_mixed_report_keeps_priced_part():
+    # apply_llm_usage copies cost_usd and per_call but not known_cost_usd, so the
+    # stored metadata of a mixed report must still yield its $12 priced part, not 0.
+    from services.analysis_report_helpers import apply_llm_usage
+    from services.cost_facts import cost_unknown, display_cost
+
+    total = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "cost_usd": 0.0, "per_call": []}
+    _add_usage(total, {"input_tokens": M, "output_tokens": M, "total_tokens": 2 * M, "cost_usd": 12.0,
+                       "per_call": [{"input_tokens": M, "output_tokens": M, "total_tokens": 2 * M,
+                                     "cost_usd": 12.0, "model": "gpt-6.1-sol"}]})
+    _add_usage(total, {"input_tokens": 10, "output_tokens": 10, "total_tokens": 20, "cost_usd": None,
+                       "per_call": [{"input_tokens": 10, "output_tokens": 10, "total_tokens": 20,
+                                     "cost_usd": None, "model": "mystery"}]})
+    meta = {}
+    apply_llm_usage(meta, total)
+    assert known_cost(meta) == pytest.approx(12.0)
+    assert cost_unknown(meta) is True and display_cost(meta) is None
+    assert sum(p["cost_usd"] for p in model_usage(meta)) == pytest.approx(12.0)
