@@ -7,9 +7,16 @@ from collections import deque
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, Field, ValidationInfo, field_validator
 
-from services.email_service import send_contact_form_email
+from services.email_service import (
+    FAILED,
+    NOT_CONFIGURED,
+    SENT,
+    UNKNOWN,
+    deliver_contact_form_email,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +119,7 @@ def submit_contact(req: ContactRequest, request: Request):
             headers={"Retry-After": str(RATE_LIMIT_WINDOW_SECONDS)},
         )
     try:
-        sent = send_contact_form_email(
+        outcome = deliver_contact_form_email(
             name=(req.name or "").strip(),
             email=req.email.strip(),
             message=(req.message or "").strip(),
@@ -125,9 +132,29 @@ def submit_contact(req: ContactRequest, request: Request):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to send message. Please try again or email us directly.",
         ) from None
-    if not sent:
+    if outcome == SENT:
+        return {"ok": True, "status": SENT, "message": "Message sent successfully."}
+    if outcome == UNKNOWN:
+        # The send timed out after the server may have accepted it. An error
+        # here made visitors resend and the admin got the same message twice,
+        # so answer 202 (accepted, result not known) and ask them not to resend.
+        return JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED,
+            content={
+                "ok": True,
+                "status": UNKNOWN,
+                "message": "Your message may have been sent. Please don't resend it; "
+                "email us directly if you hear nothing.",
+            },
+        )
+    if outcome == NOT_CONFIGURED:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Email service is not configured. Please try again later or email us directly.",
         )
-    return {"ok": True, "message": "Message sent successfully."}
+    if outcome != FAILED:
+        logger.error("Contact form: unexpected delivery outcome %r", outcome)
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="We couldn't send your message. Please try again or email us directly.",
+    )
