@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import main  # noqa: E402  (module-level init_data_gateway() call)
 from backend.processing import get_ticker_event_summary  # noqa: E402
 from data_layer import get_data_gateway  # noqa: E402
+from routers._public_report import public_reports  # noqa: E402
 from services.share_service import get_share_url  # noqa: E402
 
 TICKER = "AAPL"
@@ -68,7 +69,10 @@ def _reports_for_ticker(gw, ticker):
     if not latest:
         return {"report_run_id": None, "report_date": None, "reports": {}, "share_url": None}
     ar_id, date_display = latest
-    reports = gw.get_reports_with_scores(ar_id, execution_type="ticker")
+    # The docs are read by API-key (non-admin) users, and data_api.py gives them
+    # public_reports(); the raw dicts would also put captured prompts, tool
+    # errors naming internal hosts and cost figures on a public page.
+    reports = public_reports(gw.get_reports_with_scores(ar_id, execution_type="ticker"))
     share_url = get_share_url(ar_id)
     return {"report_run_id": ar_id, "report_date": date_display, "reports": reports, "share_url": share_url}
 

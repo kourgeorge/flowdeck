@@ -1166,10 +1166,6 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                           'model': 'o3-mini-2025-01-31',
                                                                           'deep_think': 'o3-mini-2025-01-31',
                                                                           'quick_think': 'gpt-4o-mini-2024-07-18'},
-                                                       'input_tokens': 11266,
-                                                       'output_tokens': 1278,
-                                                       'total_tokens': 12544,
-                                                       'cost_usd': 0.040944999999999995,
                                                        'resources': [   {   'type': 'market_quote',
                                                                             'ticker': 'AAPL',
                                                                             'description': 'Quote '
@@ -1177,72 +1173,8 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                            'for '
                                                                                            'AAPL',
                                                                             'tool_name': 'get_ticker_quote',
-                                                                            'tool_input': {   'symbol': 'AAPL'},
-                                                                            'tool_output': {   'ticker': 'AAPL',
-                                                                                               'current_price': 333.05,
-                                                                                               'daily_change': 11.39,
-                                                                                               'daily_change_percent': 3.54,
-                                                                                               'bid_price': 318.0,
-                                                                                               'ask_price': 333.19,
-                                                                                               'bid_size': 2,
-                                                                                               'ask_size': 6,
-                                                                                               'volume': 18282697,
-                                                                                               'previous_close': 321.66,
-                                                                                               'day_high': 333.64,
-                                                                                               'day_low': 321.62,
-                                                                                               'fifty_two_week_high': 334.99,
-                                                                                               'fifty_two_week_low': 201.5,
-                                                                                               'market_status': 'OPEN',
-                                                                                               'last_update_time': '2026-07-24T18:58:32.662777',
-                                                                                               'currency': 'USD'},
-                                                                            'tool_output_preview': '{\n'
-                                                                                                   '  '
-                                                                                                   '"ask_price": '
-                                                                                                   '333.19,\n'
-                                                                                                   '  '
-                                                                                                   '"ask_size": '
-                                                                                                   '6,\n'
-                                                                                                   '  '
-                                                                                                   '"bid_price": '
-                                                                                                   '318.0,\n'
-                                                                                                   '  '
-                                                                                                   '"bid_size": '
-                                                                                                   '2,\n'
-                                                                                                   '  '
-                                                                                                   '"currency": '
-                                                                                                   '"USD",\n'
-                                                                                                   '  '
-                                                                                                   '"current_price": '
-                                                                                                   '333.05,\n'
-                                                                                                   '  '
-                                                                                                   '"daily_change": '
-                                                                                                   '11.39,\n'
-                                                                                                   '  '
-                                                                                                   '"daily_change_percent": '
-                                                                                                   '3.54,\n'
-                                                                                                   '  '
-                                                                                                   '"day_high": '
-                                                                                                   '333.64,\n'
-                                                                                                   '  '
-                                                                                                   '"day_low": '
-                                                                                                   '321.62,\n'
-                                                                                                   '  '
-                                                                                                   '"fifty_two_week_high": '
-                                                                                                   '334.99,\n'
-                                                                                                   '  '
-                                                                                                   '"fifty_two_week_low": '
-                                                                                                   '201.5,\n'
-                                                                                                   '  '
-                                                                                                   '"last_update_time": '
-                                                                                                   '"2026-07-24T18:58:32.662777",\n'
-                                                                                                   '  '
-                                                                                                   '"market_status": '
-                                                                                                   '"OPEN",\n'
-                                                                                                   '  '
-                                                                                                   '"previous_close": '
-                                                                                                   '321.66,\n'
-                                                                                                   '...',
-                                                                            'captured_at': '2026-07-24T15:58:58.670265+00:00'},
+                                                                            'captured_at': '2026-07-24T15:58:58.670265+00:00',
+                                                                            'tool_input': {}},
                                                                         {   'type': 'deterministic_events',
                                                                             'ticker': 'AAPL',
                                                                             'description': 'Deterministic '
@@ -1251,111 +1183,12 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                            'for '
                                                                                            'AAPL',
                                                                             'tool_name': 'get_events',
-                                                                            'tool_input': {   'ticker': 'AAPL',
-                                                                                              'lookback_days': 10},
-                                                                            'tool_output': '# '
-                                                                                           'Events '
-                                                                                           'for '
-                                                                                           'AAPL\n'
-                                                                                           'Event '
-                                                                                           'score: '
-                                                                                           '6.5\n'
-                                                                                           'Event '
-                                                                                           'count: '
-                                                                                           '2\n'
-                                                                                           'Dominant '
-                                                                                           'events: '
-                                                                                           'rsi_bearish_divergence, '
-                                                                                           'earnings_upcoming\n'
-                                                                                           '\n'
-                                                                                           '## '
-                                                                                           'Active '
-                                                                                           'events\n'
-                                                                                           '1. '
-                                                                                           'earnings_upcoming '
-                                                                                           '| '
-                                                                                           'domain=fundamental '
-                                                                                           '| '
-                                                                                           'strength=high '
-                                                                                           '| '
-                                                                                           'detected_on=2026-07-30\n'
-                                                                                           '   '
-                                                                                           'Description: '
-                                                                                           'The '
-                                                                                           'company '
-                                                                                           'has an '
-                                                                                           'upcoming '
-                                                                                           'earnings '
-                                                                                           'report '
-                                                                                           'within '
-                                                                                           'the '
-                                                                                           'monitored '
-                                                                                           'forward '
-                                                                                           'window.\n'
-                                                                                           '   '
-                                                                                           'Trigger: '
-                                                                                           'metric=6, '
-                                                                                           'threshold=30\n'
-                                                                                           '   '
-                                                                                           'Metadata: '
-                                                                                           'days_until=6, '
-                                                                                           'event_date=2026-07-30, '
-                                                                                           'eps_esti...',
-                                                                            'tool_output_preview': '# '
-                                                                                                   'Events '
-                                                                                                   'for '
-                                                                                                   'AAPL\n'
-                                                                                                   'Event '
-                                                                                                   'score: '
-                                                                                                   '6.5\n'
-                                                                                                   'Event '
-                                                                                                   'count: '
-                                                                                                   '2\n'
-                                                                                                   'Dominant '
-                                                                                                   'events: '
-                                                                                                   'rsi_bearish_divergence, '
-                                                                                                   'earnings_upcoming\n'
-                                                                                                   '\n'
-                                                                                                   '## '
-                                                                                                   'Active '
-                                                                                                   'events\n'
-                                                                                                   '1. '
-                                                                                                   'earnings_upcoming '
-                                                                                                   '| '
-                                                                                                   'domain=fundamental '
-                                                                                                   '| '
-                                                                                                   'strength=high '
-                                                                                                   '| '
-                                                                                                   'detected_on=2026-07-30\n'
-                                                                                                   '   '
-                                                                                                   'Description: '
-                                                                                                   'The '
-                                                                                                   'company '
-                                                                                                   'has '
-                                                                                                   'an '
-                                                                                                   'upcoming '
-                                                                                                   'earnings '
-                                                                                                   'report '
-                                                                                                   'within '
-                                                                                                   'the '
-                                                                                                   'monitored '
-                                                                                                   'forward '
-                                                                                                   'window.\n'
-                                                                                                   '   '
-                                                                                                   'Trigger: '
-                                                                                                   'metric=6, '
-                                                                                                   'threshold=30\n'
-                                                                                                   '   '
-                                                                                                   'Metadata: '
-                                                                                                   'days_until=6, '
-                                                                                                   'event_date=2026-07-30, '
-                                                                                                   'eps_esti...',
-                                                                            'captured_at': '2026-07-24T15:58:58.773212+00:00'}],
+                                                                            'captured_at': '2026-07-24T15:58:58.773212+00:00',
+                                                                            'tool_input': {   'ticker': 'AAPL'}}],
                                                        'agent_steps': [   {   'agent': 'Market '
                                                                                        'Analyst',
                                                                               'phase': 'analysis',
                                                                               'kind': 'llm_decision',
-                                                                              'captured_at': '2026-07-24T15:58:58.646868+00:00',
                                                                               'report_key': 'market_report',
                                                                               'iteration': 1,
                                                                               'status': 'tool_calls_requested',
@@ -1364,78 +1197,19 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                          'requested '
                                                                                          '5 tool '
                                                                                          'call(s)',
-                                                                              'message_preview': '',
-                                                                              'tool_calls': [   {   'id': 'call_bXd1J8OCbxsfe8P2haysCfZn',
-                                                                                                    'name': 'get_ticker_quote',
-                                                                                                    'args': {   'symbol': 'AAPL'}},
-                                                                                                {   'id': 'call_pwgIO9QEiR1em5DNAshwtiES',
-                                                                                                    'name': 'get_events',
-                                                                                                    'args': {   'ticker': 'AAPL',
-                                                                                                                'lookback_days': 10}}],
-                                                                              'usage': {   'input_tokens': 2096,
-                                                                                           'output_tokens': 154,
-                                                                                           'total_tokens': 2250,
-                                                                                           'cost_usd': 0.00678}},
+                                                                              'captured_at': '2026-07-24T15:58:58.646868+00:00'},
                                                                           {   'agent': 'Market '
                                                                                        'Analyst',
                                                                               'phase': 'analysis',
                                                                               'kind': 'tool_result',
-                                                                              'captured_at': '2026-07-24T15:58:58.670297+00:00',
                                                                               'report_key': 'market_report',
                                                                               'iteration': 1,
                                                                               'status': 'completed',
                                                                               'summary': 'get_ticker_quote '
                                                                                          'returned '
                                                                                          'successfully',
-                                                                              'observation_preview': '{\n'
-                                                                                                     '  '
-                                                                                                     '"ask_price": '
-                                                                                                     '333.19,\n'
-                                                                                                     '  '
-                                                                                                     '"ask_size": '
-                                                                                                     '6,\n'
-                                                                                                     '  '
-                                                                                                     '"bid_price": '
-                                                                                                     '318.0,\n'
-                                                                                                     '  '
-                                                                                                     '"bid_size": '
-                                                                                                     '2,\n'
-                                                                                                     '  '
-                                                                                                     '"currency": '
-                                                                                                     '"USD",\n'
-                                                                                                     '  '
-                                                                                                     '"current_price": '
-                                                                                                     '333.05,\n'
-                                                                                                     '  '
-                                                                                                     '"daily_change": '
-                                                                                                     '11.39,\n'
-                                                                                                     '  '
-                                                                                                     '"daily_change_percent": '
-                                                                                                     '3.54,\n'
-                                                                                                     '  '
-                                                                                                     '"day_high": '
-                                                                                                     '333.64,\n'
-                                                                                                     '  '
-                                                                                                     '"day_low": '
-                                                                                                     '321.62,\n'
-                                                                                                     '  '
-                                                                                                     '"fifty_two_week_high": '
-                                                                                                     '334.99,\n'
-                                                                                                     '  '
-                                                                                                     '"fifty_two_week_low": '
-                                                                                                     '201.5,\n'
-                                                                                                     '  '
-                                                                                                     '"last_update_time": '
-                                                                                                     '"2026-07-24T18:58:32.662777",\n'
-                                                                                                     '  '
-                                                                                                     '"market_status": '
-                                                                                                     '"OPEN",\n'
-                                                                                                     '  '
-                                                                                                     '"previous_close": '
-                                                                                                     '321.66,\n'
-                                                                                                     '...',
                                                                               'tool_name': 'get_ticker_quote',
-                                                                              'tool_args': {   'symbol': 'AAPL'}}]},
+                                                                              'captured_at': '2026-07-24T15:58:58.670297+00:00'}]},
                                   'sentiment_report': {   'content': '## AAPL Analysis Report (as '
                                                                      'of July 24, 2026)\n'
                                                                      '\n'
@@ -1482,10 +1256,6 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                              'model': 'o3-mini-2025-01-31',
                                                                              'deep_think': 'o3-mini-2025-01-31',
                                                                              'quick_think': 'gpt-4o-mini-2024-07-18'},
-                                                          'input_tokens': 47619,
-                                                          'output_tokens': 2514,
-                                                          'total_tokens': 50133,
-                                                          'cost_usd': 0.144186,
                                                           'resources': [   {   'type': 'market_quote',
                                                                                'ticker': 'AAPL',
                                                                                'description': 'Quote '
@@ -1493,72 +1263,8 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                               'for '
                                                                                               'AAPL',
                                                                                'tool_name': 'get_ticker_quote',
-                                                                               'tool_input': {   'symbol': 'AAPL'},
-                                                                               'tool_output': {   'ticker': 'AAPL',
-                                                                                                  'current_price': 333.05,
-                                                                                                  'daily_change': 11.39,
-                                                                                                  'daily_change_percent': 3.54,
-                                                                                                  'bid_price': 318.0,
-                                                                                                  'ask_price': 333.19,
-                                                                                                  'bid_size': 2,
-                                                                                                  'ask_size': 6,
-                                                                                                  'volume': 18282697,
-                                                                                                  'previous_close': 321.66,
-                                                                                                  'day_high': 333.64,
-                                                                                                  'day_low': 321.62,
-                                                                                                  'fifty_two_week_high': 334.99,
-                                                                                                  'fifty_two_week_low': 201.5,
-                                                                                                  'market_status': 'OPEN',
-                                                                                                  'last_update_time': '2026-07-24T18:58:32.662777',
-                                                                                                  'currency': 'USD'},
-                                                                               'tool_output_preview': '{\n'
-                                                                                                      '  '
-                                                                                                      '"ask_price": '
-                                                                                                      '333.19,\n'
-                                                                                                      '  '
-                                                                                                      '"ask_size": '
-                                                                                                      '6,\n'
-                                                                                                      '  '
-                                                                                                      '"bid_price": '
-                                                                                                      '318.0,\n'
-                                                                                                      '  '
-                                                                                                      '"bid_size": '
-                                                                                                      '2,\n'
-                                                                                                      '  '
-                                                                                                      '"currency": '
-                                                                                                      '"USD",\n'
-                                                                                                      '  '
-                                                                                                      '"current_price": '
-                                                                                                      '333.05,\n'
-                                                                                                      '  '
-                                                                                                      '"daily_change": '
-                                                                                                      '11.39,\n'
-                                                                                                      '  '
-                                                                                                      '"daily_change_percent": '
-                                                                                                      '3.54,\n'
-                                                                                                      '  '
-                                                                                                      '"day_high": '
-                                                                                                      '333.64,\n'
-                                                                                                      '  '
-                                                                                                      '"day_low": '
-                                                                                                      '321.62,\n'
-                                                                                                      '  '
-                                                                                                      '"fifty_two_week_high": '
-                                                                                                      '334.99,\n'
-                                                                                                      '  '
-                                                                                                      '"fifty_two_week_low": '
-                                                                                                      '201.5,\n'
-                                                                                                      '  '
-                                                                                                      '"last_update_time": '
-                                                                                                      '"2026-07-24T18:58:32.662777",\n'
-                                                                                                      '  '
-                                                                                                      '"market_status": '
-                                                                                                      '"OPEN",\n'
-                                                                                                      '  '
-                                                                                                      '"previous_close": '
-                                                                                                      '321.66,\n'
-                                                                                                      '...',
-                                                                               'captured_at': '2026-07-24T15:58:57.232111+00:00'},
+                                                                               'captured_at': '2026-07-24T15:58:57.232111+00:00',
+                                                                               'tool_input': {}},
                                                                            {   'type': 'deterministic_events',
                                                                                'ticker': 'AAPL',
                                                                                'description': 'Deterministic '
@@ -1567,113 +1273,13 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                               'for '
                                                                                               'AAPL',
                                                                                'tool_name': 'get_events',
-                                                                               'tool_input': {   'ticker': 'AAPL',
-                                                                                                 'lookback_days': 10},
-                                                                               'tool_output': '# '
-                                                                                              'Events '
-                                                                                              'for '
-                                                                                              'AAPL\n'
-                                                                                              'Event '
-                                                                                              'score: '
-                                                                                              '6.5\n'
-                                                                                              'Event '
-                                                                                              'count: '
-                                                                                              '2\n'
-                                                                                              'Dominant '
-                                                                                              'events: '
-                                                                                              'rsi_bearish_divergence, '
-                                                                                              'earnings_upcoming\n'
-                                                                                              '\n'
-                                                                                              '## '
-                                                                                              'Active '
-                                                                                              'events\n'
-                                                                                              '1. '
-                                                                                              'earnings_upcoming '
-                                                                                              '| '
-                                                                                              'domain=fundamental '
-                                                                                              '| '
-                                                                                              'strength=high '
-                                                                                              '| '
-                                                                                              'detected_on=2026-07-30\n'
-                                                                                              '   '
-                                                                                              'Description: '
-                                                                                              'The '
-                                                                                              'company '
-                                                                                              'has '
-                                                                                              'an '
-                                                                                              'upcoming '
-                                                                                              'earnings '
-                                                                                              'report '
-                                                                                              'within '
-                                                                                              'the '
-                                                                                              'monitored '
-                                                                                              'forward '
-                                                                                              'window.\n'
-                                                                                              '   '
-                                                                                              'Trigger: '
-                                                                                              'metric=6, '
-                                                                                              'threshold=30\n'
-                                                                                              '   '
-                                                                                              'Metadata: '
-                                                                                              'days_until=6, '
-                                                                                              'event_date=2026-07-30, '
-                                                                                              'eps_esti...',
-                                                                               'tool_output_preview': '# '
-                                                                                                      'Events '
-                                                                                                      'for '
-                                                                                                      'AAPL\n'
-                                                                                                      'Event '
-                                                                                                      'score: '
-                                                                                                      '6.5\n'
-                                                                                                      'Event '
-                                                                                                      'count: '
-                                                                                                      '2\n'
-                                                                                                      'Dominant '
-                                                                                                      'events: '
-                                                                                                      'rsi_bearish_divergence, '
-                                                                                                      'earnings_upcoming\n'
-                                                                                                      '\n'
-                                                                                                      '## '
-                                                                                                      'Active '
-                                                                                                      'events\n'
-                                                                                                      '1. '
-                                                                                                      'earnings_upcoming '
-                                                                                                      '| '
-                                                                                                      'domain=fundamental '
-                                                                                                      '| '
-                                                                                                      'strength=high '
-                                                                                                      '| '
-                                                                                                      'detected_on=2026-07-30\n'
-                                                                                                      '   '
-                                                                                                      'Description: '
-                                                                                                      'The '
-                                                                                                      'company '
-                                                                                                      'has '
-                                                                                                      'an '
-                                                                                                      'upcoming '
-                                                                                                      'earnings '
-                                                                                                      'report '
-                                                                                                      'within '
-                                                                                                      'the '
-                                                                                                      'monitored '
-                                                                                                      'forward '
-                                                                                                      'window.\n'
-                                                                                                      '   '
-                                                                                                      'Trigger: '
-                                                                                                      'metric=6, '
-                                                                                                      'threshold=30\n'
-                                                                                                      '   '
-                                                                                                      'Metadata: '
-                                                                                                      'days_until=6, '
-                                                                                                      'event_date=2026-07-30, '
-                                                                                                      'eps_esti...',
-                                                                               'captured_at': '2026-07-24T15:59:00.570780+00:00'}],
+                                                                               'captured_at': '2026-07-24T15:59:00.570780+00:00',
+                                                                               'tool_input': {   'ticker': 'AAPL'}}],
                                                           'agent_steps': [   {   'agent': 'News & '
                                                                                           'Sentiment '
                                                                                           'Analyst',
                                                                                  'phase': 'analysis',
                                                                                  'kind': 'llm_decision',
-                                                                                 'captured_at': '2026-07-24T15:58:57.228378+00:00',
                                                                                  'report_key': 'sentiment_report',
                                                                                  'iteration': 1,
                                                                                  'status': 'tool_calls_requested',
@@ -1685,75 +1291,20 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                             '1 '
                                                                                             'tool '
                                                                                             'call(s)',
-                                                                                 'message_preview': '',
-                                                                                 'tool_calls': [   {   'id': 'call_vTTrzLfcUkWrDKl6fGexXR3H',
-                                                                                                       'name': 'get_ticker_quote',
-                                                                                                       'args': {   'symbol': 'AAPL'}}],
-                                                                                 'usage': {   'input_tokens': 3023,
-                                                                                              'output_tokens': 18,
-                                                                                              'total_tokens': 3041,
-                                                                                              'cost_usd': 0.007737}},
+                                                                                 'captured_at': '2026-07-24T15:58:57.228378+00:00'},
                                                                              {   'agent': 'News & '
                                                                                           'Sentiment '
                                                                                           'Analyst',
                                                                                  'phase': 'analysis',
                                                                                  'kind': 'tool_result',
-                                                                                 'captured_at': '2026-07-24T15:58:57.232156+00:00',
                                                                                  'report_key': 'sentiment_report',
                                                                                  'iteration': 1,
                                                                                  'status': 'completed',
                                                                                  'summary': 'get_ticker_quote '
                                                                                             'returned '
                                                                                             'successfully',
-                                                                                 'observation_preview': '{\n'
-                                                                                                        '  '
-                                                                                                        '"ask_price": '
-                                                                                                        '333.19,\n'
-                                                                                                        '  '
-                                                                                                        '"ask_size": '
-                                                                                                        '6,\n'
-                                                                                                        '  '
-                                                                                                        '"bid_price": '
-                                                                                                        '318.0,\n'
-                                                                                                        '  '
-                                                                                                        '"bid_size": '
-                                                                                                        '2,\n'
-                                                                                                        '  '
-                                                                                                        '"currency": '
-                                                                                                        '"USD",\n'
-                                                                                                        '  '
-                                                                                                        '"current_price": '
-                                                                                                        '333.05,\n'
-                                                                                                        '  '
-                                                                                                        '"daily_change": '
-                                                                                                        '11.39,\n'
-                                                                                                        '  '
-                                                                                                        '"daily_change_percent": '
-                                                                                                        '3.54,\n'
-                                                                                                        '  '
-                                                                                                        '"day_high": '
-                                                                                                        '333.64,\n'
-                                                                                                        '  '
-                                                                                                        '"day_low": '
-                                                                                                        '321.62,\n'
-                                                                                                        '  '
-                                                                                                        '"fifty_two_week_high": '
-                                                                                                        '334.99,\n'
-                                                                                                        '  '
-                                                                                                        '"fifty_two_week_low": '
-                                                                                                        '201.5,\n'
-                                                                                                        '  '
-                                                                                                        '"last_update_time": '
-                                                                                                        '"2026-07-24T18:58:32.662777",\n'
-                                                                                                        '  '
-                                                                                                        '"market_status": '
-                                                                                                        '"OPEN",\n'
-                                                                                                        '  '
-                                                                                                        '"previous_close": '
-                                                                                                        '321.66,\n'
-                                                                                                        '...',
                                                                                  'tool_name': 'get_ticker_quote',
-                                                                                 'tool_args': {   'symbol': 'AAPL'}}]},
+                                                                                 'captured_at': '2026-07-24T15:58:57.232156+00:00'}]},
                                   'fundamentals_report': {   'content': '# Comprehensive Analysis '
                                                                         'of Apple Inc. (AAPL) as '
                                                                         'of July 24, 2026\n'
@@ -1810,10 +1361,6 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                 'model': 'o3-mini-2025-01-31',
                                                                                 'deep_think': 'o3-mini-2025-01-31',
                                                                                 'quick_think': 'gpt-4o-mini-2024-07-18'},
-                                                             'input_tokens': 49028,
-                                                             'output_tokens': 2974,
-                                                             'total_tokens': 52002,
-                                                             'cost_usd': 0.15231,
                                                              'resources': [   {   'type': 'fundamentals',
                                                                                   'ticker': 'AAPL',
                                                                                   'description': 'Financial '
@@ -1821,169 +1368,9 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                  'for '
                                                                                                  'AAPL',
                                                                                   'tool_name': 'get_fundamentals',
+                                                                                  'captured_at': '2026-07-24T15:58:58.456224+00:00',
                                                                                   'tool_input': {   'ticker': 'AAPL',
-                                                                                                    'curr_date': '2026-07-24'},
-                                                                                  'tool_output': {   'ticker': 'AAPL',
-                                                                                                     'date': '2026-07-24',
-                                                                                                     'fundamentals': {   'QuoteType': 'EQUITY',
-                                                                                                                         'Symbol': 'AAPL',
-                                                                                                                         'Name': 'Apple '
-                                                                                                                                 'Inc.',
-                                                                                                                         'Description': 'Apple '
-                                                                                                                                        'Inc. '
-                                                                                                                                        'designs, '
-                                                                                                                                        'manufactures, '
-                                                                                                                                        'and '
-                                                                                                                                        'markets '
-                                                                                                                                        'smartphones, '
-                                                                                                                                        'personal '
-                                                                                                                                        'computers, '
-                                                                                                                                        'tablets, '
-                                                                                                                                        'wearables, '
-                                                                                                                                        'and '
-                                                                                                                                        'accessories '
-                                                                                                                                        'worldwide. '
-                                                                                                                                        'The '
-                                                                                                                                        'company '
-                                                                                                                                        'offers '
-                                                                                                                                        'iPhone, '
-                                                                                                                                        'a '
-                                                                                                                                        'line '
-                                                                                                                                        'of '
-                                                                                                                                        'smartphones; '
-                                                                                                                                        'Mac, '
-                                                                                                                                        'a '
-                                                                                                                                        'line '
-                                                                                                                                        'of '
-                                                                                                                                        'personal '
-                                                                                                                                        'computers; '
-                                                                                                                                        'iPad, '
-                                                                                                                                        'a '
-                                                                                                                                        'line '
-                                                                                                                                        'of '
-                                                                                                                                        'multi-purpose '
-                                                                                                                                        'tablets; '
-                                                                                                                                        'and '
-                                                                                                                                        'wearables, '
-                                                                                                                                        'home, '
-                                                                                                                                        'and '
-                                                                                                                                        'accessories '
-                                                                                                                                        'comprising '
-                                                                                                                                        'AirPods, '
-                                                                                                                                        'Apple '
-                                                                                                                                        'Vision '
-                                                                                                                                        'Pro, '
-                                                                                                                                        'Apple '
-                                                                                                                                        'TV, '
-                                                                                                                                        'Apple '
-                                                                                                                                        'Watch, '
-                                                                                                                                        'Beats '
-                                                                                                                                        'products, '
-                                                                                                                                        'and '
-                                                                                                                                        'HomePod, '
-                                                                                                                                        'as '
-                                                                                                                                        'well '
-                                                                                                                                        'as '
-                                                                                                                                        'Apple '
-                                                                                                                                        'brande...',
-                                                                                                                         'Sector': 'Technology',
-                                                                                                                         'Industry': 'Consumer '
-                                                                                                                                     'Electronics',
-                                                                                                                         'Exchange': 'NMS',
-                                                                                                                         'Currency': 'USD',
-                                                                                                                         'Country': 'United '
-                                                                                                                                    'States',
-                                                                                                                         'MarketCapitalization': 4837567102976,
-                                                                                                                         'EnterpriseValue': 4740538695680,
-                                                                                                                         'TrailingPE': 39.827023,
-                                                                                                                         'ForwardPE': 34.162533,
-                                                                                                                         'PEGRatio': 2.64,
-                                                                                                                         'PriceToSalesRatioTTM': 10.715811,
-                                                                                                                         'PriceToBookRatio': 45.3677,
-                                                                                                                         'EVToRevenue': 10.501,
-                                                                                                                         'EVToEBITDA': 29.633,
-                                                                                                                         'ProfitMargin': 0.27152002,
-                                                                                                                         'GrossProfitTTM': 216070995968,
-                                                                                                                         'OperatingMarginTTM': 0.32275,
-                                                                                                                         'ReturnOnAssetsTTM': 0.26229,
-                                                                                                                         'ReturnOnEquityTTM': 1.4147099,
-                                                                                                                         'RevenueTTM': 451442016256,
-                                                                                                                         'RevenuePerShareTTM': 30.534,
-                                                                                                                         'EBITDA': 159975997440,
-                                                                                                                         'BookValue': 7.26,
-                                                                                                                         'EPS': 8.27,
-                                                                                                                         'DilutedEPSTTM': 8.27,
-                                                                                                                         'QuarterlyEarningsGrowthYOY': 0.194,
-                                                                                                                         'DividendYield': 0.33,
-                                                                                                                         'DividendPerShare': 1.08,
-                                                                                                                         'DividendDate': '2026-05-14',
-                                                                                                                         'ExDividendDate': '2026-05-11',
-                                                                                                                         'Beta': 1.097,
-                                                                                                                         '52WeekHigh': 334.99,
-                                                                                                                         '52WeekLow': 201.5,
-                                                                                                                         '50DayMovingAverage': 305.467,
-                                                                                                                         '200DayMovingAverage': 275.5988,
-                                                                                                                         'SharesOutstanding': 14687356000,
-                                                                                                                         'SharesFloat': 14662387495,
-                                                                                                                         'PercentInsiders': 0.0163,
-                                                                                                                         'PercentInstitutions': 0.66504997,
-                                                                                                                         'AnalystTargetPrice': 318.25116,
-                                                                                                                         'LatestQuarter': '2026-03-28',
-                                                                                                                         'Address': 'One '
-                                                                                                                                    'Apple '
-                                                                                                                                    'Park '
-                                                                                                                                    'Way',
-                                                                                                                         'OfficialSite': 'https://www.apple.com'}},
-                                                                                  'tool_output_preview': '{\n'
-                                                                                                         '  '
-                                                                                                         '"date": '
-                                                                                                         '"2026-07-24",\n'
-                                                                                                         '  '
-                                                                                                         '"fundamentals": '
-                                                                                                         '{\n'
-                                                                                                         '    '
-                                                                                                         '"200DayMovingAverage": '
-                                                                                                         '275.5988,\n'
-                                                                                                         '    '
-                                                                                                         '"50DayMovingAverage": '
-                                                                                                         '305.467,\n'
-                                                                                                         '    '
-                                                                                                         '"52WeekHigh": '
-                                                                                                         '334.99,\n'
-                                                                                                         '    '
-                                                                                                         '"52WeekLow": '
-                                                                                                         '201.5,\n'
-                                                                                                         '    '
-                                                                                                         '"Address": '
-                                                                                                         '"One '
-                                                                                                         'Apple '
-                                                                                                         'Park '
-                                                                                                         'Way",\n'
-                                                                                                         '    '
-                                                                                                         '"AnalystTargetPrice": '
-                                                                                                         '318.25116,\n'
-                                                                                                         '    '
-                                                                                                         '"Beta": '
-                                                                                                         '1.097,\n'
-                                                                                                         '    '
-                                                                                                         '"BookValue": '
-                                                                                                         '7.26,\n'
-                                                                                                         '    '
-                                                                                                         '"Country": '
-                                                                                                         '"United '
-                                                                                                         'States",\n'
-                                                                                                         '    '
-                                                                                                         '"Currency": '
-                                                                                                         '"USD",\n'
-                                                                                                         '    '
-                                                                                                         '"Description": '
-                                                                                                         '"Apple '
-                                                                                                         'Inc. '
-                                                                                                         'designs, '
-                                                                                                         'manufactures, '
-                                                                                                         'and '
-                                                                                                         'mar...',
-                                                                                  'captured_at': '2026-07-24T15:58:58.456224+00:00'},
+                                                                                                    'curr_date': '2026-07-24'}},
                                                                               {   'type': 'fundamentals',
                                                                                   'ticker': 'AAPL',
                                                                                   'description': 'Financial '
@@ -1991,319 +1378,13 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                  'for '
                                                                                                  'AAPL',
                                                                                   'tool_name': 'get_balance_sheet',
+                                                                                  'captured_at': '2026-07-24T15:58:58.550271+00:00',
                                                                                   'tool_input': {   'ticker': 'AAPL',
-                                                                                                    'freq': 'quarterly',
-                                                                                                    'curr_date': '2026-07-24'},
-                                                                                  'tool_output': {   'annualReports': [   {   'fiscalDateEnding': '2025-09-30',
-                                                                                                                              'treasurySharesNumber': None,
-                                                                                                                              'ordinarySharesNumber': 14773260000,
-                                                                                                                              'shareIssued': 14773260000,
-                                                                                                                              'netDebt': 62723000000,
-                                                                                                                              'totalDebt': 98657000000,
-                                                                                                                              'tangibleBookValue': 73733000000,
-                                                                                                                              'investedCapital': 172390000000,
-                                                                                                                              'workingCapital': -17674000000,
-                                                                                                                              'netTangibleAssets': 73733000000,
-                                                                                                                              'capitalLeaseObligations': None,
-                                                                                                                              'commonStockEquity': 73733000000,
-                                                                                                                              'totalCapitalization': 152061000000,
-                                                                                                                              'totalEquityGrossMinorityInterest': 73733000000,
-                                                                                                                              'stockholdersEquity': 73733000000,
-                                                                                                                              'gainsLossesNotAffectingRetainedEarnings': -5571000000,
-                                                                                                                              'otherEquityAdjustments': -5571000000,
-                                                                                                                              'retainedEarnings': -14264000000,
-                                                                                                                              'capitalStock': 93568000000,
-                                                                                                                              'commonStock': 93568000000,
-                                                                                                                              'totalLiabilitiesNetMinorityInterest': 285508000000,
-                                                                                                                              'totalNonCurrentLiabilitiesNetMinorityInterest': 119877000000,
-                                                                                                                              'otherNonCurrentLiabilities': 41549000000,
-                                                                                                                              'tradeandOtherPayablesNonCurrent': None,
-                                                                                                                              'longTermDebtAndCapitalLeaseObligation': 78328000000,
-                                                                                                                              'longTermCapitalLeaseObligation': None,
-                                                                                                                              'longTermDebt': 78328000000,
-                                                                                                                              'currentLiabilities': 165631000000,
-                                                                                                                              'otherCurrentLiabilities': 44452000000,
-                                                                                                                              'currentDeferredLiabilities': 9055000000,
-                                                                                                                              'currentDeferredRevenue': 9055000000,
-                                                                                                                              'currentDebtAndCapitalLeaseObligation': 20329000000,
-                                                                                                                              'currentCapitalLeaseObligation': None,
-                                                                                                                              'currentDebt': 20329000000,
-                                                                                                                              'otherCurrentBorrowings': 12350000000,
-                                                                                                                              'commercialPaper': 7979000000,
-                                                                                                                              'payablesAndAccruedExpenses': 91795000000,
-                                                                                                                              'currentAccruedExpenses': 8919000000,
-                                                                                                                              'payables': 82876000000,
-                                                                                                                              'totalTaxPayable': 13016000000,
-                                                                                                                              'incomeTaxPayable': 13016000000,
-                                                                                                                              'accountsPayable': 69860000000,
-                                                                                                                              'totalAssets': 359241000000,
-                                                                                                                              'totalNonCurrentAssets': 211284000000,
-                                                                                                                              'otherNonCurrentAssets': 62950000000,
-                                                                                                                              'nonCurrentDeferredAssets': 20777000000,
-                                                                                                                              'nonCurrentDeferredTaxesAssets': 20777000000,
-                                                                                                                              'investmentsAndAdvances': 77723000000,
-                                                                                                                              'otherInvestments': None,
-                                                                                                                              'investmentinFinancialAssets': 77723000000,
-                                                                                                                              'availableForSaleSecurities': 77723000000,
-                                                                                                                              'netPpe': 49834000000,
-                                                                                                                              'accumulatedDepreciation': -76014000000,
-                                                                                                                              'grossPpe': 125848000000,
-                                                                                                                              'leases': 15091000000,
-                                                                                                                              'otherProperties': None,
-                                                                                                                              'machineryFurnitureEquipment': 83420000000,
-                                                                                                                              'landAndImprovements': 27337000000,
-                                                                                                                              'properties': 0,
-                                                                                                                              'currentAssets': 147957000000,
-                                                                                                                              'otherCurrentAssets': 14585000000,
-                                                                                                                              'inventory': 5718000000,
-                                                                                                                              'receivables': 72957000000,
-                                                                                                                              'otherReceivables': 33180000000,
-                                                                                                                              'accountsReceivable': 39777000000,
-                                                                                                                              'cashCashEquivalentsAndShortTermInvestments': 54697000000,
-                                                                                                                              'otherShortTermInvestments': 18763000000,
-                                                                                                                              'cashAndCashEquivalents': 35934000000,
-                                                                                                                              'cashEquivalents': 7667000000,
-                                                                                                                              'cashFinancial': 28267000000},
-                                                                                                                          {   'fiscalDateEnding': '2024-09-30',
-                                                                                                                              'treasurySharesNumber': None,
-                                                                                                                              'ordinarySharesNumber': 15116786000,
-                                                                                                                              'shareIssued': 15116786000,
-                                                                                                                              'netDebt': 76686000000,
-                                                                                                                              'totalDebt': 106629000000,
-                                                                                                                              'tangibleBookValue': 56950000000,
-                                                                                                                              'investedCapital': 163579000000,
-                                                                                                                              'workingCapital': -23405000000,
-                                                                                                                              'netTangibleAssets': 56950000000,
-                                                                                                                              'capitalLeaseObligations': None,
-                                                                                                                              'commonStockEquity': 56950000000,
-                                                                                                                              'totalCapitalization': 142700000000,
-                                                                                                                              'totalEquityGrossMinorityInterest': 56950000000,
-                                                                                                                              'stockholdersEquity': 56950000000,
-                                                                                                                              'gainsLossesNotAffectingRetainedEarnings': -7172000000,
-                                                                                                                              'otherEquityAdjustments': -7172000000,
-                                                                                                                              'retainedEarnings': -19154000000,
-                                                                                                                              'capitalStock': 83276000000,
-                                                                                                                              'commonStock': 83276000000,
-                                                                                                                              'totalLiabilitiesNetMinorityInterest': 308030000000,
-                                                                                                                              'totalNonCurrentLiabilitiesNetMinorityInterest': 131638000000,
-                                                                                                                              'otherNonCurrentLiabilities': 45888000000,
-                                                                                                                              'tradeandOtherPayablesNonCurrent': 9254000000,
-                                                                                                                              'longTermDebtAndCapitalLeaseObligation': 85750000000,
-                                                                                                                              'longTermCapitalLeaseObligation': None,
-                                                                                                                              'longTermDebt': 85750000000,
-                                                                                                                              'currentLiabilities': 176392000000,
-                                                                                                                              'otherCurrentLiabilities': 44024000000,
-                                                                                                                              'currentDeferredLiabilities': 8249000000,
-                                                                                                                              'currentDeferredRevenue': 8249000000,
-                                                                                                                              'currentDebtAndCapitalLeaseObligation': 20879000000,
-                                                                                                                              'currentCapitalLeaseObligation': None,
-                                                                                                                              'currentDebt': 20879000000,
-                                                                                                                              'otherCurrentBorrowings': 10912000000,
-                                                                                                                              'commercialPaper': 9967000000,
-                                                                                                                              'payablesAndAccruedExpenses': 103240000000,
-                                                                                                                              'currentAccruedExpenses': None,
-                                                                                                                              'payables': 95561000000,
-                                                                                                                              'totalTaxPayable': 26601000000,
-                                                                                                                              'incomeTaxPayable': 26601000000,
-                                                                                                                              'accountsPayable': 68960000000,
-                                                                                                                              'totalAssets': 364980000000,
-                                                                                                                              'totalNonCurrentAssets': 211993000000,
-                                                                                                                              'otherNonCurrentAssets': 55335000000,
-                                                                                                                              'nonCurrentDeferredAssets': 19499000000,
-                                                                                                                              'nonCurrentDeferredTaxesAssets': 19499000000,
-                                                                                                                              'investmentsAndAdvances': 91479000000,
-                                                                                                                              'otherInvestments': None,
-                                                                                                                              'investmentinFinancialAssets': 91479000000,
-                                                                                                                              'availableForSaleSecurities': 91479000000,
-                                                                                                                              'netPpe': 45680000000,
-                                                                                                                              'accumulatedDepreciation': -73448000000,
-                                                                                                                              'grossPpe': 119128000000,
-                                                                                                                              'leases': 14233000000,
-                                                                                                                              'otherProperties': None,
-                                                                                                                              'machineryFurnitureEquipment': 80205000000,
-                                                                                                                              'landAndImprovements': 24690000000,
-                                                                                                                              'properties': 0,
-                                                                                                                              'currentAssets': 152987000000,
-                                                                                                                              'otherCurrentAssets': 14287000000,
-                                                                                                                              'inventory': 7286000000,
-                                                                                                                              'receivables': 66243000000,
-                                                                                                                              'otherReceivables': 32833000000,
-                                                                                                                              'accountsReceivable': 33410000000,
-                                                                                                                              'cashCashEquivalentsAndShortTermInvestments': 65171000000,
-                                                                                                                              'otherShortTermInvestments': 35228000000,
-                                                                                                                              'cashAndCashEquivalents': 29943000000,
-                                                                                                                              'cashEquivalents': 2744000000,
-                                                                                                                              'cashFinancial': 27199000000}],
-                                                                                                     'quarterlyReports': [   {   'fiscalDateEnding': '2026-03-31',
-                                                                                                                                 'ordinarySharesNumber': 14667688000,
-                                                                                                                                 'shareIssued': 14667688000,
-                                                                                                                                 'netDebt': 39139000000,
-                                                                                                                                 'totalDebt': 84711000000,
-                                                                                                                                 'tangibleBookValue': 85157000000,
-                                                                                                                                 'investedCapital': 191202000000,
-                                                                                                                                 'workingCapital': 9473000000,
-                                                                                                                                 'netTangibleAssets': 85157000000,
-                                                                                                                                 'commonStockEquity': 106491000000,
-                                                                                                                                 'totalCapitalization': 180895000000,
-                                                                                                                                 'totalEquityGrossMinorityInterest': 106491000000,
-                                                                                                                                 'stockholdersEquity': 106491000000,
-                                                                                                                                 'gainsLossesNotAffectingRetainedEarnings': -5375000000,
-                                                                                                                                 'otherEquityAdjustments': -5375000000,
-                                                                                                                                 'retainedEarnings': 12359000000,
-                                                                                                                                 'capitalStock': 99507000000,
-                                                                                                                                 'commonStock': 99507000000,
-                                                                                                                                 'totalLiabilitiesNetMinorityInterest': 264591000000,
-                                                                                                                                 'totalNonCurrentLiabilitiesNetMinorityInterest': 129950000000,
-                                                                                                                                 'otherNonCurrentLiabilities': 55546000000,
-                                                                                                                                 'longTermDebtAndCapitalLeaseObligation': 74404000000,
-                                                                                                                                 'longTermDebt': 74404000000,
-                                                                                                                                 'currentLiabilities': 134641000000,
-                                                                                                                                 'otherCurrentLiabilities': 57654000000,
-                                                                                                                                 'currentDeferredLiabilities': 9331000000,
-                                                                                                                                 'currentDeferredRevenue': 9331000000,
-                                                                                                                                 'currentDebtAndCapitalLeaseObligation': 10307000000,
-                                                                                                                                 'currentDebt': 10307000000,
-                                                                                                                                 'otherCurrentBorrowings': 8310000000,
-                                                                                                                                 'commercialPaper': 1997000000,
-                                                                                                                                 'payablesAndAccruedExpenses': 57349000000,
-                                                                                                                                 'currentAccruedExpenses': None,
-                                                                                                                                 'payables': 57349000000,
-                                                                                                                                 'totalTaxPayable': None,
-                                                                                                                                 'incomeTaxPayable': None,
-                                                                                                                                 'accountsPayable': 57349000000,
-                                                                                                                                 'totalAssets': 371082000000,
-                                                                                                                                 'totalNonCurrentAssets': 226968000000,
-                                                                                                                                 'otherNonCurrentAssets': 77430000000,
-                                                                                                                                 'nonCurrentDeferredAssets': None,
-                                                                                                                                 'nonCurrentDeferredTaxesAssets': None,
-                                                                                                                                 'investmentsAndAdvances': 78088000000,
-                                                                                                                                 'investmentinFinancialAssets': 78088000000,
-                                                                                                                                 'availableForSaleSecurities': 78088000000,
-                                                                                                                                 'goodwillAndOtherIntangibleAssets': 21334000000,
-                                                                                                                                 'netPpe': 50116000000,
-                                                                                                                                 'accumulatedDepreciation': -77441000000,
-                                                                                                                                 'grossPpe': 127557000000,
-                                                                                                                                 'leases': None,
-                                                                                                                                 'machineryFurnitureEquipment': None,
-                                                                                                                                 'landAndImprovements': None,
-                                                                                                                                 'properties': None,
-                                                                                                                                 'currentAssets': 144114000000,
-                                                                                                                                 'otherCurrentAssets': 15349000000,
-                                                                                                                                 'inventory': 6747000000,
-                                                                                                                                 'finishedGoods': None,
-                                                                                                                                 'rawMaterials': None,
-                                                                                                                                 'receivables': 53511000000,
-                                                                                                                                 'otherReceivables': 23172000000,
-                                                                                                                                 'accountsReceivable': 30339000000,
-                                                                                                                                 'cashCashEquivalentsAndShortTermInvestments': 68507000000,
-                                                                                                                                 'otherShortTermInvestments': 22935000000,
-                                                                                                                                 'cashAndCashEquivalents': 45572000000,
-                                                                                                                                 'cashEquivalents': 15832000000,
-                                                                                                                                 'cashFinancial': 29740000000},
-                                                                                                                             {   'fiscalDateEnding': '2025-12-31',
-                                                                                                                                 'ordinarySharesNumber': 14697926000,
-                                                                                                                                 'shareIssued': 14697926000,
-                                                                                                                                 'netDebt': 45192000000,
-                                                                                                                                 'totalDebt': 90509000000,
-                                                                                                                                 'tangibleBookValue': 88190000000,
-                                                                                                                                 'investedCapital': 178699000000,
-                                                                                                                                 'workingCapital': -4263000000,
-                                                                                                                                 'netTangibleAssets': 88190000000,
-                                                                                                                                 'commonStockEquity': 88190000000,
-                                                                                                                                 'totalCapitalization': 164875000000,
-                                                                                                                                 'totalEquityGrossMinorityInterest': 88190000000,
-                                                                                                                                 'stockholdersEquity': 88190000000,
-                                                                                                                                 'gainsLossesNotAffectingRetainedEarnings': -4854000000,
-                                                                                                                                 'otherEquityAdjustments': -4854000000,
-                                                                                                                                 'retainedEarnings': -2177000000,
-                                                                                                                                 'capitalStock': 95221000000,
-                                                                                                                                 'commonStock': 95221000000,
-                                                                                                                                 'totalLiabilitiesNetMinorityInterest': 291107000000,
-                                                                                                                                 'totalNonCurrentLiabilitiesNetMinorityInterest': 128740000000,
-                                                                                                                                 'otherNonCurrentLiabilities': 52055000000,
-                                                                                                                                 'longTermDebtAndCapitalLeaseObligation': 76685000000,
-                                                                                                                                 'longTermDebt': 76685000000,
-                                                                                                                                 'currentLiabilities': 162367000000,
-                                                                                                                                 'otherCurrentLiabilities': 68543000000,
-                                                                                                                                 'currentDeferredLiabilities': 9413000000,
-                                                                                                                                 'currentDeferredRevenue': 9413000000,
-                                                                                                                                 'currentDebtAndCapitalLeaseObligation': 13824000000,
-                                                                                                                                 'currentDebt': 13824000000,
-                                                                                                                                 'otherCurrentBorrowings': 11827000000,
-                                                                                                                                 'commercialPaper': 1997000000,
-                                                                                                                                 'payablesAndAccruedExpenses': 70587000000,
-                                                                                                                                 'currentAccruedExpenses': None,
-                                                                                                                                 'payables': 70587000000,
-                                                                                                                                 'totalTaxPayable': None,
-                                                                                                                                 'incomeTaxPayable': None,
-                                                                                                                                 'accountsPayable': 70587000000,
-                                                                                                                                 'totalAssets': 379297000000,
-                                                                                                                                 'totalNonCurrentAssets': 221193000000,
-                                                                                                                                 'otherNonCurrentAssets': 93146000000,
-                                                                                                                                 'nonCurrentDeferredAssets': None,
-                                                                                                                                 'nonCurrentDeferredTaxesAssets': None,
-                                                                                                                                 'investmentsAndAdvances': 77888000000,
-                                                                                                                                 'investmentinFinancialAssets': 77888000000,
-                                                                                                                                 'availableForSaleSecurities': 77888000000,
-                                                                                                                                 'goodwillAndOtherIntangibleAssets': None,
-                                                                                                                                 'netPpe': 50159000000,
-                                                                                                                                 'accumulatedDepreciation': -77161000000,
-                                                                                                                                 'grossPpe': 127320000000,
-                                                                                                                                 'leases': None,
-                                                                                                                                 'machineryFurnitureEquipment': None,
-                                                                                                                                 'landAndImprovements': None,
-                                                                                                                                 'properties': None,
-                                                                                                                                 'currentAssets': 158104000000,
-                                                                                                                                 'otherCurrentAssets': 15002000000,
-                                                                                                                                 'inventory': 5875000000,
-                                                                                                                                 'finishedGoods': None,
-                                                                                                                                 'rawMaterials': None,
-                                                                                                                                 'receivables': 70320000000,
-                                                                                                                                 'otherReceivables': 30399000000,
-                                                                                                                                 'accountsReceivable': 39921000000,
-                                                                                                                                 'cashCashEquivalentsAndShortTermInvestments': 66907000000,
-                                                                                                                                 'otherShortTermInvestments': 21590000000,
-                                                                                                                                 'cashAndCashEquivalents': 45317000000,
-                                                                                                                                 'cashEquivalents': 14491000000,
-                                                                                                                                 'cashFinancial': 30826000000}]},
-                                                                                  'tool_output_preview': '{\n'
-                                                                                                         '  '
-                                                                                                         '"annualReports": '
-                                                                                                         '[\n'
-                                                                                                         '    '
-                                                                                                         '{\n'
-                                                                                                         '      '
-                                                                                                         '"accountsPayable": '
-                                                                                                         '69860000000,\n'
-                                                                                                         '      '
-                                                                                                         '"accountsReceivable": '
-                                                                                                         '39777000000,\n'
-                                                                                                         '      '
-                                                                                                         '"accumulatedDepreciation": '
-                                                                                                         '-76014000000,\n'
-                                                                                                         '      '
-                                                                                                         '"availableForSaleSecurities": '
-                                                                                                         '77723000000,\n'
-                                                                                                         '      '
-                                                                                                         '"capitalLeaseObligations": '
-                                                                                                         'null,\n'
-                                                                                                         '      '
-                                                                                                         '"capitalStock": '
-                                                                                                         '93568000000,\n'
-                                                                                                         '      '
-                                                                                                         '"cashAndCashEquivalents": '
-                                                                                                         '35934000000,\n'
-                                                                                                         '      '
-                                                                                                         '"cashCashEquivalentsAndShortTermInvestments": '
-                                                                                                         '54697000000,\n'
-                                                                                                         '      '
-                                                                                                         '"cashE...',
-                                                                                  'captured_at': '2026-07-24T15:58:58.550271+00:00'}],
+                                                                                                    'curr_date': '2026-07-24'}}],
                                                              'agent_steps': [   {   'agent': 'Fundamentals '
                                                                                              'Analyst',
                                                                                     'phase': 'analysis',
                                                                                     'kind': 'llm_decision',
-                                                                                    'captured_at': '2026-07-24T15:58:58.452416+00:00',
                                                                                     'report_key': 'fundamentals_report',
                                                                                     'iteration': 1,
                                                                                     'status': 'tool_calls_requested',
@@ -2313,83 +1394,19 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                '4 '
                                                                                                'tool '
                                                                                                'call(s)',
-                                                                                    'message_preview': '',
-                                                                                    'tool_calls': [   {   'id': 'call_I6tPbsR1zMWrXkf4GlIlxXyI',
-                                                                                                          'name': 'get_fundamentals',
-                                                                                                          'args': {   'ticker': 'AAPL',
-                                                                                                                      'curr_date': '2026-07-24'}},
-                                                                                                      {   'id': 'call_5Ag5ecbRoy9PekKTN6cW0lrZ',
-                                                                                                          'name': 'get_balance_sheet',
-                                                                                                          'args': {   'ticker': 'AAPL',
-                                                                                                                      'freq': 'quarterly',
-                                                                                                                      'curr_date': '2026-07-24'}}],
-                                                                                    'usage': {   'input_tokens': 2571,
-                                                                                                 'output_tokens': 138,
-                                                                                                 'total_tokens': 2709,
-                                                                                                 'cost_usd': 0.007808}},
+                                                                                    'captured_at': '2026-07-24T15:58:58.452416+00:00'},
                                                                                 {   'agent': 'Fundamentals '
                                                                                              'Analyst',
                                                                                     'phase': 'analysis',
                                                                                     'kind': 'tool_result',
-                                                                                    'captured_at': '2026-07-24T15:58:58.456296+00:00',
                                                                                     'report_key': 'fundamentals_report',
                                                                                     'iteration': 1,
                                                                                     'status': 'completed',
                                                                                     'summary': 'get_fundamentals '
                                                                                                'returned '
                                                                                                'successfully',
-                                                                                    'observation_preview': '{\n'
-                                                                                                           '  '
-                                                                                                           '"date": '
-                                                                                                           '"2026-07-24",\n'
-                                                                                                           '  '
-                                                                                                           '"fundamentals": '
-                                                                                                           '{\n'
-                                                                                                           '    '
-                                                                                                           '"200DayMovingAverage": '
-                                                                                                           '275.5988,\n'
-                                                                                                           '    '
-                                                                                                           '"50DayMovingAverage": '
-                                                                                                           '305.467,\n'
-                                                                                                           '    '
-                                                                                                           '"52WeekHigh": '
-                                                                                                           '334.99,\n'
-                                                                                                           '    '
-                                                                                                           '"52WeekLow": '
-                                                                                                           '201.5,\n'
-                                                                                                           '    '
-                                                                                                           '"Address": '
-                                                                                                           '"One '
-                                                                                                           'Apple '
-                                                                                                           'Park '
-                                                                                                           'Way",\n'
-                                                                                                           '    '
-                                                                                                           '"AnalystTargetPrice": '
-                                                                                                           '318.25116,\n'
-                                                                                                           '    '
-                                                                                                           '"Beta": '
-                                                                                                           '1.097,\n'
-                                                                                                           '    '
-                                                                                                           '"BookValue": '
-                                                                                                           '7.26,\n'
-                                                                                                           '    '
-                                                                                                           '"Country": '
-                                                                                                           '"United '
-                                                                                                           'States",\n'
-                                                                                                           '    '
-                                                                                                           '"Currency": '
-                                                                                                           '"USD",\n'
-                                                                                                           '    '
-                                                                                                           '"Description": '
-                                                                                                           '"Apple '
-                                                                                                           'Inc. '
-                                                                                                           'designs, '
-                                                                                                           'manufactures, '
-                                                                                                           'and '
-                                                                                                           'mar...',
                                                                                     'tool_name': 'get_fundamentals',
-                                                                                    'tool_args': {   'ticker': 'AAPL',
-                                                                                                     'curr_date': '2026-07-24'}}]},
+                                                                                    'captured_at': '2026-07-24T15:58:58.456296+00:00'}]},
                                   'technical_report': {   'content': '### 1. Executive Summary\n'
                                                                      '- **Regime**: Weak trending '
                                                                      'with normal volatility; '
@@ -2430,10 +1447,6 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                              'model': 'o3-mini-2025-01-31',
                                                                              'deep_think': 'o3-mini-2025-01-31',
                                                                              'quick_think': 'gpt-4o-mini-2024-07-18'},
-                                                          'input_tokens': 15536,
-                                                          'output_tokens': 2441,
-                                                          'total_tokens': 17977,
-                                                          'cost_usd': 0.063251,
                                                           'resources': [   {   'type': 'deterministic_events',
                                                                                'ticker': 'AAPL',
                                                                                'description': 'Deterministic '
@@ -2442,107 +1455,8 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                               'for '
                                                                                               'AAPL',
                                                                                'tool_name': 'get_events',
-                                                                               'tool_input': {   'ticker': 'AAPL',
-                                                                                                 'lookback_days': 10},
-                                                                               'tool_output': '# '
-                                                                                              'Events '
-                                                                                              'for '
-                                                                                              'AAPL\n'
-                                                                                              'Event '
-                                                                                              'score: '
-                                                                                              '6.5\n'
-                                                                                              'Event '
-                                                                                              'count: '
-                                                                                              '2\n'
-                                                                                              'Dominant '
-                                                                                              'events: '
-                                                                                              'rsi_bearish_divergence, '
-                                                                                              'earnings_upcoming\n'
-                                                                                              '\n'
-                                                                                              '## '
-                                                                                              'Active '
-                                                                                              'events\n'
-                                                                                              '1. '
-                                                                                              'earnings_upcoming '
-                                                                                              '| '
-                                                                                              'domain=fundamental '
-                                                                                              '| '
-                                                                                              'strength=high '
-                                                                                              '| '
-                                                                                              'detected_on=2026-07-30\n'
-                                                                                              '   '
-                                                                                              'Description: '
-                                                                                              'The '
-                                                                                              'company '
-                                                                                              'has '
-                                                                                              'an '
-                                                                                              'upcoming '
-                                                                                              'earnings '
-                                                                                              'report '
-                                                                                              'within '
-                                                                                              'the '
-                                                                                              'monitored '
-                                                                                              'forward '
-                                                                                              'window.\n'
-                                                                                              '   '
-                                                                                              'Trigger: '
-                                                                                              'metric=6, '
-                                                                                              'threshold=30\n'
-                                                                                              '   '
-                                                                                              'Metadata: '
-                                                                                              'days_until=6, '
-                                                                                              'event_date=2026-07-30, '
-                                                                                              'eps_esti...',
-                                                                               'tool_output_preview': '# '
-                                                                                                      'Events '
-                                                                                                      'for '
-                                                                                                      'AAPL\n'
-                                                                                                      'Event '
-                                                                                                      'score: '
-                                                                                                      '6.5\n'
-                                                                                                      'Event '
-                                                                                                      'count: '
-                                                                                                      '2\n'
-                                                                                                      'Dominant '
-                                                                                                      'events: '
-                                                                                                      'rsi_bearish_divergence, '
-                                                                                                      'earnings_upcoming\n'
-                                                                                                      '\n'
-                                                                                                      '## '
-                                                                                                      'Active '
-                                                                                                      'events\n'
-                                                                                                      '1. '
-                                                                                                      'earnings_upcoming '
-                                                                                                      '| '
-                                                                                                      'domain=fundamental '
-                                                                                                      '| '
-                                                                                                      'strength=high '
-                                                                                                      '| '
-                                                                                                      'detected_on=2026-07-30\n'
-                                                                                                      '   '
-                                                                                                      'Description: '
-                                                                                                      'The '
-                                                                                                      'company '
-                                                                                                      'has '
-                                                                                                      'an '
-                                                                                                      'upcoming '
-                                                                                                      'earnings '
-                                                                                                      'report '
-                                                                                                      'within '
-                                                                                                      'the '
-                                                                                                      'monitored '
-                                                                                                      'forward '
-                                                                                                      'window.\n'
-                                                                                                      '   '
-                                                                                                      'Trigger: '
-                                                                                                      'metric=6, '
-                                                                                                      'threshold=30\n'
-                                                                                                      '   '
-                                                                                                      'Metadata: '
-                                                                                                      'days_until=6, '
-                                                                                                      'event_date=2026-07-30, '
-                                                                                                      'eps_esti...',
-                                                                               'captured_at': '2026-07-24T15:58:58.174479+00:00'},
+                                                                               'captured_at': '2026-07-24T15:58:58.174479+00:00',
+                                                                               'tool_input': {   'ticker': 'AAPL'}},
                                                                            {   'type': 'market_quote',
                                                                                'ticker': 'AAPL',
                                                                                'description': 'Quote '
@@ -2550,77 +1464,12 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                               'for '
                                                                                               'AAPL',
                                                                                'tool_name': 'get_ticker_quote',
-                                                                               'tool_input': {   'symbol': 'AAPL'},
-                                                                               'tool_output': {   'ticker': 'AAPL',
-                                                                                                  'current_price': 333.05,
-                                                                                                  'daily_change': 11.39,
-                                                                                                  'daily_change_percent': 3.54,
-                                                                                                  'bid_price': 318.0,
-                                                                                                  'ask_price': 333.19,
-                                                                                                  'bid_size': 2,
-                                                                                                  'ask_size': 6,
-                                                                                                  'volume': 18282697,
-                                                                                                  'previous_close': 321.66,
-                                                                                                  'day_high': 333.64,
-                                                                                                  'day_low': 321.62,
-                                                                                                  'fifty_two_week_high': 334.99,
-                                                                                                  'fifty_two_week_low': 201.5,
-                                                                                                  'market_status': 'OPEN',
-                                                                                                  'last_update_time': '2026-07-24T18:58:32.662777',
-                                                                                                  'currency': 'USD'},
-                                                                               'tool_output_preview': '{\n'
-                                                                                                      '  '
-                                                                                                      '"ask_price": '
-                                                                                                      '333.19,\n'
-                                                                                                      '  '
-                                                                                                      '"ask_size": '
-                                                                                                      '6,\n'
-                                                                                                      '  '
-                                                                                                      '"bid_price": '
-                                                                                                      '318.0,\n'
-                                                                                                      '  '
-                                                                                                      '"bid_size": '
-                                                                                                      '2,\n'
-                                                                                                      '  '
-                                                                                                      '"currency": '
-                                                                                                      '"USD",\n'
-                                                                                                      '  '
-                                                                                                      '"current_price": '
-                                                                                                      '333.05,\n'
-                                                                                                      '  '
-                                                                                                      '"daily_change": '
-                                                                                                      '11.39,\n'
-                                                                                                      '  '
-                                                                                                      '"daily_change_percent": '
-                                                                                                      '3.54,\n'
-                                                                                                      '  '
-                                                                                                      '"day_high": '
-                                                                                                      '333.64,\n'
-                                                                                                      '  '
-                                                                                                      '"day_low": '
-                                                                                                      '321.62,\n'
-                                                                                                      '  '
-                                                                                                      '"fifty_two_week_high": '
-                                                                                                      '334.99,\n'
-                                                                                                      '  '
-                                                                                                      '"fifty_two_week_low": '
-                                                                                                      '201.5,\n'
-                                                                                                      '  '
-                                                                                                      '"last_update_time": '
-                                                                                                      '"2026-07-24T18:58:32.662777",\n'
-                                                                                                      '  '
-                                                                                                      '"market_status": '
-                                                                                                      '"OPEN",\n'
-                                                                                                      '  '
-                                                                                                      '"previous_close": '
-                                                                                                      '321.66,\n'
-                                                                                                      '...',
-                                                                               'captured_at': '2026-07-24T15:58:58.177260+00:00'}],
+                                                                               'captured_at': '2026-07-24T15:58:58.177260+00:00',
+                                                                               'tool_input': {}}],
                                                           'agent_steps': [   {   'agent': 'Technical '
                                                                                           'Analyst',
                                                                                  'phase': 'analysis',
                                                                                  'kind': 'llm_decision',
-                                                                                 'captured_at': '2026-07-24T15:58:58.170569+00:00',
                                                                                  'report_key': 'technical_report',
                                                                                  'iteration': 1,
                                                                                  'status': 'tool_calls_requested',
@@ -2630,81 +1479,19 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                             '8 '
                                                                                             'tool '
                                                                                             'call(s)',
-                                                                                 'message_preview': '',
-                                                                                 'tool_calls': [   {   'id': 'call_vqcpJfM47TD0KEhkCSew2k9W',
-                                                                                                       'name': 'get_events',
-                                                                                                       'args': {   'ticker': 'AAPL',
-                                                                                                                   'lookback_days': 10}},
-                                                                                                   {   'id': 'call_Tec8MiATzIpvA56Nz8YSxRZK',
-                                                                                                       'name': 'get_ticker_quote',
-                                                                                                       'args': {   'symbol': 'AAPL'}}],
-                                                                                 'usage': {   'input_tokens': 3431,
-                                                                                              'output_tokens': 241,
-                                                                                              'total_tokens': 3672,
-                                                                                              'cost_usd': 0.010988}},
+                                                                                 'captured_at': '2026-07-24T15:58:58.170569+00:00'},
                                                                              {   'agent': 'Technical '
                                                                                           'Analyst',
                                                                                  'phase': 'analysis',
                                                                                  'kind': 'tool_result',
-                                                                                 'captured_at': '2026-07-24T15:58:58.174494+00:00',
                                                                                  'report_key': 'technical_report',
                                                                                  'iteration': 1,
                                                                                  'status': 'completed',
                                                                                  'summary': 'get_events '
                                                                                             'returned '
                                                                                             'successfully',
-                                                                                 'observation_preview': '# '
-                                                                                                        'Events '
-                                                                                                        'for '
-                                                                                                        'AAPL\n'
-                                                                                                        'Event '
-                                                                                                        'score: '
-                                                                                                        '6.5\n'
-                                                                                                        'Event '
-                                                                                                        'count: '
-                                                                                                        '2\n'
-                                                                                                        'Dominant '
-                                                                                                        'events: '
-                                                                                                        'rsi_bearish_divergence, '
-                                                                                                        'earnings_upcoming\n'
-                                                                                                        '\n'
-                                                                                                        '## '
-                                                                                                        'Active '
-                                                                                                        'events\n'
-                                                                                                        '1. '
-                                                                                                        'earnings_upcoming '
-                                                                                                        '| '
-                                                                                                        'domain=fundamental '
-                                                                                                        '| '
-                                                                                                        'strength=high '
-                                                                                                        '| '
-                                                                                                        'detected_on=2026-07-30\n'
-                                                                                                        '   '
-                                                                                                        'Description: '
-                                                                                                        'The '
-                                                                                                        'company '
-                                                                                                        'has '
-                                                                                                        'an '
-                                                                                                        'upcoming '
-                                                                                                        'earnings '
-                                                                                                        'report '
-                                                                                                        'within '
-                                                                                                        'the '
-                                                                                                        'monitored '
-                                                                                                        'forward '
-                                                                                                        'window.\n'
-                                                                                                        '   '
-                                                                                                        'Trigger: '
-                                                                                                        'metric=6, '
-                                                                                                        'threshold=30\n'
-                                                                                                        '   '
-                                                                                                        'Metadata: '
-                                                                                                        'days_until=6, '
-                                                                                                        'event_date=2026-07-30, '
-                                                                                                        'eps_esti...',
                                                                                  'tool_name': 'get_events',
-                                                                                 'tool_args': {   'ticker': 'AAPL',
-                                                                                                  'lookback_days': 10}}]},
+                                                                                 'captured_at': '2026-07-24T15:58:58.174494+00:00'}]},
                                   'sec_report': {   'content': '### 1. Filing Overview\n'
                                                                '- **Company**: Apple Inc. (AAPL)\n'
                                                                '- **Filing Type**: 10-K\n'
@@ -2753,165 +1540,22 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                        'model': 'o3-mini-2025-01-31',
                                                                        'deep_think': 'o3-mini-2025-01-31',
                                                                        'quick_think': 'gpt-4o-mini-2024-07-18'},
-                                                    'input_tokens': 23030,
-                                                    'output_tokens': 2989,
-                                                    'total_tokens': 26019,
-                                                    'cost_usd': 0.087465,
                                                     'resources': [   {   'type': 'sec_filing',
                                                                          'ticker': 'AAPL',
                                                                          'description': 'SEC EDGAR '
                                                                                         'filing',
                                                                          'tool_name': 'get_edgar_filing_content',
-                                                                         'tool_input': {   'ticker': 'AAPL',
-                                                                                           'form': '10-K'},
-                                                                         'tool_output': '## 10-K '
-                                                                                        'filed '
-                                                                                        '2025-10-31\n'
-                                                                                        '\n'
-                                                                                        '### Risk '
-                                                                                        'Factors\n'
-                                                                                        'The '
-                                                                                        'following '
-                                                                                        'summarizes '
-                                                                                        'factors '
-                                                                                        'that '
-                                                                                        'could '
-                                                                                        'have a '
-                                                                                        'material '
-                                                                                        'adverse '
-                                                                                        'effect on '
-                                                                                        'the '
-                                                                                        'Company’s '
-                                                                                        'business, '
-                                                                                        'reputation, '
-                                                                                        'results '
-                                                                                        'of '
-                                                                                        'operations, '
-                                                                                        'financial '
-                                                                                        'condition '
-                                                                                        'and stock '
-                                                                                        'price. '
-                                                                                        'The '
-                                                                                        'Company '
-                                                                                        'may not '
-                                                                                        'be able '
-                                                                                        'to '
-                                                                                        'accurately '
-                                                                                        'predict, '
-                                                                                        'control '
-                                                                                        'or '
-                                                                                        'mitigate '
-                                                                                        'these '
-                                                                                        'risks. '
-                                                                                        'Statements '
-                                                                                        'in this '
-                                                                                        'section '
-                                                                                        'are based '
-                                                                                        'on the '
-                                                                                        'Company’s '
-                                                                                        'beliefs '
-                                                                                        'and '
-                                                                                        'opinions '
-                                                                                        'regarding '
-                                                                                        'matters '
-                                                                                        'that c...',
-                                                                         'tool_output_preview': '## '
-                                                                                                '10-K '
-                                                                                                'filed '
-                                                                                                '2025-10-31\n'
-                                                                                                '\n'
-                                                                                                '### '
-                                                                                                'Risk '
-                                                                                                'Factors\n'
-                                                                                                'The '
-                                                                                                'following '
-                                                                                                'summarizes '
-                                                                                                'factors '
-                                                                                                'that '
-                                                                                                'could '
-                                                                                                'have '
-                                                                                                'a '
-                                                                                                'material '
-                                                                                                'adverse '
-                                                                                                'effect '
-                                                                                                'on '
-                                                                                                'the '
-                                                                                                'Company’s '
-                                                                                                'business, '
-                                                                                                'reputation, '
-                                                                                                'results '
-                                                                                                'of '
-                                                                                                'operations, '
-                                                                                                'financial '
-                                                                                                'condition '
-                                                                                                'and '
-                                                                                                'stock '
-                                                                                                'price. '
-                                                                                                'The '
-                                                                                                'Company '
-                                                                                                'may '
-                                                                                                'not '
-                                                                                                'be '
-                                                                                                'able '
-                                                                                                'to '
-                                                                                                'accurately '
-                                                                                                'predict, '
-                                                                                                'control '
-                                                                                                'or '
-                                                                                                'mitigate '
-                                                                                                'these '
-                                                                                                'risks. '
-                                                                                                'Statements '
-                                                                                                'in '
-                                                                                                'this '
-                                                                                                'section '
-                                                                                                'are '
-                                                                                                'based '
-                                                                                                'on '
-                                                                                                'the '
-                                                                                                'Company’s '
-                                                                                                'beliefs '
-                                                                                                'and '
-                                                                                                'opinions '
-                                                                                                'regarding '
-                                                                                                'matters '
-                                                                                                'that '
-                                                                                                'c...',
-                                                                         'captured_at': '2026-07-24T15:59:27.889897+00:00'},
+                                                                         'captured_at': '2026-07-24T15:59:27.889897+00:00',
+                                                                         'tool_input': {   'ticker': 'AAPL'}},
                                                                      {   'type': 'tool',
                                                                          'ticker': 'AAPL',
                                                                          'description': 'extract_competitors',
                                                                          'tool_name': 'extract_competitors',
-                                                                         'tool_input': {   'ticker': 'AAPL'},
-                                                                         'tool_output': {   'total_matches': 0,
-                                                                                            'signals': [   ],
-                                                                                            'summary': 'No '
-                                                                                                       'competitor '
-                                                                                                       'signals '
-                                                                                                       'found '
-                                                                                                       'in '
-                                                                                                       'filing.'},
-                                                                         'tool_output_preview': '{\n'
-                                                                                                '  '
-                                                                                                '"signals": '
-                                                                                                '[],\n'
-                                                                                                '  '
-                                                                                                '"summary": '
-                                                                                                '"No '
-                                                                                                'competitor '
-                                                                                                'signals '
-                                                                                                'found '
-                                                                                                'in '
-                                                                                                'filing.",\n'
-                                                                                                '  '
-                                                                                                '"total_matches": '
-                                                                                                '0\n'
-                                                                                                '}',
-                                                                         'captured_at': '2026-07-24T15:59:30.107129+00:00'}],
+                                                                         'captured_at': '2026-07-24T15:59:30.107129+00:00',
+                                                                         'tool_input': {   'ticker': 'AAPL'}}],
                                                     'agent_steps': [   {   'agent': 'SEC Analyst',
                                                                            'phase': 'analysis',
                                                                            'kind': 'llm_decision',
-                                                                           'captured_at': '2026-07-24T15:58:58.007459+00:00',
                                                                            'report_key': 'sec_report',
                                                                            'iteration': 1,
                                                                            'status': 'tool_calls_requested',
@@ -2919,93 +1563,18 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                       'requested 5 '
                                                                                       'tool '
                                                                                       'call(s)',
-                                                                           'message_preview': '',
-                                                                           'tool_calls': [   {   'id': 'call_WQ8VuE62iVeEH0kLOxG4H7hw',
-                                                                                                 'name': 'get_edgar_filing_content',
-                                                                                                 'args': {   'ticker': 'AAPL',
-                                                                                                             'form': '10-K'}},
-                                                                                             {   'id': 'call_juZR6x5QrRPEF8P0dKiV0bnf',
-                                                                                                 'name': 'extract_competitors',
-                                                                                                 'args': {   'ticker': 'AAPL'}}],
-                                                                           'usage': {   'input_tokens': 4230,
-                                                                                        'output_tokens': 111,
-                                                                                        'total_tokens': 4341,
-                                                                                        'cost_usd': 0.011685}},
+                                                                           'captured_at': '2026-07-24T15:58:58.007459+00:00'},
                                                                        {   'agent': 'SEC Analyst',
                                                                            'phase': 'analysis',
                                                                            'kind': 'tool_result',
-                                                                           'captured_at': '2026-07-24T15:59:27.889925+00:00',
                                                                            'report_key': 'sec_report',
                                                                            'iteration': 1,
                                                                            'status': 'completed',
                                                                            'summary': 'get_edgar_filing_content '
                                                                                       'returned '
                                                                                       'successfully',
-                                                                           'observation_preview': '## '
-                                                                                                  '10-K '
-                                                                                                  'filed '
-                                                                                                  '2025-10-31\n'
-                                                                                                  '\n'
-                                                                                                  '### '
-                                                                                                  'Risk '
-                                                                                                  'Factors\n'
-                                                                                                  'The '
-                                                                                                  'following '
-                                                                                                  'summarizes '
-                                                                                                  'factors '
-                                                                                                  'that '
-                                                                                                  'could '
-                                                                                                  'have '
-                                                                                                  'a '
-                                                                                                  'material '
-                                                                                                  'adverse '
-                                                                                                  'effect '
-                                                                                                  'on '
-                                                                                                  'the '
-                                                                                                  'Company’s '
-                                                                                                  'business, '
-                                                                                                  'reputation, '
-                                                                                                  'results '
-                                                                                                  'of '
-                                                                                                  'operations, '
-                                                                                                  'financial '
-                                                                                                  'condition '
-                                                                                                  'and '
-                                                                                                  'stock '
-                                                                                                  'price. '
-                                                                                                  'The '
-                                                                                                  'Company '
-                                                                                                  'may '
-                                                                                                  'not '
-                                                                                                  'be '
-                                                                                                  'able '
-                                                                                                  'to '
-                                                                                                  'accurately '
-                                                                                                  'predict, '
-                                                                                                  'control '
-                                                                                                  'or '
-                                                                                                  'mitigate '
-                                                                                                  'these '
-                                                                                                  'risks. '
-                                                                                                  'Statements '
-                                                                                                  'in '
-                                                                                                  'this '
-                                                                                                  'section '
-                                                                                                  'are '
-                                                                                                  'based '
-                                                                                                  'on '
-                                                                                                  'the '
-                                                                                                  'Company’s '
-                                                                                                  'beliefs '
-                                                                                                  'and '
-                                                                                                  'opinions '
-                                                                                                  'regarding '
-                                                                                                  'matters '
-                                                                                                  'that '
-                                                                                                  'c...',
                                                                            'tool_name': 'get_edgar_filing_content',
-                                                                           'tool_args': {   'ticker': 'AAPL',
-                                                                                            'form': '10-K'}}]},
+                                                                           'captured_at': '2026-07-24T15:59:27.889925+00:00'}]},
                                   'valuation_report': {   'content': '## Executive Summary\n'
                                                                      '\n'
                                                                      'As of July 24, 2026, Apple '
@@ -3056,10 +1625,6 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                              'model': 'o3-mini-2025-01-31',
                                                                              'deep_think': 'o3-mini-2025-01-31',
                                                                              'quick_think': 'gpt-4o-mini-2024-07-18'},
-                                                          'input_tokens': 52154,
-                                                          'output_tokens': 4496,
-                                                          'total_tokens': 56650,
-                                                          'cost_usd': 0.175345,
                                                           'fair_value_bear': 175.23787031738334,
                                                           'fair_value_base': 248.14030207309577,
                                                           'fair_value_bull': 343.5934704308229,
@@ -3092,107 +1657,8 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                               'for '
                                                                                               'AAPL',
                                                                                'tool_name': 'get_events',
-                                                                               'tool_input': {   'ticker': 'AAPL',
-                                                                                                 'lookback_days': 10},
-                                                                               'tool_output': '# '
-                                                                                              'Events '
-                                                                                              'for '
-                                                                                              'AAPL\n'
-                                                                                              'Event '
-                                                                                              'score: '
-                                                                                              '6.5\n'
-                                                                                              'Event '
-                                                                                              'count: '
-                                                                                              '2\n'
-                                                                                              'Dominant '
-                                                                                              'events: '
-                                                                                              'rsi_bearish_divergence, '
-                                                                                              'earnings_upcoming\n'
-                                                                                              '\n'
-                                                                                              '## '
-                                                                                              'Active '
-                                                                                              'events\n'
-                                                                                              '1. '
-                                                                                              'earnings_upcoming '
-                                                                                              '| '
-                                                                                              'domain=fundamental '
-                                                                                              '| '
-                                                                                              'strength=high '
-                                                                                              '| '
-                                                                                              'detected_on=2026-07-30\n'
-                                                                                              '   '
-                                                                                              'Description: '
-                                                                                              'The '
-                                                                                              'company '
-                                                                                              'has '
-                                                                                              'an '
-                                                                                              'upcoming '
-                                                                                              'earnings '
-                                                                                              'report '
-                                                                                              'within '
-                                                                                              'the '
-                                                                                              'monitored '
-                                                                                              'forward '
-                                                                                              'window.\n'
-                                                                                              '   '
-                                                                                              'Trigger: '
-                                                                                              'metric=6, '
-                                                                                              'threshold=30\n'
-                                                                                              '   '
-                                                                                              'Metadata: '
-                                                                                              'days_until=6, '
-                                                                                              'event_date=2026-07-30, '
-                                                                                              'eps_esti...',
-                                                                               'tool_output_preview': '# '
-                                                                                                      'Events '
-                                                                                                      'for '
-                                                                                                      'AAPL\n'
-                                                                                                      'Event '
-                                                                                                      'score: '
-                                                                                                      '6.5\n'
-                                                                                                      'Event '
-                                                                                                      'count: '
-                                                                                                      '2\n'
-                                                                                                      'Dominant '
-                                                                                                      'events: '
-                                                                                                      'rsi_bearish_divergence, '
-                                                                                                      'earnings_upcoming\n'
-                                                                                                      '\n'
-                                                                                                      '## '
-                                                                                                      'Active '
-                                                                                                      'events\n'
-                                                                                                      '1. '
-                                                                                                      'earnings_upcoming '
-                                                                                                      '| '
-                                                                                                      'domain=fundamental '
-                                                                                                      '| '
-                                                                                                      'strength=high '
-                                                                                                      '| '
-                                                                                                      'detected_on=2026-07-30\n'
-                                                                                                      '   '
-                                                                                                      'Description: '
-                                                                                                      'The '
-                                                                                                      'company '
-                                                                                                      'has '
-                                                                                                      'an '
-                                                                                                      'upcoming '
-                                                                                                      'earnings '
-                                                                                                      'report '
-                                                                                                      'within '
-                                                                                                      'the '
-                                                                                                      'monitored '
-                                                                                                      'forward '
-                                                                                                      'window.\n'
-                                                                                                      '   '
-                                                                                                      'Trigger: '
-                                                                                                      'metric=6, '
-                                                                                                      'threshold=30\n'
-                                                                                                      '   '
-                                                                                                      'Metadata: '
-                                                                                                      'days_until=6, '
-                                                                                                      'event_date=2026-07-30, '
-                                                                                                      'eps_esti...',
-                                                                               'captured_at': '2026-07-24T15:58:59.333625+00:00'},
+                                                                               'captured_at': '2026-07-24T15:58:59.333625+00:00',
+                                                                               'tool_input': {   'ticker': 'AAPL'}},
                                                                            {   'type': 'market_quote',
                                                                                'ticker': 'AAPL',
                                                                                'description': 'Quote '
@@ -3200,77 +1666,12 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                               'for '
                                                                                               'AAPL',
                                                                                'tool_name': 'get_ticker_quote',
-                                                                               'tool_input': {   'symbol': 'AAPL'},
-                                                                               'tool_output': {   'ticker': 'AAPL',
-                                                                                                  'current_price': 333.05,
-                                                                                                  'daily_change': 11.39,
-                                                                                                  'daily_change_percent': 3.54,
-                                                                                                  'bid_price': 318.0,
-                                                                                                  'ask_price': 333.19,
-                                                                                                  'bid_size': 2,
-                                                                                                  'ask_size': 6,
-                                                                                                  'volume': 18282697,
-                                                                                                  'previous_close': 321.66,
-                                                                                                  'day_high': 333.64,
-                                                                                                  'day_low': 321.62,
-                                                                                                  'fifty_two_week_high': 334.99,
-                                                                                                  'fifty_two_week_low': 201.5,
-                                                                                                  'market_status': 'OPEN',
-                                                                                                  'last_update_time': '2026-07-24T18:58:32.662777',
-                                                                                                  'currency': 'USD'},
-                                                                               'tool_output_preview': '{\n'
-                                                                                                      '  '
-                                                                                                      '"ask_price": '
-                                                                                                      '333.19,\n'
-                                                                                                      '  '
-                                                                                                      '"ask_size": '
-                                                                                                      '6,\n'
-                                                                                                      '  '
-                                                                                                      '"bid_price": '
-                                                                                                      '318.0,\n'
-                                                                                                      '  '
-                                                                                                      '"bid_size": '
-                                                                                                      '2,\n'
-                                                                                                      '  '
-                                                                                                      '"currency": '
-                                                                                                      '"USD",\n'
-                                                                                                      '  '
-                                                                                                      '"current_price": '
-                                                                                                      '333.05,\n'
-                                                                                                      '  '
-                                                                                                      '"daily_change": '
-                                                                                                      '11.39,\n'
-                                                                                                      '  '
-                                                                                                      '"daily_change_percent": '
-                                                                                                      '3.54,\n'
-                                                                                                      '  '
-                                                                                                      '"day_high": '
-                                                                                                      '333.64,\n'
-                                                                                                      '  '
-                                                                                                      '"day_low": '
-                                                                                                      '321.62,\n'
-                                                                                                      '  '
-                                                                                                      '"fifty_two_week_high": '
-                                                                                                      '334.99,\n'
-                                                                                                      '  '
-                                                                                                      '"fifty_two_week_low": '
-                                                                                                      '201.5,\n'
-                                                                                                      '  '
-                                                                                                      '"last_update_time": '
-                                                                                                      '"2026-07-24T18:58:32.662777",\n'
-                                                                                                      '  '
-                                                                                                      '"market_status": '
-                                                                                                      '"OPEN",\n'
-                                                                                                      '  '
-                                                                                                      '"previous_close": '
-                                                                                                      '321.66,\n'
-                                                                                                      '...',
-                                                                               'captured_at': '2026-07-24T15:58:59.336982+00:00'}],
+                                                                               'captured_at': '2026-07-24T15:58:59.336982+00:00',
+                                                                               'tool_input': {}}],
                                                           'agent_steps': [   {   'agent': 'Valuation '
                                                                                           'Analyst',
                                                                                  'phase': 'analysis',
                                                                                  'kind': 'llm_decision',
-                                                                                 'captured_at': '2026-07-24T15:58:59.329549+00:00',
                                                                                  'report_key': 'valuation_report',
                                                                                  'iteration': 1,
                                                                                  'status': 'tool_calls_requested',
@@ -3280,81 +1681,19 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                             '8 '
                                                                                             'tool '
                                                                                             'call(s)',
-                                                                                 'message_preview': '',
-                                                                                 'tool_calls': [   {   'id': 'call_SdCnIIFAzYB3PJMUpiOvsECK',
-                                                                                                       'name': 'get_events',
-                                                                                                       'args': {   'ticker': 'AAPL',
-                                                                                                                   'lookback_days': 10}},
-                                                                                                   {   'id': 'call_3vQAdrm797vfFeIZOoWMIKnw',
-                                                                                                       'name': 'get_ticker_quote',
-                                                                                                       'args': {   'symbol': 'AAPL'}}],
-                                                                                 'usage': {   'input_tokens': 9301,
-                                                                                              'output_tokens': 154,
-                                                                                              'total_tokens': 9455,
-                                                                                              'cost_usd': 0.024793}},
+                                                                                 'captured_at': '2026-07-24T15:58:59.329549+00:00'},
                                                                              {   'agent': 'Valuation '
                                                                                           'Analyst',
                                                                                  'phase': 'analysis',
                                                                                  'kind': 'tool_result',
-                                                                                 'captured_at': '2026-07-24T15:58:59.333637+00:00',
                                                                                  'report_key': 'valuation_report',
                                                                                  'iteration': 1,
                                                                                  'status': 'completed',
                                                                                  'summary': 'get_events '
                                                                                             'returned '
                                                                                             'successfully',
-                                                                                 'observation_preview': '# '
-                                                                                                        'Events '
-                                                                                                        'for '
-                                                                                                        'AAPL\n'
-                                                                                                        'Event '
-                                                                                                        'score: '
-                                                                                                        '6.5\n'
-                                                                                                        'Event '
-                                                                                                        'count: '
-                                                                                                        '2\n'
-                                                                                                        'Dominant '
-                                                                                                        'events: '
-                                                                                                        'rsi_bearish_divergence, '
-                                                                                                        'earnings_upcoming\n'
-                                                                                                        '\n'
-                                                                                                        '## '
-                                                                                                        'Active '
-                                                                                                        'events\n'
-                                                                                                        '1. '
-                                                                                                        'earnings_upcoming '
-                                                                                                        '| '
-                                                                                                        'domain=fundamental '
-                                                                                                        '| '
-                                                                                                        'strength=high '
-                                                                                                        '| '
-                                                                                                        'detected_on=2026-07-30\n'
-                                                                                                        '   '
-                                                                                                        'Description: '
-                                                                                                        'The '
-                                                                                                        'company '
-                                                                                                        'has '
-                                                                                                        'an '
-                                                                                                        'upcoming '
-                                                                                                        'earnings '
-                                                                                                        'report '
-                                                                                                        'within '
-                                                                                                        'the '
-                                                                                                        'monitored '
-                                                                                                        'forward '
-                                                                                                        'window.\n'
-                                                                                                        '   '
-                                                                                                        'Trigger: '
-                                                                                                        'metric=6, '
-                                                                                                        'threshold=30\n'
-                                                                                                        '   '
-                                                                                                        'Metadata: '
-                                                                                                        'days_until=6, '
-                                                                                                        'event_date=2026-07-30, '
-                                                                                                        'eps_esti...',
                                                                                  'tool_name': 'get_events',
-                                                                                 'tool_args': {   'ticker': 'AAPL',
-                                                                                                  'lookback_days': 10}}]},
+                                                                                 'captured_at': '2026-07-24T15:58:59.333637+00:00'}]},
                                   'investment_plan': {   'content': '## Investment Plan for AAPL\n'
                                                                     '\n'
                                                                     '### Directional Stance\n'
@@ -3399,10 +1738,6 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                             'model': 'o3-mini-2025-01-31',
                                                                             'deep_think': 'o3-mini-2025-01-31',
                                                                             'quick_think': 'gpt-4o-mini-2024-07-18'},
-                                                         'input_tokens': 6942,
-                                                         'output_tokens': 2199,
-                                                         'total_tokens': 9141,
-                                                         'cost_usd': 0.017312,
                                                          'bull_viewpoint': [   'Apple’s robust '
                                                                                'revenue growth and '
                                                                                'quarterly earnings '
@@ -3448,72 +1783,8 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                              'for '
                                                                                              'AAPL',
                                                                               'tool_name': 'get_ticker_quote',
-                                                                              'tool_input': {   'symbol': 'AAPL'},
-                                                                              'tool_output': {   'ticker': 'AAPL',
-                                                                                                 'current_price': 333.05,
-                                                                                                 'daily_change': 11.39,
-                                                                                                 'daily_change_percent': 3.54,
-                                                                                                 'bid_price': 318.0,
-                                                                                                 'ask_price': 333.19,
-                                                                                                 'bid_size': 2,
-                                                                                                 'ask_size': 6,
-                                                                                                 'volume': 18282697,
-                                                                                                 'previous_close': 321.66,
-                                                                                                 'day_high': 333.64,
-                                                                                                 'day_low': 321.62,
-                                                                                                 'fifty_two_week_high': 334.99,
-                                                                                                 'fifty_two_week_low': 201.5,
-                                                                                                 'market_status': 'OPEN',
-                                                                                                 'last_update_time': '2026-07-24T18:58:32.662777',
-                                                                                                 'currency': 'USD'},
-                                                                              'tool_output_preview': '{\n'
-                                                                                                     '  '
-                                                                                                     '"ask_price": '
-                                                                                                     '333.19,\n'
-                                                                                                     '  '
-                                                                                                     '"ask_size": '
-                                                                                                     '6,\n'
-                                                                                                     '  '
-                                                                                                     '"bid_price": '
-                                                                                                     '318.0,\n'
-                                                                                                     '  '
-                                                                                                     '"bid_size": '
-                                                                                                     '2,\n'
-                                                                                                     '  '
-                                                                                                     '"currency": '
-                                                                                                     '"USD",\n'
-                                                                                                     '  '
-                                                                                                     '"current_price": '
-                                                                                                     '333.05,\n'
-                                                                                                     '  '
-                                                                                                     '"daily_change": '
-                                                                                                     '11.39,\n'
-                                                                                                     '  '
-                                                                                                     '"daily_change_percent": '
-                                                                                                     '3.54,\n'
-                                                                                                     '  '
-                                                                                                     '"day_high": '
-                                                                                                     '333.64,\n'
-                                                                                                     '  '
-                                                                                                     '"day_low": '
-                                                                                                     '321.62,\n'
-                                                                                                     '  '
-                                                                                                     '"fifty_two_week_high": '
-                                                                                                     '334.99,\n'
-                                                                                                     '  '
-                                                                                                     '"fifty_two_week_low": '
-                                                                                                     '201.5,\n'
-                                                                                                     '  '
-                                                                                                     '"last_update_time": '
-                                                                                                     '"2026-07-24T18:58:32.662777",\n'
-                                                                                                     '  '
-                                                                                                     '"market_status": '
-                                                                                                     '"OPEN",\n'
-                                                                                                     '  '
-                                                                                                     '"previous_close": '
-                                                                                                     '321.66,\n'
-                                                                                                     '...',
-                                                                              'captured_at': '2026-07-24T15:58:58.670265+00:00'},
+                                                                              'captured_at': '2026-07-24T15:58:58.670265+00:00',
+                                                                              'tool_input': {}},
                                                                           {   'type': 'deterministic_events',
                                                                               'ticker': 'AAPL',
                                                                               'description': 'Deterministic '
@@ -3522,112 +1793,12 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                              'for '
                                                                                              'AAPL',
                                                                               'tool_name': 'get_events',
-                                                                              'tool_input': {   'ticker': 'AAPL',
-                                                                                                'lookback_days': 10},
-                                                                              'tool_output': '# '
-                                                                                             'Events '
-                                                                                             'for '
-                                                                                             'AAPL\n'
-                                                                                             'Event '
-                                                                                             'score: '
-                                                                                             '6.5\n'
-                                                                                             'Event '
-                                                                                             'count: '
-                                                                                             '2\n'
-                                                                                             'Dominant '
-                                                                                             'events: '
-                                                                                             'rsi_bearish_divergence, '
-                                                                                             'earnings_upcoming\n'
-                                                                                             '\n'
-                                                                                             '## '
-                                                                                             'Active '
-                                                                                             'events\n'
-                                                                                             '1. '
-                                                                                             'earnings_upcoming '
-                                                                                             '| '
-                                                                                             'domain=fundamental '
-                                                                                             '| '
-                                                                                             'strength=high '
-                                                                                             '| '
-                                                                                             'detected_on=2026-07-30\n'
-                                                                                             '   '
-                                                                                             'Description: '
-                                                                                             'The '
-                                                                                             'company '
-                                                                                             'has '
-                                                                                             'an '
-                                                                                             'upcoming '
-                                                                                             'earnings '
-                                                                                             'report '
-                                                                                             'within '
-                                                                                             'the '
-                                                                                             'monitored '
-                                                                                             'forward '
-                                                                                             'window.\n'
-                                                                                             '   '
-                                                                                             'Trigger: '
-                                                                                             'metric=6, '
-                                                                                             'threshold=30\n'
-                                                                                             '   '
-                                                                                             'Metadata: '
-                                                                                             'days_until=6, '
-                                                                                             'event_date=2026-07-30, '
-                                                                                             'eps_esti...',
-                                                                              'tool_output_preview': '# '
-                                                                                                     'Events '
-                                                                                                     'for '
-                                                                                                     'AAPL\n'
-                                                                                                     'Event '
-                                                                                                     'score: '
-                                                                                                     '6.5\n'
-                                                                                                     'Event '
-                                                                                                     'count: '
-                                                                                                     '2\n'
-                                                                                                     'Dominant '
-                                                                                                     'events: '
-                                                                                                     'rsi_bearish_divergence, '
-                                                                                                     'earnings_upcoming\n'
-                                                                                                     '\n'
-                                                                                                     '## '
-                                                                                                     'Active '
-                                                                                                     'events\n'
-                                                                                                     '1. '
-                                                                                                     'earnings_upcoming '
-                                                                                                     '| '
-                                                                                                     'domain=fundamental '
-                                                                                                     '| '
-                                                                                                     'strength=high '
-                                                                                                     '| '
-                                                                                                     'detected_on=2026-07-30\n'
-                                                                                                     '   '
-                                                                                                     'Description: '
-                                                                                                     'The '
-                                                                                                     'company '
-                                                                                                     'has '
-                                                                                                     'an '
-                                                                                                     'upcoming '
-                                                                                                     'earnings '
-                                                                                                     'report '
-                                                                                                     'within '
-                                                                                                     'the '
-                                                                                                     'monitored '
-                                                                                                     'forward '
-                                                                                                     'window.\n'
-                                                                                                     '   '
-                                                                                                     'Trigger: '
-                                                                                                     'metric=6, '
-                                                                                                     'threshold=30\n'
-                                                                                                     '   '
-                                                                                                     'Metadata: '
-                                                                                                     'days_until=6, '
-                                                                                                     'event_date=2026-07-30, '
-                                                                                                     'eps_esti...',
-                                                                              'captured_at': '2026-07-24T15:58:58.773212+00:00'}],
+                                                                              'captured_at': '2026-07-24T15:58:58.773212+00:00',
+                                                                              'tool_input': {   'ticker': 'AAPL'}}],
                                                          'agent_steps': [   {   'agent': 'Bull '
                                                                                          'Researcher',
                                                                                 'phase': 'investment_debate',
                                                                                 'kind': 'debate_turn',
-                                                                                'captured_at': '2026-07-24T16:01:09.081702+00:00',
                                                                                 'report_key': 'investment_plan',
                                                                                 'round_number': 1,
                                                                                 'status': 'completed',
@@ -3637,64 +1808,7 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                            'a '
                                                                                            'debate '
                                                                                            'turn',
-                                                                                'message_preview': 'You '
-                                                                                                   'are '
-                                                                                                   'a '
-                                                                                                   'Bull '
-                                                                                                   'Analyst '
-                                                                                                   'advocating '
-                                                                                                   'for '
-                                                                                                   'investing '
-                                                                                                   'in '
-                                                                                                   'the '
-                                                                                                   'stock. '
-                                                                                                   'Your '
-                                                                                                   'task '
-                                                                                                   'is '
-                                                                                                   'to '
-                                                                                                   'build '
-                                                                                                   'a '
-                                                                                                   'strong, '
-                                                                                                   'evidence-based '
-                                                                                                   'case '
-                                                                                                   'emphasizing '
-                                                                                                   'growth '
-                                                                                                   'potential, '
-                                                                                                   'competitive '
-                                                                                                   'advantages, '
-                                                                                                   'and '
-                                                                                                   'positive '
-                                                                                                   'market '
-                                                                                                   'indicators. '
-                                                                                                   'Leverage '
-                                                                                                   'the '
-                                                                                                   'provided '
-                                                                                                   'research '
-                                                                                                   'and '
-                                                                                                   'data '
-                                                                                                   'to '
-                                                                                                   'address '
-                                                                                                   'concerns '
-                                                                                                   'and '
-                                                                                                   'counter '
-                                                                                                   'bearish '
-                                                                                                   'arguments '
-                                                                                                   'effectively.\n'
-                                                                                                   '\n'
-                                                                                                   'Key '
-                                                                                                   'points '
-                                                                                                   'to '
-                                                                                                   'focus '
-                                                                                                   'on:\n'
-                                                                                                   '- '
-                                                                                                   'Growth '
-                                                                                                   'Potential: '
-                                                                                                   'Highlight '
-                                                                                                   'the '
-                                                                                                   "company's "
-                                                                                                   'market '
-                                                                                                   'opportunities, '
-                                                                                                   'revenu...',
+                                                                                'captured_at': '2026-07-24T16:01:09.081702+00:00',
                                                                                 'output_preview': 'Bull '
                                                                                                   'Analyst: '
                                                                                                   'Absolutely, '
@@ -3758,16 +1872,11 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                   '$4.84 '
                                                                                                   'trillion. '
                                                                                                   'The '
-                                                                                                  'comp...',
-                                                                                'usage': {   'input_tokens': 4151,
-                                                                                             'output_tokens': 864,
-                                                                                             'total_tokens': 5015,
-                                                                                             'cost_usd': 0.019017}},
+                                                                                                  'comp...'},
                                                                             {   'agent': 'Bear '
                                                                                          'Researcher',
                                                                                 'phase': 'investment_debate',
                                                                                 'kind': 'debate_turn',
-                                                                                'captured_at': '2026-07-24T16:01:17.221601+00:00',
                                                                                 'report_key': 'investment_plan',
                                                                                 'round_number': 2,
                                                                                 'status': 'completed',
@@ -3777,66 +1886,7 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                            'a '
                                                                                            'debate '
                                                                                            'turn',
-                                                                                'message_preview': 'You '
-                                                                                                   'are '
-                                                                                                   'a '
-                                                                                                   'Bear '
-                                                                                                   'Analyst '
-                                                                                                   'making '
-                                                                                                   'the '
-                                                                                                   'case '
-                                                                                                   'against '
-                                                                                                   'investing '
-                                                                                                   'in '
-                                                                                                   'the '
-                                                                                                   'stock. '
-                                                                                                   'Your '
-                                                                                                   'goal '
-                                                                                                   'is '
-                                                                                                   'to '
-                                                                                                   'present '
-                                                                                                   'a '
-                                                                                                   'well-reasoned '
-                                                                                                   'argument '
-                                                                                                   'emphasizing '
-                                                                                                   'risks, '
-                                                                                                   'challenges, '
-                                                                                                   'and '
-                                                                                                   'negative '
-                                                                                                   'indicators. '
-                                                                                                   'Leverage '
-                                                                                                   'the '
-                                                                                                   'provided '
-                                                                                                   'research '
-                                                                                                   'and '
-                                                                                                   'data '
-                                                                                                   'to '
-                                                                                                   'highlight '
-                                                                                                   'potential '
-                                                                                                   'downsides '
-                                                                                                   'and '
-                                                                                                   'counter '
-                                                                                                   'bullish '
-                                                                                                   'arguments '
-                                                                                                   'effectively.\n'
-                                                                                                   '\n'
-                                                                                                   'Key '
-                                                                                                   'points '
-                                                                                                   'to '
-                                                                                                   'focus '
-                                                                                                   'on:\n'
-                                                                                                   '\n'
-                                                                                                   '- '
-                                                                                                   'Risks '
-                                                                                                   'and '
-                                                                                                   'Challenges: '
-                                                                                                   'Highlight '
-                                                                                                   'factors '
-                                                                                                   'like '
-                                                                                                   'market '
-                                                                                                   'saturation, '
-                                                                                                   'financial '
-                                                                                                   'instab...',
+                                                                                'captured_at': '2026-07-24T16:01:17.221601+00:00',
                                                                                 'output_preview': 'Bear '
                                                                                                   'Analyst: '
                                                                                                   'Absolutely, '
@@ -3897,11 +1947,7 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                   'the '
                                                                                                   'current '
                                                                                                   'economic '
-                                                                                                  'l...',
-                                                                                'usage': {   'input_tokens': 5900,
-                                                                                             'output_tokens': 848,
-                                                                                             'total_tokens': 6748,
-                                                                                             'cost_usd': 0.02323}}]},
+                                                                                                  'l...'}]},
                                   'trader_investment_plan': {   'content': 'Based on the '
                                                                            'comprehensive analysis '
                                                                            'of AAPL, the '
@@ -3961,10 +2007,6 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                    'model': 'o3-mini-2025-01-31',
                                                                                    'deep_think': 'o3-mini-2025-01-31',
                                                                                    'quick_think': 'gpt-4o-mini-2024-07-18'},
-                                                                'input_tokens': 2903,
-                                                                'output_tokens': 391,
-                                                                'total_tokens': 3294,
-                                                                'cost_usd': 0.011168,
                                                                 'tps_plan': '{\n'
                                                                             '  "instrument": '
                                                                             '"AAPL",\n'
@@ -4001,72 +2043,8 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                     'for '
                                                                                                     'AAPL',
                                                                                      'tool_name': 'get_ticker_quote',
-                                                                                     'tool_input': {   'symbol': 'AAPL'},
-                                                                                     'tool_output': {   'ticker': 'AAPL',
-                                                                                                        'current_price': 333.05,
-                                                                                                        'daily_change': 11.39,
-                                                                                                        'daily_change_percent': 3.54,
-                                                                                                        'bid_price': 318.0,
-                                                                                                        'ask_price': 333.19,
-                                                                                                        'bid_size': 2,
-                                                                                                        'ask_size': 6,
-                                                                                                        'volume': 18282697,
-                                                                                                        'previous_close': 321.66,
-                                                                                                        'day_high': 333.64,
-                                                                                                        'day_low': 321.62,
-                                                                                                        'fifty_two_week_high': 334.99,
-                                                                                                        'fifty_two_week_low': 201.5,
-                                                                                                        'market_status': 'OPEN',
-                                                                                                        'last_update_time': '2026-07-24T18:58:32.662777',
-                                                                                                        'currency': 'USD'},
-                                                                                     'tool_output_preview': '{\n'
-                                                                                                            '  '
-                                                                                                            '"ask_price": '
-                                                                                                            '333.19,\n'
-                                                                                                            '  '
-                                                                                                            '"ask_size": '
-                                                                                                            '6,\n'
-                                                                                                            '  '
-                                                                                                            '"bid_price": '
-                                                                                                            '318.0,\n'
-                                                                                                            '  '
-                                                                                                            '"bid_size": '
-                                                                                                            '2,\n'
-                                                                                                            '  '
-                                                                                                            '"currency": '
-                                                                                                            '"USD",\n'
-                                                                                                            '  '
-                                                                                                            '"current_price": '
-                                                                                                            '333.05,\n'
-                                                                                                            '  '
-                                                                                                            '"daily_change": '
-                                                                                                            '11.39,\n'
-                                                                                                            '  '
-                                                                                                            '"daily_change_percent": '
-                                                                                                            '3.54,\n'
-                                                                                                            '  '
-                                                                                                            '"day_high": '
-                                                                                                            '333.64,\n'
-                                                                                                            '  '
-                                                                                                            '"day_low": '
-                                                                                                            '321.62,\n'
-                                                                                                            '  '
-                                                                                                            '"fifty_two_week_high": '
-                                                                                                            '334.99,\n'
-                                                                                                            '  '
-                                                                                                            '"fifty_two_week_low": '
-                                                                                                            '201.5,\n'
-                                                                                                            '  '
-                                                                                                            '"last_update_time": '
-                                                                                                            '"2026-07-24T18:58:32.662777",\n'
-                                                                                                            '  '
-                                                                                                            '"market_status": '
-                                                                                                            '"OPEN",\n'
-                                                                                                            '  '
-                                                                                                            '"previous_close": '
-                                                                                                            '321.66,\n'
-                                                                                                            '...',
-                                                                                     'captured_at': '2026-07-24T15:58:58.670265+00:00'},
+                                                                                     'captured_at': '2026-07-24T15:58:58.670265+00:00',
+                                                                                     'tool_input': {   }},
                                                                                  {   'type': 'deterministic_events',
                                                                                      'ticker': 'AAPL',
                                                                                      'description': 'Deterministic '
@@ -4075,111 +2053,11 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                     'for '
                                                                                                     'AAPL',
                                                                                      'tool_name': 'get_events',
-                                                                                     'tool_input': {   'ticker': 'AAPL',
-                                                                                                       'lookback_days': 10},
-                                                                                     'tool_output': '# '
-                                                                                                    'Events '
-                                                                                                    'for '
-                                                                                                    'AAPL\n'
-                                                                                                    'Event '
-                                                                                                    'score: '
-                                                                                                    '6.5\n'
-                                                                                                    'Event '
-                                                                                                    'count: '
-                                                                                                    '2\n'
-                                                                                                    'Dominant '
-                                                                                                    'events: '
-                                                                                                    'rsi_bearish_divergence, '
-                                                                                                    'earnings_upcoming\n'
-                                                                                                    '\n'
-                                                                                                    '## '
-                                                                                                    'Active '
-                                                                                                    'events\n'
-                                                                                                    '1. '
-                                                                                                    'earnings_upcoming '
-                                                                                                    '| '
-                                                                                                    'domain=fundamental '
-                                                                                                    '| '
-                                                                                                    'strength=high '
-                                                                                                    '| '
-                                                                                                    'detected_on=2026-07-30\n'
-                                                                                                    '   '
-                                                                                                    'Description: '
-                                                                                                    'The '
-                                                                                                    'company '
-                                                                                                    'has '
-                                                                                                    'an '
-                                                                                                    'upcoming '
-                                                                                                    'earnings '
-                                                                                                    'report '
-                                                                                                    'within '
-                                                                                                    'the '
-                                                                                                    'monitored '
-                                                                                                    'forward '
-                                                                                                    'window.\n'
-                                                                                                    '   '
-                                                                                                    'Trigger: '
-                                                                                                    'metric=6, '
-                                                                                                    'threshold=30\n'
-                                                                                                    '   '
-                                                                                                    'Metadata: '
-                                                                                                    'days_until=6, '
-                                                                                                    'event_date=2026-07-30, '
-                                                                                                    'eps_esti...',
-                                                                                     'tool_output_preview': '# '
-                                                                                                            'Events '
-                                                                                                            'for '
-                                                                                                            'AAPL\n'
-                                                                                                            'Event '
-                                                                                                            'score: '
-                                                                                                            '6.5\n'
-                                                                                                            'Event '
-                                                                                                            'count: '
-                                                                                                            '2\n'
-                                                                                                            'Dominant '
-                                                                                                            'events: '
-                                                                                                            'rsi_bearish_divergence, '
-                                                                                                            'earnings_upcoming\n'
-                                                                                                            '\n'
-                                                                                                            '## '
-                                                                                                            'Active '
-                                                                                                            'events\n'
-                                                                                                            '1. '
-                                                                                                            'earnings_upcoming '
-                                                                                                            '| '
-                                                                                                            'domain=fundamental '
-                                                                                                            '| '
-                                                                                                            'strength=high '
-                                                                                                            '| '
-                                                                                                            'detected_on=2026-07-30\n'
-                                                                                                            '   '
-                                                                                                            'Description: '
-                                                                                                            'The '
-                                                                                                            'company '
-                                                                                                            'has '
-                                                                                                            'an '
-                                                                                                            'upcoming '
-                                                                                                            'earnings '
-                                                                                                            'report '
-                                                                                                            'within '
-                                                                                                            'the '
-                                                                                                            'monitored '
-                                                                                                            'forward '
-                                                                                                            'window.\n'
-                                                                                                            '   '
-                                                                                                            'Trigger: '
-                                                                                                            'metric=6, '
-                                                                                                            'threshold=30\n'
-                                                                                                            '   '
-                                                                                                            'Metadata: '
-                                                                                                            'days_until=6, '
-                                                                                                            'event_date=2026-07-30, '
-                                                                                                            'eps_esti...',
-                                                                                     'captured_at': '2026-07-24T15:58:58.773212+00:00'}],
+                                                                                     'captured_at': '2026-07-24T15:58:58.773212+00:00',
+                                                                                     'tool_input': {   'ticker': 'AAPL'}}],
                                                                 'agent_steps': [   {   'agent': 'Trader',
                                                                                        'phase': 'trade_execution',
                                                                                        'kind': 'report_synthesis',
-                                                                                       'captured_at': '2026-07-24T16:02:41.520465+00:00',
                                                                                        'report_key': 'trader_investment_plan',
                                                                                        'status': 'completed',
                                                                                        'summary': 'Trader '
@@ -4192,6 +2070,7 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                   'actionable '
                                                                                                   'trade '
                                                                                                   'plan',
+                                                                                       'captured_at': '2026-07-24T16:02:41.520465+00:00',
                                                                                        'output_preview': 'Based '
                                                                                                          'on '
                                                                                                          'the '
@@ -4251,111 +2130,7 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                          'the '
                                                                                                          'stock '
                                                                                                          'trading '
-                                                                                                         'ne...',
-                                                                                       'usage': {   'input_tokens': 2903,
-                                                                                                    'output_tokens': 391,
-                                                                                                    'total_tokens': 3294,
-                                                                                                    'cost_usd': 0.011168},
-                                                                                       'extra': {   'recommendation': 'BUY',
-                                                                                                    'tps_plan': '{\n'
-                                                                                                                '  '
-                                                                                                                '"instrument": '
-                                                                                                                '"AAPL",\n'
-                                                                                                                '  '
-                                                                                                                '"timeframe": '
-                                                                                                                '"1D",\n'
-                                                                                                                '  '
-                                                                                                                '"side": '
-                                                                                                                '"long",\n'
-                                                                                                                '  '
-                                                                                                                '"entry": '
-                                                                                                                '{\n'
-                                                                                                                '    '
-                                                                                                                '"near": '
-                                                                                                                '"333.05 '
-                                                                                                                '±1%",\n'
-                                                                                                                '    '
-                                                                                                                '"scale": '
-                                                                                                                '"100",\n'
-                                                                                                                '    '
-                                                                                                                '"confirm": '
-                                                                                                                '[\n'
-                                                                                                                '      '
-                                                                                                                '"close '
-                                                                                                                '> '
-                                                                                                                '330 '
-                                                                                                                'for '
-                                                                                                                '3 '
-                                                                                                                'consecutive '
-                                                                                                                'days",\n'
-                                                                                                                '      '
-                                                                                                                '"RSI '
-                                                                                                                '< '
-                                                                                                                '70"\n'
-                                                                                                                '    '
-                                                                                                                ']\n'
-                                                                                                                '  '
-                                                                                                                '},\n'
-                                                                                                                '  '
-                                                                                                                '"risk": '
-                                                                                                                '{\n'
-                                                                                                                '    '
-                                                                                                                '"max_loss": '
-                                                                                                                '"1%",\n'
-                                                                                                                '    '
-                                                                                                                '"stop": '
-                                                                                                                '329.0,\n'
-                                                                                                                '    '
-                                                                                                                '"max_position": '
-                                                                                                                '"5% '
-                                                                                                                'of '
-                                                                                                                'portfolio '
-                                                                                                                'allocation '
-                                                                                                                'for '
-                                                                                                                'AAPL.",\n'
-                                                                                                                '    '
-                                                                                                                '"invalidate": '
-                                                                                                                '"close '
-                                                                                                                '< '
-                                                                                                                '330 '
-                                                                                                                'for '
-                                                                                                                '2 '
-                                                                                                                'days '
-                                                                                                                '-> '
-                                                                                                                'exit."\n'
-                                                                                                                '  '
-                                                                                                                '},\n'
-                                                                                                                '  '
-                                                                                                                '"take_profit": '
-                                                                                                                '...',
-                                                                                                    'key_takeaways': [   "AAPL's "
-                                                                                                                         'strong '
-                                                                                                                         'fundamentals '
-                                                                                                                         'support '
-                                                                                                                         'a '
-                                                                                                                         'bullish '
-                                                                                                                         'long-term '
-                                                                                                                         'outlook '
-                                                                                                                         'despite '
-                                                                                                                         'short-term '
-                                                                                                                         'technical '
-                                                                                                                         'risks.',
-                                                                                                                         'The '
-                                                                                                                         'upcoming '
-                                                                                                                         'earnings '
-                                                                                                                         'report '
-                                                                                                                         'is '
-                                                                                                                         'a '
-                                                                                                                         'critical '
-                                                                                                                         'catalyst '
-                                                                                                                         'that '
-                                                                                                                         'could '
-                                                                                                                         'influence '
-                                                                                                                         'stock '
-                                                                                                                         'performance '
-                                                                                                                         'significantly.'],
-                                                                                                    'current_price': 333.05,
-                                                                                                    'tps_sanity_warnings': None}}]}},
+                                                                                                         'ne...'}]}},
                    'share_url': 'http://localhost:5173/r/gAAAAABqkW0Ql7LYoqs2KEWNmRGOvUF_4xRt-eTdyiYEEXr2e3TvGToM4zFIBGGtWcivEKJn6qSyNfi_NVkg58ACyUCsLFa5cA==',
                    '_captured': '2026-08-28'},
     'reports_dates': {'ticker': 'AAPL', 'dates': ['2026-07-24', '2026-07-17']},
@@ -4470,10 +2245,6 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                            'model': 'o3-mini-2025-01-31',
                                                                                                            'deep_think': 'o3-mini-2025-01-31',
                                                                                                            'quick_think': 'gpt-4o-mini-2024-07-18'},
-                                                                                        'input_tokens': 11266,
-                                                                                        'output_tokens': 1278,
-                                                                                        'total_tokens': 12544,
-                                                                                        'cost_usd': 0.040944999999999995,
                                                                                         'resources': [   {   'type': 'market_quote',
                                                                                                              'ticker': 'AAPL',
                                                                                                              'description': 'Quote '
@@ -4481,72 +2252,8 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                             'for '
                                                                                                                             'AAPL',
                                                                                                              'tool_name': 'get_ticker_quote',
-                                                                                                             'tool_input': {   'symbol': 'AAPL'},
-                                                                                                             'tool_output': {   'ticker': 'AAPL',
-                                                                                                                                'current_price': 333.05,
-                                                                                                                                'daily_change': 11.39,
-                                                                                                                                'daily_change_percent': 3.54,
-                                                                                                                                'bid_price': 318.0,
-                                                                                                                                'ask_price': 333.19,
-                                                                                                                                'bid_size': 2,
-                                                                                                                                'ask_size': 6,
-                                                                                                                                'volume': 18282697,
-                                                                                                                                'previous_close': 321.66,
-                                                                                                                                'day_high': 333.64,
-                                                                                                                                'day_low': 321.62,
-                                                                                                                                'fifty_two_week_high': 334.99,
-                                                                                                                                'fifty_two_week_low': 201.5,
-                                                                                                                                'market_status': 'OPEN',
-                                                                                                                                'last_update_time': '2026-07-24T18:58:32.662777',
-                                                                                                                                'currency': 'USD'},
-                                                                                                             'tool_output_preview': '{\n'
-                                                                                                                                    '  '
-                                                                                                                                    '"ask_price": '
-                                                                                                                                    '333.19,\n'
-                                                                                                                                    '  '
-                                                                                                                                    '"ask_size": '
-                                                                                                                                    '6,\n'
-                                                                                                                                    '  '
-                                                                                                                                    '"bid_price": '
-                                                                                                                                    '318.0,\n'
-                                                                                                                                    '  '
-                                                                                                                                    '"bid_size": '
-                                                                                                                                    '2,\n'
-                                                                                                                                    '  '
-                                                                                                                                    '"currency": '
-                                                                                                                                    '"USD",\n'
-                                                                                                                                    '  '
-                                                                                                                                    '"current_price": '
-                                                                                                                                    '333.05,\n'
-                                                                                                                                    '  '
-                                                                                                                                    '"daily_change": '
-                                                                                                                                    '11.39,\n'
-                                                                                                                                    '  '
-                                                                                                                                    '"daily_change_percent": '
-                                                                                                                                    '3.54,\n'
-                                                                                                                                    '  '
-                                                                                                                                    '"day_high": '
-                                                                                                                                    '333.64,\n'
-                                                                                                                                    '  '
-                                                                                                                                    '"day_low": '
-                                                                                                                                    '321.62,\n'
-                                                                                                                                    '  '
-                                                                                                                                    '"fifty_two_week_high": '
-                                                                                                                                    '334.99,\n'
-                                                                                                                                    '  '
-                                                                                                                                    '"fifty_two_week_low": '
-                                                                                                                                    '201.5,\n'
-                                                                                                                                    '  '
-                                                                                                                                    '"last_update_time": '
-                                                                                                                                    '"2026-07-24T18:58:32.662777",\n'
-                                                                                                                                    '  '
-                                                                                                                                    '"market_status": '
-                                                                                                                                    '"OPEN",\n'
-                                                                                                                                    '  '
-                                                                                                                                    '"previous_close": '
-                                                                                                                                    '321.66,\n'
-                                                                                                                                    '...',
-                                                                                                             'captured_at': '2026-07-24T15:58:58.670265+00:00'},
+                                                                                                             'captured_at': '2026-07-24T15:58:58.670265+00:00',
+                                                                                                             'tool_input': {   }},
                                                                                                          {   'type': 'deterministic_events',
                                                                                                              'ticker': 'AAPL',
                                                                                                              'description': 'Deterministic '
@@ -4555,112 +2262,12 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                             'for '
                                                                                                                             'AAPL',
                                                                                                              'tool_name': 'get_events',
-                                                                                                             'tool_input': {   'ticker': 'AAPL',
-                                                                                                                               'lookback_days': 10},
-                                                                                                             'tool_output': '# '
-                                                                                                                            'Events '
-                                                                                                                            'for '
-                                                                                                                            'AAPL\n'
-                                                                                                                            'Event '
-                                                                                                                            'score: '
-                                                                                                                            '6.5\n'
-                                                                                                                            'Event '
-                                                                                                                            'count: '
-                                                                                                                            '2\n'
-                                                                                                                            'Dominant '
-                                                                                                                            'events: '
-                                                                                                                            'rsi_bearish_divergence, '
-                                                                                                                            'earnings_upcoming\n'
-                                                                                                                            '\n'
-                                                                                                                            '## '
-                                                                                                                            'Active '
-                                                                                                                            'events\n'
-                                                                                                                            '1. '
-                                                                                                                            'earnings_upcoming '
-                                                                                                                            '| '
-                                                                                                                            'domain=fundamental '
-                                                                                                                            '| '
-                                                                                                                            'strength=high '
-                                                                                                                            '| '
-                                                                                                                            'detected_on=2026-07-30\n'
-                                                                                                                            '   '
-                                                                                                                            'Description: '
-                                                                                                                            'The '
-                                                                                                                            'company '
-                                                                                                                            'has '
-                                                                                                                            'an '
-                                                                                                                            'upcoming '
-                                                                                                                            'earnings '
-                                                                                                                            'report '
-                                                                                                                            'within '
-                                                                                                                            'the '
-                                                                                                                            'monitored '
-                                                                                                                            'forward '
-                                                                                                                            'window.\n'
-                                                                                                                            '   '
-                                                                                                                            'Trigger: '
-                                                                                                                            'metric=6, '
-                                                                                                                            'threshold=30\n'
-                                                                                                                            '   '
-                                                                                                                            'Metadata: '
-                                                                                                                            'days_until=6, '
-                                                                                                                            'event_date=2026-07-30, '
-                                                                                                                            'eps_esti...',
-                                                                                                             'tool_output_preview': '# '
-                                                                                                                                    'Events '
-                                                                                                                                    'for '
-                                                                                                                                    'AAPL\n'
-                                                                                                                                    'Event '
-                                                                                                                                    'score: '
-                                                                                                                                    '6.5\n'
-                                                                                                                                    'Event '
-                                                                                                                                    'count: '
-                                                                                                                                    '2\n'
-                                                                                                                                    'Dominant '
-                                                                                                                                    'events: '
-                                                                                                                                    'rsi_bearish_divergence, '
-                                                                                                                                    'earnings_upcoming\n'
-                                                                                                                                    '\n'
-                                                                                                                                    '## '
-                                                                                                                                    'Active '
-                                                                                                                                    'events\n'
-                                                                                                                                    '1. '
-                                                                                                                                    'earnings_upcoming '
-                                                                                                                                    '| '
-                                                                                                                                    'domain=fundamental '
-                                                                                                                                    '| '
-                                                                                                                                    'strength=high '
-                                                                                                                                    '| '
-                                                                                                                                    'detected_on=2026-07-30\n'
-                                                                                                                                    '   '
-                                                                                                                                    'Description: '
-                                                                                                                                    'The '
-                                                                                                                                    'company '
-                                                                                                                                    'has '
-                                                                                                                                    'an '
-                                                                                                                                    'upcoming '
-                                                                                                                                    'earnings '
-                                                                                                                                    'report '
-                                                                                                                                    'within '
-                                                                                                                                    'the '
-                                                                                                                                    'monitored '
-                                                                                                                                    'forward '
-                                                                                                                                    'window.\n'
-                                                                                                                                    '   '
-                                                                                                                                    'Trigger: '
-                                                                                                                                    'metric=6, '
-                                                                                                                                    'threshold=30\n'
-                                                                                                                                    '   '
-                                                                                                                                    'Metadata: '
-                                                                                                                                    'days_until=6, '
-                                                                                                                                    'event_date=2026-07-30, '
-                                                                                                                                    'eps_esti...',
-                                                                                                             'captured_at': '2026-07-24T15:58:58.773212+00:00'}],
+                                                                                                             'captured_at': '2026-07-24T15:58:58.773212+00:00',
+                                                                                                             'tool_input': {   'ticker': 'AAPL'}}],
                                                                                         'agent_steps': [   {   'agent': 'Market '
                                                                                                                         'Analyst',
                                                                                                                'phase': 'analysis',
                                                                                                                'kind': 'llm_decision',
-                                                                                                               'captured_at': '2026-07-24T15:58:58.646868+00:00',
                                                                                                                'report_key': 'market_report',
                                                                                                                'iteration': 1,
                                                                                                                'status': 'tool_calls_requested',
@@ -4670,78 +2277,19 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                           '5 '
                                                                                                                           'tool '
                                                                                                                           'call(s)',
-                                                                                                               'message_preview': '',
-                                                                                                               'tool_calls': [   {   'id': 'call_bXd1J8OCbxsfe8P2haysCfZn',
-                                                                                                                                     'name': 'get_ticker_quote',
-                                                                                                                                     'args': {   'symbol': 'AAPL'}},
-                                                                                                                                 {   'id': 'call_pwgIO9QEiR1em5DNAshwtiES',
-                                                                                                                                     'name': 'get_events',
-                                                                                                                                     'args': {   'ticker': 'AAPL',
-                                                                                                                                                 'lookback_days': 10}}],
-                                                                                                               'usage': {   'input_tokens': 2096,
-                                                                                                                            'output_tokens': 154,
-                                                                                                                            'total_tokens': 2250,
-                                                                                                                            'cost_usd': 0.00678}},
+                                                                                                               'captured_at': '2026-07-24T15:58:58.646868+00:00'},
                                                                                                            {   'agent': 'Market '
                                                                                                                         'Analyst',
                                                                                                                'phase': 'analysis',
                                                                                                                'kind': 'tool_result',
-                                                                                                               'captured_at': '2026-07-24T15:58:58.670297+00:00',
                                                                                                                'report_key': 'market_report',
                                                                                                                'iteration': 1,
                                                                                                                'status': 'completed',
                                                                                                                'summary': 'get_ticker_quote '
                                                                                                                           'returned '
                                                                                                                           'successfully',
-                                                                                                               'observation_preview': '{\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"ask_price": '
-                                                                                                                                      '333.19,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"ask_size": '
-                                                                                                                                      '6,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"bid_price": '
-                                                                                                                                      '318.0,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"bid_size": '
-                                                                                                                                      '2,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"currency": '
-                                                                                                                                      '"USD",\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"current_price": '
-                                                                                                                                      '333.05,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"daily_change": '
-                                                                                                                                      '11.39,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"daily_change_percent": '
-                                                                                                                                      '3.54,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"day_high": '
-                                                                                                                                      '333.64,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"day_low": '
-                                                                                                                                      '321.62,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"fifty_two_week_high": '
-                                                                                                                                      '334.99,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"fifty_two_week_low": '
-                                                                                                                                      '201.5,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"last_update_time": '
-                                                                                                                                      '"2026-07-24T18:58:32.662777",\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"market_status": '
-                                                                                                                                      '"OPEN",\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"previous_close": '
-                                                                                                                                      '321.66,\n'
-                                                                                                                                      '...',
                                                                                                                'tool_name': 'get_ticker_quote',
-                                                                                                               'tool_args': {   'symbol': 'AAPL'}}]},
+                                                                                                               'captured_at': '2026-07-24T15:58:58.670297+00:00'}]},
                                                                    'sentiment_report': {   'content': '## '
                                                                                                       'AAPL '
                                                                                                       'Analysis '
@@ -4850,10 +2398,6 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                               'model': 'o3-mini-2025-01-31',
                                                                                                               'deep_think': 'o3-mini-2025-01-31',
                                                                                                               'quick_think': 'gpt-4o-mini-2024-07-18'},
-                                                                                           'input_tokens': 47619,
-                                                                                           'output_tokens': 2514,
-                                                                                           'total_tokens': 50133,
-                                                                                           'cost_usd': 0.144186,
                                                                                            'resources': [   {   'type': 'market_quote',
                                                                                                                 'ticker': 'AAPL',
                                                                                                                 'description': 'Quote '
@@ -4861,72 +2405,8 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                                'for '
                                                                                                                                'AAPL',
                                                                                                                 'tool_name': 'get_ticker_quote',
-                                                                                                                'tool_input': {   'symbol': 'AAPL'},
-                                                                                                                'tool_output': {   'ticker': 'AAPL',
-                                                                                                                                   'current_price': 333.05,
-                                                                                                                                   'daily_change': 11.39,
-                                                                                                                                   'daily_change_percent': 3.54,
-                                                                                                                                   'bid_price': 318.0,
-                                                                                                                                   'ask_price': 333.19,
-                                                                                                                                   'bid_size': 2,
-                                                                                                                                   'ask_size': 6,
-                                                                                                                                   'volume': 18282697,
-                                                                                                                                   'previous_close': 321.66,
-                                                                                                                                   'day_high': 333.64,
-                                                                                                                                   'day_low': 321.62,
-                                                                                                                                   'fifty_two_week_high': 334.99,
-                                                                                                                                   'fifty_two_week_low': 201.5,
-                                                                                                                                   'market_status': 'OPEN',
-                                                                                                                                   'last_update_time': '2026-07-24T18:58:32.662777',
-                                                                                                                                   'currency': 'USD'},
-                                                                                                                'tool_output_preview': '{\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"ask_price": '
-                                                                                                                                       '333.19,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"ask_size": '
-                                                                                                                                       '6,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"bid_price": '
-                                                                                                                                       '318.0,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"bid_size": '
-                                                                                                                                       '2,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"currency": '
-                                                                                                                                       '"USD",\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"current_price": '
-                                                                                                                                       '333.05,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"daily_change": '
-                                                                                                                                       '11.39,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"daily_change_percent": '
-                                                                                                                                       '3.54,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"day_high": '
-                                                                                                                                       '333.64,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"day_low": '
-                                                                                                                                       '321.62,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"fifty_two_week_high": '
-                                                                                                                                       '334.99,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"fifty_two_week_low": '
-                                                                                                                                       '201.5,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"last_update_time": '
-                                                                                                                                       '"2026-07-24T18:58:32.662777",\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"market_status": '
-                                                                                                                                       '"OPEN",\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"previous_close": '
-                                                                                                                                       '321.66,\n'
-                                                                                                                                       '...',
-                                                                                                                'captured_at': '2026-07-24T15:58:57.232111+00:00'},
+                                                                                                                'captured_at': '2026-07-24T15:58:57.232111+00:00',
+                                                                                                                'tool_input': {   }},
                                                                                                             {   'type': 'deterministic_events',
                                                                                                                 'ticker': 'AAPL',
                                                                                                                 'description': 'Deterministic '
@@ -4935,114 +2415,14 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                                'for '
                                                                                                                                'AAPL',
                                                                                                                 'tool_name': 'get_events',
-                                                                                                                'tool_input': {   'ticker': 'AAPL',
-                                                                                                                                  'lookback_days': 10},
-                                                                                                                'tool_output': '# '
-                                                                                                                               'Events '
-                                                                                                                               'for '
-                                                                                                                               'AAPL\n'
-                                                                                                                               'Event '
-                                                                                                                               'score: '
-                                                                                                                               '6.5\n'
-                                                                                                                               'Event '
-                                                                                                                               'count: '
-                                                                                                                               '2\n'
-                                                                                                                               'Dominant '
-                                                                                                                               'events: '
-                                                                                                                               'rsi_bearish_divergence, '
-                                                                                                                               'earnings_upcoming\n'
-                                                                                                                               '\n'
-                                                                                                                               '## '
-                                                                                                                               'Active '
-                                                                                                                               'events\n'
-                                                                                                                               '1. '
-                                                                                                                               'earnings_upcoming '
-                                                                                                                               '| '
-                                                                                                                               'domain=fundamental '
-                                                                                                                               '| '
-                                                                                                                               'strength=high '
-                                                                                                                               '| '
-                                                                                                                               'detected_on=2026-07-30\n'
-                                                                                                                               '   '
-                                                                                                                               'Description: '
-                                                                                                                               'The '
-                                                                                                                               'company '
-                                                                                                                               'has '
-                                                                                                                               'an '
-                                                                                                                               'upcoming '
-                                                                                                                               'earnings '
-                                                                                                                               'report '
-                                                                                                                               'within '
-                                                                                                                               'the '
-                                                                                                                               'monitored '
-                                                                                                                               'forward '
-                                                                                                                               'window.\n'
-                                                                                                                               '   '
-                                                                                                                               'Trigger: '
-                                                                                                                               'metric=6, '
-                                                                                                                               'threshold=30\n'
-                                                                                                                               '   '
-                                                                                                                               'Metadata: '
-                                                                                                                               'days_until=6, '
-                                                                                                                               'event_date=2026-07-30, '
-                                                                                                                               'eps_esti...',
-                                                                                                                'tool_output_preview': '# '
-                                                                                                                                       'Events '
-                                                                                                                                       'for '
-                                                                                                                                       'AAPL\n'
-                                                                                                                                       'Event '
-                                                                                                                                       'score: '
-                                                                                                                                       '6.5\n'
-                                                                                                                                       'Event '
-                                                                                                                                       'count: '
-                                                                                                                                       '2\n'
-                                                                                                                                       'Dominant '
-                                                                                                                                       'events: '
-                                                                                                                                       'rsi_bearish_divergence, '
-                                                                                                                                       'earnings_upcoming\n'
-                                                                                                                                       '\n'
-                                                                                                                                       '## '
-                                                                                                                                       'Active '
-                                                                                                                                       'events\n'
-                                                                                                                                       '1. '
-                                                                                                                                       'earnings_upcoming '
-                                                                                                                                       '| '
-                                                                                                                                       'domain=fundamental '
-                                                                                                                                       '| '
-                                                                                                                                       'strength=high '
-                                                                                                                                       '| '
-                                                                                                                                       'detected_on=2026-07-30\n'
-                                                                                                                                       '   '
-                                                                                                                                       'Description: '
-                                                                                                                                       'The '
-                                                                                                                                       'company '
-                                                                                                                                       'has '
-                                                                                                                                       'an '
-                                                                                                                                       'upcoming '
-                                                                                                                                       'earnings '
-                                                                                                                                       'report '
-                                                                                                                                       'within '
-                                                                                                                                       'the '
-                                                                                                                                       'monitored '
-                                                                                                                                       'forward '
-                                                                                                                                       'window.\n'
-                                                                                                                                       '   '
-                                                                                                                                       'Trigger: '
-                                                                                                                                       'metric=6, '
-                                                                                                                                       'threshold=30\n'
-                                                                                                                                       '   '
-                                                                                                                                       'Metadata: '
-                                                                                                                                       'days_until=6, '
-                                                                                                                                       'event_date=2026-07-30, '
-                                                                                                                                       'eps_esti...',
-                                                                                                                'captured_at': '2026-07-24T15:59:00.570780+00:00'}],
+                                                                                                                'captured_at': '2026-07-24T15:59:00.570780+00:00',
+                                                                                                                'tool_input': {   'ticker': 'AAPL'}}],
                                                                                            'agent_steps': [   {   'agent': 'News '
                                                                                                                            '& '
                                                                                                                            'Sentiment '
                                                                                                                            'Analyst',
                                                                                                                   'phase': 'analysis',
                                                                                                                   'kind': 'llm_decision',
-                                                                                                                  'captured_at': '2026-07-24T15:58:57.228378+00:00',
                                                                                                                   'report_key': 'sentiment_report',
                                                                                                                   'iteration': 1,
                                                                                                                   'status': 'tool_calls_requested',
@@ -5054,76 +2434,21 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                              '1 '
                                                                                                                              'tool '
                                                                                                                              'call(s)',
-                                                                                                                  'message_preview': '',
-                                                                                                                  'tool_calls': [   {   'id': 'call_vTTrzLfcUkWrDKl6fGexXR3H',
-                                                                                                                                        'name': 'get_ticker_quote',
-                                                                                                                                        'args': {   'symbol': 'AAPL'}}],
-                                                                                                                  'usage': {   'input_tokens': 3023,
-                                                                                                                               'output_tokens': 18,
-                                                                                                                               'total_tokens': 3041,
-                                                                                                                               'cost_usd': 0.007737}},
+                                                                                                                  'captured_at': '2026-07-24T15:58:57.228378+00:00'},
                                                                                                               {   'agent': 'News '
                                                                                                                            '& '
                                                                                                                            'Sentiment '
                                                                                                                            'Analyst',
                                                                                                                   'phase': 'analysis',
                                                                                                                   'kind': 'tool_result',
-                                                                                                                  'captured_at': '2026-07-24T15:58:57.232156+00:00',
                                                                                                                   'report_key': 'sentiment_report',
                                                                                                                   'iteration': 1,
                                                                                                                   'status': 'completed',
                                                                                                                   'summary': 'get_ticker_quote '
                                                                                                                              'returned '
                                                                                                                              'successfully',
-                                                                                                                  'observation_preview': '{\n'
-                                                                                                                                         '  '
-                                                                                                                                         '"ask_price": '
-                                                                                                                                         '333.19,\n'
-                                                                                                                                         '  '
-                                                                                                                                         '"ask_size": '
-                                                                                                                                         '6,\n'
-                                                                                                                                         '  '
-                                                                                                                                         '"bid_price": '
-                                                                                                                                         '318.0,\n'
-                                                                                                                                         '  '
-                                                                                                                                         '"bid_size": '
-                                                                                                                                         '2,\n'
-                                                                                                                                         '  '
-                                                                                                                                         '"currency": '
-                                                                                                                                         '"USD",\n'
-                                                                                                                                         '  '
-                                                                                                                                         '"current_price": '
-                                                                                                                                         '333.05,\n'
-                                                                                                                                         '  '
-                                                                                                                                         '"daily_change": '
-                                                                                                                                         '11.39,\n'
-                                                                                                                                         '  '
-                                                                                                                                         '"daily_change_percent": '
-                                                                                                                                         '3.54,\n'
-                                                                                                                                         '  '
-                                                                                                                                         '"day_high": '
-                                                                                                                                         '333.64,\n'
-                                                                                                                                         '  '
-                                                                                                                                         '"day_low": '
-                                                                                                                                         '321.62,\n'
-                                                                                                                                         '  '
-                                                                                                                                         '"fifty_two_week_high": '
-                                                                                                                                         '334.99,\n'
-                                                                                                                                         '  '
-                                                                                                                                         '"fifty_two_week_low": '
-                                                                                                                                         '201.5,\n'
-                                                                                                                                         '  '
-                                                                                                                                         '"last_update_time": '
-                                                                                                                                         '"2026-07-24T18:58:32.662777",\n'
-                                                                                                                                         '  '
-                                                                                                                                         '"market_status": '
-                                                                                                                                         '"OPEN",\n'
-                                                                                                                                         '  '
-                                                                                                                                         '"previous_close": '
-                                                                                                                                         '321.66,\n'
-                                                                                                                                         '...',
                                                                                                                   'tool_name': 'get_ticker_quote',
-                                                                                                                  'tool_args': {   'symbol': 'AAPL'}}]},
+                                                                                                                  'captured_at': '2026-07-24T15:58:57.232156+00:00'}]},
                                                                    'fundamentals_report': {   'content': '# '
                                                                                                          'Comprehensive '
                                                                                                          'Analysis '
@@ -5230,10 +2555,6 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                  'model': 'o3-mini-2025-01-31',
                                                                                                                  'deep_think': 'o3-mini-2025-01-31',
                                                                                                                  'quick_think': 'gpt-4o-mini-2024-07-18'},
-                                                                                              'input_tokens': 49028,
-                                                                                              'output_tokens': 2974,
-                                                                                              'total_tokens': 52002,
-                                                                                              'cost_usd': 0.15231,
                                                                                               'resources': [   {   'type': 'fundamentals',
                                                                                                                    'ticker': 'AAPL',
                                                                                                                    'description': 'Financial '
@@ -5241,169 +2562,9 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                                   'for '
                                                                                                                                   'AAPL',
                                                                                                                    'tool_name': 'get_fundamentals',
+                                                                                                                   'captured_at': '2026-07-24T15:58:58.456224+00:00',
                                                                                                                    'tool_input': {   'ticker': 'AAPL',
-                                                                                                                                     'curr_date': '2026-07-24'},
-                                                                                                                   'tool_output': {   'ticker': 'AAPL',
-                                                                                                                                      'date': '2026-07-24',
-                                                                                                                                      'fundamentals': {   'QuoteType': 'EQUITY',
-                                                                                                                                                          'Symbol': 'AAPL',
-                                                                                                                                                          'Name': 'Apple '
-                                                                                                                                                                  'Inc.',
-                                                                                                                                                          'Description': 'Apple '
-                                                                                                                                                                         'Inc. '
-                                                                                                                                                                         'designs, '
-                                                                                                                                                                         'manufactures, '
-                                                                                                                                                                         'and '
-                                                                                                                                                                         'markets '
-                                                                                                                                                                         'smartphones, '
-                                                                                                                                                                         'personal '
-                                                                                                                                                                         'computers, '
-                                                                                                                                                                         'tablets, '
-                                                                                                                                                                         'wearables, '
-                                                                                                                                                                         'and '
-                                                                                                                                                                         'accessories '
-                                                                                                                                                                         'worldwide. '
-                                                                                                                                                                         'The '
-                                                                                                                                                                         'company '
-                                                                                                                                                                         'offers '
-                                                                                                                                                                         'iPhone, '
-                                                                                                                                                                         'a '
-                                                                                                                                                                         'line '
-                                                                                                                                                                         'of '
-                                                                                                                                                                         'smartphones; '
-                                                                                                                                                                         'Mac, '
-                                                                                                                                                                         'a '
-                                                                                                                                                                         'line '
-                                                                                                                                                                         'of '
-                                                                                                                                                                         'personal '
-                                                                                                                                                                         'computers; '
-                                                                                                                                                                         'iPad, '
-                                                                                                                                                                         'a '
-                                                                                                                                                                         'line '
-                                                                                                                                                                         'of '
-                                                                                                                                                                         'multi-purpose '
-                                                                                                                                                                         'tablets; '
-                                                                                                                                                                         'and '
-                                                                                                                                                                         'wearables, '
-                                                                                                                                                                         'home, '
-                                                                                                                                                                         'and '
-                                                                                                                                                                         'accessories '
-                                                                                                                                                                         'comprising '
-                                                                                                                                                                         'AirPods, '
-                                                                                                                                                                         'Apple '
-                                                                                                                                                                         'Vision '
-                                                                                                                                                                         'Pro, '
-                                                                                                                                                                         'Apple '
-                                                                                                                                                                         'TV, '
-                                                                                                                                                                         'Apple '
-                                                                                                                                                                         'Watch, '
-                                                                                                                                                                         'Beats '
-                                                                                                                                                                         'products, '
-                                                                                                                                                                         'and '
-                                                                                                                                                                         'HomePod, '
-                                                                                                                                                                         'as '
-                                                                                                                                                                         'well '
-                                                                                                                                                                         'as '
-                                                                                                                                                                         'Apple '
-                                                                                                                                                                         'brande...',
-                                                                                                                                                          'Sector': 'Technology',
-                                                                                                                                                          'Industry': 'Consumer '
-                                                                                                                                                                      'Electronics',
-                                                                                                                                                          'Exchange': 'NMS',
-                                                                                                                                                          'Currency': 'USD',
-                                                                                                                                                          'Country': 'United '
-                                                                                                                                                                     'States',
-                                                                                                                                                          'MarketCapitalization': 4837567102976,
-                                                                                                                                                          'EnterpriseValue': 4740538695680,
-                                                                                                                                                          'TrailingPE': 39.827023,
-                                                                                                                                                          'ForwardPE': 34.162533,
-                                                                                                                                                          'PEGRatio': 2.64,
-                                                                                                                                                          'PriceToSalesRatioTTM': 10.715811,
-                                                                                                                                                          'PriceToBookRatio': 45.3677,
-                                                                                                                                                          'EVToRevenue': 10.501,
-                                                                                                                                                          'EVToEBITDA': 29.633,
-                                                                                                                                                          'ProfitMargin': 0.27152002,
-                                                                                                                                                          'GrossProfitTTM': 216070995968,
-                                                                                                                                                          'OperatingMarginTTM': 0.32275,
-                                                                                                                                                          'ReturnOnAssetsTTM': 0.26229,
-                                                                                                                                                          'ReturnOnEquityTTM': 1.4147099,
-                                                                                                                                                          'RevenueTTM': 451442016256,
-                                                                                                                                                          'RevenuePerShareTTM': 30.534,
-                                                                                                                                                          'EBITDA': 159975997440,
-                                                                                                                                                          'BookValue': 7.26,
-                                                                                                                                                          'EPS': 8.27,
-                                                                                                                                                          'DilutedEPSTTM': 8.27,
-                                                                                                                                                          'QuarterlyEarningsGrowthYOY': 0.194,
-                                                                                                                                                          'DividendYield': 0.33,
-                                                                                                                                                          'DividendPerShare': 1.08,
-                                                                                                                                                          'DividendDate': '2026-05-14',
-                                                                                                                                                          'ExDividendDate': '2026-05-11',
-                                                                                                                                                          'Beta': 1.097,
-                                                                                                                                                          '52WeekHigh': 334.99,
-                                                                                                                                                          '52WeekLow': 201.5,
-                                                                                                                                                          '50DayMovingAverage': 305.467,
-                                                                                                                                                          '200DayMovingAverage': 275.5988,
-                                                                                                                                                          'SharesOutstanding': 14687356000,
-                                                                                                                                                          'SharesFloat': 14662387495,
-                                                                                                                                                          'PercentInsiders': 0.0163,
-                                                                                                                                                          'PercentInstitutions': 0.66504997,
-                                                                                                                                                          'AnalystTargetPrice': 318.25116,
-                                                                                                                                                          'LatestQuarter': '2026-03-28',
-                                                                                                                                                          'Address': 'One '
-                                                                                                                                                                     'Apple '
-                                                                                                                                                                     'Park '
-                                                                                                                                                                     'Way',
-                                                                                                                                                          'OfficialSite': 'https://www.apple.com'}},
-                                                                                                                   'tool_output_preview': '{\n'
-                                                                                                                                          '  '
-                                                                                                                                          '"date": '
-                                                                                                                                          '"2026-07-24",\n'
-                                                                                                                                          '  '
-                                                                                                                                          '"fundamentals": '
-                                                                                                                                          '{\n'
-                                                                                                                                          '    '
-                                                                                                                                          '"200DayMovingAverage": '
-                                                                                                                                          '275.5988,\n'
-                                                                                                                                          '    '
-                                                                                                                                          '"50DayMovingAverage": '
-                                                                                                                                          '305.467,\n'
-                                                                                                                                          '    '
-                                                                                                                                          '"52WeekHigh": '
-                                                                                                                                          '334.99,\n'
-                                                                                                                                          '    '
-                                                                                                                                          '"52WeekLow": '
-                                                                                                                                          '201.5,\n'
-                                                                                                                                          '    '
-                                                                                                                                          '"Address": '
-                                                                                                                                          '"One '
-                                                                                                                                          'Apple '
-                                                                                                                                          'Park '
-                                                                                                                                          'Way",\n'
-                                                                                                                                          '    '
-                                                                                                                                          '"AnalystTargetPrice": '
-                                                                                                                                          '318.25116,\n'
-                                                                                                                                          '    '
-                                                                                                                                          '"Beta": '
-                                                                                                                                          '1.097,\n'
-                                                                                                                                          '    '
-                                                                                                                                          '"BookValue": '
-                                                                                                                                          '7.26,\n'
-                                                                                                                                          '    '
-                                                                                                                                          '"Country": '
-                                                                                                                                          '"United '
-                                                                                                                                          'States",\n'
-                                                                                                                                          '    '
-                                                                                                                                          '"Currency": '
-                                                                                                                                          '"USD",\n'
-                                                                                                                                          '    '
-                                                                                                                                          '"Description": '
-                                                                                                                                          '"Apple '
-                                                                                                                                          'Inc. '
-                                                                                                                                          'designs, '
-                                                                                                                                          'manufactures, '
-                                                                                                                                          'and '
-                                                                                                                                          'mar...',
-                                                                                                                   'captured_at': '2026-07-24T15:58:58.456224+00:00'},
+                                                                                                                                     'curr_date': '2026-07-24'}},
                                                                                                                {   'type': 'fundamentals',
                                                                                                                    'ticker': 'AAPL',
                                                                                                                    'description': 'Financial '
@@ -5411,319 +2572,13 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                                   'for '
                                                                                                                                   'AAPL',
                                                                                                                    'tool_name': 'get_balance_sheet',
+                                                                                                                   'captured_at': '2026-07-24T15:58:58.550271+00:00',
                                                                                                                    'tool_input': {   'ticker': 'AAPL',
-                                                                                                                                     'freq': 'quarterly',
-                                                                                                                                     'curr_date': '2026-07-24'},
-                                                                                                                   'tool_output': {   'annualReports': [   {   'fiscalDateEnding': '2025-09-30',
-                                                                                                                                                               'treasurySharesNumber': None,
-                                                                                                                                                               'ordinarySharesNumber': 14773260000,
-                                                                                                                                                               'shareIssued': 14773260000,
-                                                                                                                                                               'netDebt': 62723000000,
-                                                                                                                                                               'totalDebt': 98657000000,
-                                                                                                                                                               'tangibleBookValue': 73733000000,
-                                                                                                                                                               'investedCapital': 172390000000,
-                                                                                                                                                               'workingCapital': -17674000000,
-                                                                                                                                                               'netTangibleAssets': 73733000000,
-                                                                                                                                                               'capitalLeaseObligations': None,
-                                                                                                                                                               'commonStockEquity': 73733000000,
-                                                                                                                                                               'totalCapitalization': 152061000000,
-                                                                                                                                                               'totalEquityGrossMinorityInterest': 73733000000,
-                                                                                                                                                               'stockholdersEquity': 73733000000,
-                                                                                                                                                               'gainsLossesNotAffectingRetainedEarnings': -5571000000,
-                                                                                                                                                               'otherEquityAdjustments': -5571000000,
-                                                                                                                                                               'retainedEarnings': -14264000000,
-                                                                                                                                                               'capitalStock': 93568000000,
-                                                                                                                                                               'commonStock': 93568000000,
-                                                                                                                                                               'totalLiabilitiesNetMinorityInterest': 285508000000,
-                                                                                                                                                               'totalNonCurrentLiabilitiesNetMinorityInterest': 119877000000,
-                                                                                                                                                               'otherNonCurrentLiabilities': 41549000000,
-                                                                                                                                                               'tradeandOtherPayablesNonCurrent': None,
-                                                                                                                                                               'longTermDebtAndCapitalLeaseObligation': 78328000000,
-                                                                                                                                                               'longTermCapitalLeaseObligation': None,
-                                                                                                                                                               'longTermDebt': 78328000000,
-                                                                                                                                                               'currentLiabilities': 165631000000,
-                                                                                                                                                               'otherCurrentLiabilities': 44452000000,
-                                                                                                                                                               'currentDeferredLiabilities': 9055000000,
-                                                                                                                                                               'currentDeferredRevenue': 9055000000,
-                                                                                                                                                               'currentDebtAndCapitalLeaseObligation': 20329000000,
-                                                                                                                                                               'currentCapitalLeaseObligation': None,
-                                                                                                                                                               'currentDebt': 20329000000,
-                                                                                                                                                               'otherCurrentBorrowings': 12350000000,
-                                                                                                                                                               'commercialPaper': 7979000000,
-                                                                                                                                                               'payablesAndAccruedExpenses': 91795000000,
-                                                                                                                                                               'currentAccruedExpenses': 8919000000,
-                                                                                                                                                               'payables': 82876000000,
-                                                                                                                                                               'totalTaxPayable': 13016000000,
-                                                                                                                                                               'incomeTaxPayable': 13016000000,
-                                                                                                                                                               'accountsPayable': 69860000000,
-                                                                                                                                                               'totalAssets': 359241000000,
-                                                                                                                                                               'totalNonCurrentAssets': 211284000000,
-                                                                                                                                                               'otherNonCurrentAssets': 62950000000,
-                                                                                                                                                               'nonCurrentDeferredAssets': 20777000000,
-                                                                                                                                                               'nonCurrentDeferredTaxesAssets': 20777000000,
-                                                                                                                                                               'investmentsAndAdvances': 77723000000,
-                                                                                                                                                               'otherInvestments': None,
-                                                                                                                                                               'investmentinFinancialAssets': 77723000000,
-                                                                                                                                                               'availableForSaleSecurities': 77723000000,
-                                                                                                                                                               'netPpe': 49834000000,
-                                                                                                                                                               'accumulatedDepreciation': -76014000000,
-                                                                                                                                                               'grossPpe': 125848000000,
-                                                                                                                                                               'leases': 15091000000,
-                                                                                                                                                               'otherProperties': None,
-                                                                                                                                                               'machineryFurnitureEquipment': 83420000000,
-                                                                                                                                                               'landAndImprovements': 27337000000,
-                                                                                                                                                               'properties': 0,
-                                                                                                                                                               'currentAssets': 147957000000,
-                                                                                                                                                               'otherCurrentAssets': 14585000000,
-                                                                                                                                                               'inventory': 5718000000,
-                                                                                                                                                               'receivables': 72957000000,
-                                                                                                                                                               'otherReceivables': 33180000000,
-                                                                                                                                                               'accountsReceivable': 39777000000,
-                                                                                                                                                               'cashCashEquivalentsAndShortTermInvestments': 54697000000,
-                                                                                                                                                               'otherShortTermInvestments': 18763000000,
-                                                                                                                                                               'cashAndCashEquivalents': 35934000000,
-                                                                                                                                                               'cashEquivalents': 7667000000,
-                                                                                                                                                               'cashFinancial': 28267000000},
-                                                                                                                                                           {   'fiscalDateEnding': '2024-09-30',
-                                                                                                                                                               'treasurySharesNumber': None,
-                                                                                                                                                               'ordinarySharesNumber': 15116786000,
-                                                                                                                                                               'shareIssued': 15116786000,
-                                                                                                                                                               'netDebt': 76686000000,
-                                                                                                                                                               'totalDebt': 106629000000,
-                                                                                                                                                               'tangibleBookValue': 56950000000,
-                                                                                                                                                               'investedCapital': 163579000000,
-                                                                                                                                                               'workingCapital': -23405000000,
-                                                                                                                                                               'netTangibleAssets': 56950000000,
-                                                                                                                                                               'capitalLeaseObligations': None,
-                                                                                                                                                               'commonStockEquity': 56950000000,
-                                                                                                                                                               'totalCapitalization': 142700000000,
-                                                                                                                                                               'totalEquityGrossMinorityInterest': 56950000000,
-                                                                                                                                                               'stockholdersEquity': 56950000000,
-                                                                                                                                                               'gainsLossesNotAffectingRetainedEarnings': -7172000000,
-                                                                                                                                                               'otherEquityAdjustments': -7172000000,
-                                                                                                                                                               'retainedEarnings': -19154000000,
-                                                                                                                                                               'capitalStock': 83276000000,
-                                                                                                                                                               'commonStock': 83276000000,
-                                                                                                                                                               'totalLiabilitiesNetMinorityInterest': 308030000000,
-                                                                                                                                                               'totalNonCurrentLiabilitiesNetMinorityInterest': 131638000000,
-                                                                                                                                                               'otherNonCurrentLiabilities': 45888000000,
-                                                                                                                                                               'tradeandOtherPayablesNonCurrent': 9254000000,
-                                                                                                                                                               'longTermDebtAndCapitalLeaseObligation': 85750000000,
-                                                                                                                                                               'longTermCapitalLeaseObligation': None,
-                                                                                                                                                               'longTermDebt': 85750000000,
-                                                                                                                                                               'currentLiabilities': 176392000000,
-                                                                                                                                                               'otherCurrentLiabilities': 44024000000,
-                                                                                                                                                               'currentDeferredLiabilities': 8249000000,
-                                                                                                                                                               'currentDeferredRevenue': 8249000000,
-                                                                                                                                                               'currentDebtAndCapitalLeaseObligation': 20879000000,
-                                                                                                                                                               'currentCapitalLeaseObligation': None,
-                                                                                                                                                               'currentDebt': 20879000000,
-                                                                                                                                                               'otherCurrentBorrowings': 10912000000,
-                                                                                                                                                               'commercialPaper': 9967000000,
-                                                                                                                                                               'payablesAndAccruedExpenses': 103240000000,
-                                                                                                                                                               'currentAccruedExpenses': None,
-                                                                                                                                                               'payables': 95561000000,
-                                                                                                                                                               'totalTaxPayable': 26601000000,
-                                                                                                                                                               'incomeTaxPayable': 26601000000,
-                                                                                                                                                               'accountsPayable': 68960000000,
-                                                                                                                                                               'totalAssets': 364980000000,
-                                                                                                                                                               'totalNonCurrentAssets': 211993000000,
-                                                                                                                                                               'otherNonCurrentAssets': 55335000000,
-                                                                                                                                                               'nonCurrentDeferredAssets': 19499000000,
-                                                                                                                                                               'nonCurrentDeferredTaxesAssets': 19499000000,
-                                                                                                                                                               'investmentsAndAdvances': 91479000000,
-                                                                                                                                                               'otherInvestments': None,
-                                                                                                                                                               'investmentinFinancialAssets': 91479000000,
-                                                                                                                                                               'availableForSaleSecurities': 91479000000,
-                                                                                                                                                               'netPpe': 45680000000,
-                                                                                                                                                               'accumulatedDepreciation': -73448000000,
-                                                                                                                                                               'grossPpe': 119128000000,
-                                                                                                                                                               'leases': 14233000000,
-                                                                                                                                                               'otherProperties': None,
-                                                                                                                                                               'machineryFurnitureEquipment': 80205000000,
-                                                                                                                                                               'landAndImprovements': 24690000000,
-                                                                                                                                                               'properties': 0,
-                                                                                                                                                               'currentAssets': 152987000000,
-                                                                                                                                                               'otherCurrentAssets': 14287000000,
-                                                                                                                                                               'inventory': 7286000000,
-                                                                                                                                                               'receivables': 66243000000,
-                                                                                                                                                               'otherReceivables': 32833000000,
-                                                                                                                                                               'accountsReceivable': 33410000000,
-                                                                                                                                                               'cashCashEquivalentsAndShortTermInvestments': 65171000000,
-                                                                                                                                                               'otherShortTermInvestments': 35228000000,
-                                                                                                                                                               'cashAndCashEquivalents': 29943000000,
-                                                                                                                                                               'cashEquivalents': 2744000000,
-                                                                                                                                                               'cashFinancial': 27199000000}],
-                                                                                                                                      'quarterlyReports': [   {   'fiscalDateEnding': '2026-03-31',
-                                                                                                                                                                  'ordinarySharesNumber': 14667688000,
-                                                                                                                                                                  'shareIssued': 14667688000,
-                                                                                                                                                                  'netDebt': 39139000000,
-                                                                                                                                                                  'totalDebt': 84711000000,
-                                                                                                                                                                  'tangibleBookValue': 85157000000,
-                                                                                                                                                                  'investedCapital': 191202000000,
-                                                                                                                                                                  'workingCapital': 9473000000,
-                                                                                                                                                                  'netTangibleAssets': 85157000000,
-                                                                                                                                                                  'commonStockEquity': 106491000000,
-                                                                                                                                                                  'totalCapitalization': 180895000000,
-                                                                                                                                                                  'totalEquityGrossMinorityInterest': 106491000000,
-                                                                                                                                                                  'stockholdersEquity': 106491000000,
-                                                                                                                                                                  'gainsLossesNotAffectingRetainedEarnings': -5375000000,
-                                                                                                                                                                  'otherEquityAdjustments': -5375000000,
-                                                                                                                                                                  'retainedEarnings': 12359000000,
-                                                                                                                                                                  'capitalStock': 99507000000,
-                                                                                                                                                                  'commonStock': 99507000000,
-                                                                                                                                                                  'totalLiabilitiesNetMinorityInterest': 264591000000,
-                                                                                                                                                                  'totalNonCurrentLiabilitiesNetMinorityInterest': 129950000000,
-                                                                                                                                                                  'otherNonCurrentLiabilities': 55546000000,
-                                                                                                                                                                  'longTermDebtAndCapitalLeaseObligation': 74404000000,
-                                                                                                                                                                  'longTermDebt': 74404000000,
-                                                                                                                                                                  'currentLiabilities': 134641000000,
-                                                                                                                                                                  'otherCurrentLiabilities': 57654000000,
-                                                                                                                                                                  'currentDeferredLiabilities': 9331000000,
-                                                                                                                                                                  'currentDeferredRevenue': 9331000000,
-                                                                                                                                                                  'currentDebtAndCapitalLeaseObligation': 10307000000,
-                                                                                                                                                                  'currentDebt': 10307000000,
-                                                                                                                                                                  'otherCurrentBorrowings': 8310000000,
-                                                                                                                                                                  'commercialPaper': 1997000000,
-                                                                                                                                                                  'payablesAndAccruedExpenses': 57349000000,
-                                                                                                                                                                  'currentAccruedExpenses': None,
-                                                                                                                                                                  'payables': 57349000000,
-                                                                                                                                                                  'totalTaxPayable': None,
-                                                                                                                                                                  'incomeTaxPayable': None,
-                                                                                                                                                                  'accountsPayable': 57349000000,
-                                                                                                                                                                  'totalAssets': 371082000000,
-                                                                                                                                                                  'totalNonCurrentAssets': 226968000000,
-                                                                                                                                                                  'otherNonCurrentAssets': 77430000000,
-                                                                                                                                                                  'nonCurrentDeferredAssets': None,
-                                                                                                                                                                  'nonCurrentDeferredTaxesAssets': None,
-                                                                                                                                                                  'investmentsAndAdvances': 78088000000,
-                                                                                                                                                                  'investmentinFinancialAssets': 78088000000,
-                                                                                                                                                                  'availableForSaleSecurities': 78088000000,
-                                                                                                                                                                  'goodwillAndOtherIntangibleAssets': 21334000000,
-                                                                                                                                                                  'netPpe': 50116000000,
-                                                                                                                                                                  'accumulatedDepreciation': -77441000000,
-                                                                                                                                                                  'grossPpe': 127557000000,
-                                                                                                                                                                  'leases': None,
-                                                                                                                                                                  'machineryFurnitureEquipment': None,
-                                                                                                                                                                  'landAndImprovements': None,
-                                                                                                                                                                  'properties': None,
-                                                                                                                                                                  'currentAssets': 144114000000,
-                                                                                                                                                                  'otherCurrentAssets': 15349000000,
-                                                                                                                                                                  'inventory': 6747000000,
-                                                                                                                                                                  'finishedGoods': None,
-                                                                                                                                                                  'rawMaterials': None,
-                                                                                                                                                                  'receivables': 53511000000,
-                                                                                                                                                                  'otherReceivables': 23172000000,
-                                                                                                                                                                  'accountsReceivable': 30339000000,
-                                                                                                                                                                  'cashCashEquivalentsAndShortTermInvestments': 68507000000,
-                                                                                                                                                                  'otherShortTermInvestments': 22935000000,
-                                                                                                                                                                  'cashAndCashEquivalents': 45572000000,
-                                                                                                                                                                  'cashEquivalents': 15832000000,
-                                                                                                                                                                  'cashFinancial': 29740000000},
-                                                                                                                                                              {   'fiscalDateEnding': '2025-12-31',
-                                                                                                                                                                  'ordinarySharesNumber': 14697926000,
-                                                                                                                                                                  'shareIssued': 14697926000,
-                                                                                                                                                                  'netDebt': 45192000000,
-                                                                                                                                                                  'totalDebt': 90509000000,
-                                                                                                                                                                  'tangibleBookValue': 88190000000,
-                                                                                                                                                                  'investedCapital': 178699000000,
-                                                                                                                                                                  'workingCapital': -4263000000,
-                                                                                                                                                                  'netTangibleAssets': 88190000000,
-                                                                                                                                                                  'commonStockEquity': 88190000000,
-                                                                                                                                                                  'totalCapitalization': 164875000000,
-                                                                                                                                                                  'totalEquityGrossMinorityInterest': 88190000000,
-                                                                                                                                                                  'stockholdersEquity': 88190000000,
-                                                                                                                                                                  'gainsLossesNotAffectingRetainedEarnings': -4854000000,
-                                                                                                                                                                  'otherEquityAdjustments': -4854000000,
-                                                                                                                                                                  'retainedEarnings': -2177000000,
-                                                                                                                                                                  'capitalStock': 95221000000,
-                                                                                                                                                                  'commonStock': 95221000000,
-                                                                                                                                                                  'totalLiabilitiesNetMinorityInterest': 291107000000,
-                                                                                                                                                                  'totalNonCurrentLiabilitiesNetMinorityInterest': 128740000000,
-                                                                                                                                                                  'otherNonCurrentLiabilities': 52055000000,
-                                                                                                                                                                  'longTermDebtAndCapitalLeaseObligation': 76685000000,
-                                                                                                                                                                  'longTermDebt': 76685000000,
-                                                                                                                                                                  'currentLiabilities': 162367000000,
-                                                                                                                                                                  'otherCurrentLiabilities': 68543000000,
-                                                                                                                                                                  'currentDeferredLiabilities': 9413000000,
-                                                                                                                                                                  'currentDeferredRevenue': 9413000000,
-                                                                                                                                                                  'currentDebtAndCapitalLeaseObligation': 13824000000,
-                                                                                                                                                                  'currentDebt': 13824000000,
-                                                                                                                                                                  'otherCurrentBorrowings': 11827000000,
-                                                                                                                                                                  'commercialPaper': 1997000000,
-                                                                                                                                                                  'payablesAndAccruedExpenses': 70587000000,
-                                                                                                                                                                  'currentAccruedExpenses': None,
-                                                                                                                                                                  'payables': 70587000000,
-                                                                                                                                                                  'totalTaxPayable': None,
-                                                                                                                                                                  'incomeTaxPayable': None,
-                                                                                                                                                                  'accountsPayable': 70587000000,
-                                                                                                                                                                  'totalAssets': 379297000000,
-                                                                                                                                                                  'totalNonCurrentAssets': 221193000000,
-                                                                                                                                                                  'otherNonCurrentAssets': 93146000000,
-                                                                                                                                                                  'nonCurrentDeferredAssets': None,
-                                                                                                                                                                  'nonCurrentDeferredTaxesAssets': None,
-                                                                                                                                                                  'investmentsAndAdvances': 77888000000,
-                                                                                                                                                                  'investmentinFinancialAssets': 77888000000,
-                                                                                                                                                                  'availableForSaleSecurities': 77888000000,
-                                                                                                                                                                  'goodwillAndOtherIntangibleAssets': None,
-                                                                                                                                                                  'netPpe': 50159000000,
-                                                                                                                                                                  'accumulatedDepreciation': -77161000000,
-                                                                                                                                                                  'grossPpe': 127320000000,
-                                                                                                                                                                  'leases': None,
-                                                                                                                                                                  'machineryFurnitureEquipment': None,
-                                                                                                                                                                  'landAndImprovements': None,
-                                                                                                                                                                  'properties': None,
-                                                                                                                                                                  'currentAssets': 158104000000,
-                                                                                                                                                                  'otherCurrentAssets': 15002000000,
-                                                                                                                                                                  'inventory': 5875000000,
-                                                                                                                                                                  'finishedGoods': None,
-                                                                                                                                                                  'rawMaterials': None,
-                                                                                                                                                                  'receivables': 70320000000,
-                                                                                                                                                                  'otherReceivables': 30399000000,
-                                                                                                                                                                  'accountsReceivable': 39921000000,
-                                                                                                                                                                  'cashCashEquivalentsAndShortTermInvestments': 66907000000,
-                                                                                                                                                                  'otherShortTermInvestments': 21590000000,
-                                                                                                                                                                  'cashAndCashEquivalents': 45317000000,
-                                                                                                                                                                  'cashEquivalents': 14491000000,
-                                                                                                                                                                  'cashFinancial': 30826000000}]},
-                                                                                                                   'tool_output_preview': '{\n'
-                                                                                                                                          '  '
-                                                                                                                                          '"annualReports": '
-                                                                                                                                          '[\n'
-                                                                                                                                          '    '
-                                                                                                                                          '{\n'
-                                                                                                                                          '      '
-                                                                                                                                          '"accountsPayable": '
-                                                                                                                                          '69860000000,\n'
-                                                                                                                                          '      '
-                                                                                                                                          '"accountsReceivable": '
-                                                                                                                                          '39777000000,\n'
-                                                                                                                                          '      '
-                                                                                                                                          '"accumulatedDepreciation": '
-                                                                                                                                          '-76014000000,\n'
-                                                                                                                                          '      '
-                                                                                                                                          '"availableForSaleSecurities": '
-                                                                                                                                          '77723000000,\n'
-                                                                                                                                          '      '
-                                                                                                                                          '"capitalLeaseObligations": '
-                                                                                                                                          'null,\n'
-                                                                                                                                          '      '
-                                                                                                                                          '"capitalStock": '
-                                                                                                                                          '93568000000,\n'
-                                                                                                                                          '      '
-                                                                                                                                          '"cashAndCashEquivalents": '
-                                                                                                                                          '35934000000,\n'
-                                                                                                                                          '      '
-                                                                                                                                          '"cashCashEquivalentsAndShortTermInvestments": '
-                                                                                                                                          '54697000000,\n'
-                                                                                                                                          '      '
-                                                                                                                                          '"cashE...',
-                                                                                                                   'captured_at': '2026-07-24T15:58:58.550271+00:00'}],
+                                                                                                                                     'curr_date': '2026-07-24'}}],
                                                                                               'agent_steps': [   {   'agent': 'Fundamentals '
                                                                                                                               'Analyst',
                                                                                                                      'phase': 'analysis',
                                                                                                                      'kind': 'llm_decision',
-                                                                                                                     'captured_at': '2026-07-24T15:58:58.452416+00:00',
                                                                                                                      'report_key': 'fundamentals_report',
                                                                                                                      'iteration': 1,
                                                                                                                      'status': 'tool_calls_requested',
@@ -5733,83 +2588,19 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                                 '4 '
                                                                                                                                 'tool '
                                                                                                                                 'call(s)',
-                                                                                                                     'message_preview': '',
-                                                                                                                     'tool_calls': [   {   'id': 'call_I6tPbsR1zMWrXkf4GlIlxXyI',
-                                                                                                                                           'name': 'get_fundamentals',
-                                                                                                                                           'args': {   'ticker': 'AAPL',
-                                                                                                                                                       'curr_date': '2026-07-24'}},
-                                                                                                                                       {   'id': 'call_5Ag5ecbRoy9PekKTN6cW0lrZ',
-                                                                                                                                           'name': 'get_balance_sheet',
-                                                                                                                                           'args': {   'ticker': 'AAPL',
-                                                                                                                                                       'freq': 'quarterly',
-                                                                                                                                                       'curr_date': '2026-07-24'}}],
-                                                                                                                     'usage': {   'input_tokens': 2571,
-                                                                                                                                  'output_tokens': 138,
-                                                                                                                                  'total_tokens': 2709,
-                                                                                                                                  'cost_usd': 0.007808}},
+                                                                                                                     'captured_at': '2026-07-24T15:58:58.452416+00:00'},
                                                                                                                  {   'agent': 'Fundamentals '
                                                                                                                               'Analyst',
                                                                                                                      'phase': 'analysis',
                                                                                                                      'kind': 'tool_result',
-                                                                                                                     'captured_at': '2026-07-24T15:58:58.456296+00:00',
                                                                                                                      'report_key': 'fundamentals_report',
                                                                                                                      'iteration': 1,
                                                                                                                      'status': 'completed',
                                                                                                                      'summary': 'get_fundamentals '
                                                                                                                                 'returned '
                                                                                                                                 'successfully',
-                                                                                                                     'observation_preview': '{\n'
-                                                                                                                                            '  '
-                                                                                                                                            '"date": '
-                                                                                                                                            '"2026-07-24",\n'
-                                                                                                                                            '  '
-                                                                                                                                            '"fundamentals": '
-                                                                                                                                            '{\n'
-                                                                                                                                            '    '
-                                                                                                                                            '"200DayMovingAverage": '
-                                                                                                                                            '275.5988,\n'
-                                                                                                                                            '    '
-                                                                                                                                            '"50DayMovingAverage": '
-                                                                                                                                            '305.467,\n'
-                                                                                                                                            '    '
-                                                                                                                                            '"52WeekHigh": '
-                                                                                                                                            '334.99,\n'
-                                                                                                                                            '    '
-                                                                                                                                            '"52WeekLow": '
-                                                                                                                                            '201.5,\n'
-                                                                                                                                            '    '
-                                                                                                                                            '"Address": '
-                                                                                                                                            '"One '
-                                                                                                                                            'Apple '
-                                                                                                                                            'Park '
-                                                                                                                                            'Way",\n'
-                                                                                                                                            '    '
-                                                                                                                                            '"AnalystTargetPrice": '
-                                                                                                                                            '318.25116,\n'
-                                                                                                                                            '    '
-                                                                                                                                            '"Beta": '
-                                                                                                                                            '1.097,\n'
-                                                                                                                                            '    '
-                                                                                                                                            '"BookValue": '
-                                                                                                                                            '7.26,\n'
-                                                                                                                                            '    '
-                                                                                                                                            '"Country": '
-                                                                                                                                            '"United '
-                                                                                                                                            'States",\n'
-                                                                                                                                            '    '
-                                                                                                                                            '"Currency": '
-                                                                                                                                            '"USD",\n'
-                                                                                                                                            '    '
-                                                                                                                                            '"Description": '
-                                                                                                                                            '"Apple '
-                                                                                                                                            'Inc. '
-                                                                                                                                            'designs, '
-                                                                                                                                            'manufactures, '
-                                                                                                                                            'and '
-                                                                                                                                            'mar...',
                                                                                                                      'tool_name': 'get_fundamentals',
-                                                                                                                     'tool_args': {   'ticker': 'AAPL',
-                                                                                                                                      'curr_date': '2026-07-24'}}]},
+                                                                                                                     'captured_at': '2026-07-24T15:58:58.456296+00:00'}]},
                                                                    'technical_report': {   'content': '### '
                                                                                                       '1. '
                                                                                                       'Executive '
@@ -5901,10 +2692,6 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                               'model': 'o3-mini-2025-01-31',
                                                                                                               'deep_think': 'o3-mini-2025-01-31',
                                                                                                               'quick_think': 'gpt-4o-mini-2024-07-18'},
-                                                                                           'input_tokens': 15536,
-                                                                                           'output_tokens': 2441,
-                                                                                           'total_tokens': 17977,
-                                                                                           'cost_usd': 0.063251,
                                                                                            'resources': [   {   'type': 'deterministic_events',
                                                                                                                 'ticker': 'AAPL',
                                                                                                                 'description': 'Deterministic '
@@ -5913,107 +2700,8 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                                'for '
                                                                                                                                'AAPL',
                                                                                                                 'tool_name': 'get_events',
-                                                                                                                'tool_input': {   'ticker': 'AAPL',
-                                                                                                                                  'lookback_days': 10},
-                                                                                                                'tool_output': '# '
-                                                                                                                               'Events '
-                                                                                                                               'for '
-                                                                                                                               'AAPL\n'
-                                                                                                                               'Event '
-                                                                                                                               'score: '
-                                                                                                                               '6.5\n'
-                                                                                                                               'Event '
-                                                                                                                               'count: '
-                                                                                                                               '2\n'
-                                                                                                                               'Dominant '
-                                                                                                                               'events: '
-                                                                                                                               'rsi_bearish_divergence, '
-                                                                                                                               'earnings_upcoming\n'
-                                                                                                                               '\n'
-                                                                                                                               '## '
-                                                                                                                               'Active '
-                                                                                                                               'events\n'
-                                                                                                                               '1. '
-                                                                                                                               'earnings_upcoming '
-                                                                                                                               '| '
-                                                                                                                               'domain=fundamental '
-                                                                                                                               '| '
-                                                                                                                               'strength=high '
-                                                                                                                               '| '
-                                                                                                                               'detected_on=2026-07-30\n'
-                                                                                                                               '   '
-                                                                                                                               'Description: '
-                                                                                                                               'The '
-                                                                                                                               'company '
-                                                                                                                               'has '
-                                                                                                                               'an '
-                                                                                                                               'upcoming '
-                                                                                                                               'earnings '
-                                                                                                                               'report '
-                                                                                                                               'within '
-                                                                                                                               'the '
-                                                                                                                               'monitored '
-                                                                                                                               'forward '
-                                                                                                                               'window.\n'
-                                                                                                                               '   '
-                                                                                                                               'Trigger: '
-                                                                                                                               'metric=6, '
-                                                                                                                               'threshold=30\n'
-                                                                                                                               '   '
-                                                                                                                               'Metadata: '
-                                                                                                                               'days_until=6, '
-                                                                                                                               'event_date=2026-07-30, '
-                                                                                                                               'eps_esti...',
-                                                                                                                'tool_output_preview': '# '
-                                                                                                                                       'Events '
-                                                                                                                                       'for '
-                                                                                                                                       'AAPL\n'
-                                                                                                                                       'Event '
-                                                                                                                                       'score: '
-                                                                                                                                       '6.5\n'
-                                                                                                                                       'Event '
-                                                                                                                                       'count: '
-                                                                                                                                       '2\n'
-                                                                                                                                       'Dominant '
-                                                                                                                                       'events: '
-                                                                                                                                       'rsi_bearish_divergence, '
-                                                                                                                                       'earnings_upcoming\n'
-                                                                                                                                       '\n'
-                                                                                                                                       '## '
-                                                                                                                                       'Active '
-                                                                                                                                       'events\n'
-                                                                                                                                       '1. '
-                                                                                                                                       'earnings_upcoming '
-                                                                                                                                       '| '
-                                                                                                                                       'domain=fundamental '
-                                                                                                                                       '| '
-                                                                                                                                       'strength=high '
-                                                                                                                                       '| '
-                                                                                                                                       'detected_on=2026-07-30\n'
-                                                                                                                                       '   '
-                                                                                                                                       'Description: '
-                                                                                                                                       'The '
-                                                                                                                                       'company '
-                                                                                                                                       'has '
-                                                                                                                                       'an '
-                                                                                                                                       'upcoming '
-                                                                                                                                       'earnings '
-                                                                                                                                       'report '
-                                                                                                                                       'within '
-                                                                                                                                       'the '
-                                                                                                                                       'monitored '
-                                                                                                                                       'forward '
-                                                                                                                                       'window.\n'
-                                                                                                                                       '   '
-                                                                                                                                       'Trigger: '
-                                                                                                                                       'metric=6, '
-                                                                                                                                       'threshold=30\n'
-                                                                                                                                       '   '
-                                                                                                                                       'Metadata: '
-                                                                                                                                       'days_until=6, '
-                                                                                                                                       'event_date=2026-07-30, '
-                                                                                                                                       'eps_esti...',
-                                                                                                                'captured_at': '2026-07-24T15:58:58.174479+00:00'},
+                                                                                                                'captured_at': '2026-07-24T15:58:58.174479+00:00',
+                                                                                                                'tool_input': {   'ticker': 'AAPL'}},
                                                                                                             {   'type': 'market_quote',
                                                                                                                 'ticker': 'AAPL',
                                                                                                                 'description': 'Quote '
@@ -6021,77 +2709,12 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                                'for '
                                                                                                                                'AAPL',
                                                                                                                 'tool_name': 'get_ticker_quote',
-                                                                                                                'tool_input': {   'symbol': 'AAPL'},
-                                                                                                                'tool_output': {   'ticker': 'AAPL',
-                                                                                                                                   'current_price': 333.05,
-                                                                                                                                   'daily_change': 11.39,
-                                                                                                                                   'daily_change_percent': 3.54,
-                                                                                                                                   'bid_price': 318.0,
-                                                                                                                                   'ask_price': 333.19,
-                                                                                                                                   'bid_size': 2,
-                                                                                                                                   'ask_size': 6,
-                                                                                                                                   'volume': 18282697,
-                                                                                                                                   'previous_close': 321.66,
-                                                                                                                                   'day_high': 333.64,
-                                                                                                                                   'day_low': 321.62,
-                                                                                                                                   'fifty_two_week_high': 334.99,
-                                                                                                                                   'fifty_two_week_low': 201.5,
-                                                                                                                                   'market_status': 'OPEN',
-                                                                                                                                   'last_update_time': '2026-07-24T18:58:32.662777',
-                                                                                                                                   'currency': 'USD'},
-                                                                                                                'tool_output_preview': '{\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"ask_price": '
-                                                                                                                                       '333.19,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"ask_size": '
-                                                                                                                                       '6,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"bid_price": '
-                                                                                                                                       '318.0,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"bid_size": '
-                                                                                                                                       '2,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"currency": '
-                                                                                                                                       '"USD",\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"current_price": '
-                                                                                                                                       '333.05,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"daily_change": '
-                                                                                                                                       '11.39,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"daily_change_percent": '
-                                                                                                                                       '3.54,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"day_high": '
-                                                                                                                                       '333.64,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"day_low": '
-                                                                                                                                       '321.62,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"fifty_two_week_high": '
-                                                                                                                                       '334.99,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"fifty_two_week_low": '
-                                                                                                                                       '201.5,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"last_update_time": '
-                                                                                                                                       '"2026-07-24T18:58:32.662777",\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"market_status": '
-                                                                                                                                       '"OPEN",\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"previous_close": '
-                                                                                                                                       '321.66,\n'
-                                                                                                                                       '...',
-                                                                                                                'captured_at': '2026-07-24T15:58:58.177260+00:00'}],
+                                                                                                                'captured_at': '2026-07-24T15:58:58.177260+00:00',
+                                                                                                                'tool_input': {   }}],
                                                                                            'agent_steps': [   {   'agent': 'Technical '
                                                                                                                            'Analyst',
                                                                                                                   'phase': 'analysis',
                                                                                                                   'kind': 'llm_decision',
-                                                                                                                  'captured_at': '2026-07-24T15:58:58.170569+00:00',
                                                                                                                   'report_key': 'technical_report',
                                                                                                                   'iteration': 1,
                                                                                                                   'status': 'tool_calls_requested',
@@ -6101,81 +2724,19 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                              '8 '
                                                                                                                              'tool '
                                                                                                                              'call(s)',
-                                                                                                                  'message_preview': '',
-                                                                                                                  'tool_calls': [   {   'id': 'call_vqcpJfM47TD0KEhkCSew2k9W',
-                                                                                                                                        'name': 'get_events',
-                                                                                                                                        'args': {   'ticker': 'AAPL',
-                                                                                                                                                    'lookback_days': 10}},
-                                                                                                                                    {   'id': 'call_Tec8MiATzIpvA56Nz8YSxRZK',
-                                                                                                                                        'name': 'get_ticker_quote',
-                                                                                                                                        'args': {   'symbol': 'AAPL'}}],
-                                                                                                                  'usage': {   'input_tokens': 3431,
-                                                                                                                               'output_tokens': 241,
-                                                                                                                               'total_tokens': 3672,
-                                                                                                                               'cost_usd': 0.010988}},
+                                                                                                                  'captured_at': '2026-07-24T15:58:58.170569+00:00'},
                                                                                                               {   'agent': 'Technical '
                                                                                                                            'Analyst',
                                                                                                                   'phase': 'analysis',
                                                                                                                   'kind': 'tool_result',
-                                                                                                                  'captured_at': '2026-07-24T15:58:58.174494+00:00',
                                                                                                                   'report_key': 'technical_report',
                                                                                                                   'iteration': 1,
                                                                                                                   'status': 'completed',
                                                                                                                   'summary': 'get_events '
                                                                                                                              'returned '
                                                                                                                              'successfully',
-                                                                                                                  'observation_preview': '# '
-                                                                                                                                         'Events '
-                                                                                                                                         'for '
-                                                                                                                                         'AAPL\n'
-                                                                                                                                         'Event '
-                                                                                                                                         'score: '
-                                                                                                                                         '6.5\n'
-                                                                                                                                         'Event '
-                                                                                                                                         'count: '
-                                                                                                                                         '2\n'
-                                                                                                                                         'Dominant '
-                                                                                                                                         'events: '
-                                                                                                                                         'rsi_bearish_divergence, '
-                                                                                                                                         'earnings_upcoming\n'
-                                                                                                                                         '\n'
-                                                                                                                                         '## '
-                                                                                                                                         'Active '
-                                                                                                                                         'events\n'
-                                                                                                                                         '1. '
-                                                                                                                                         'earnings_upcoming '
-                                                                                                                                         '| '
-                                                                                                                                         'domain=fundamental '
-                                                                                                                                         '| '
-                                                                                                                                         'strength=high '
-                                                                                                                                         '| '
-                                                                                                                                         'detected_on=2026-07-30\n'
-                                                                                                                                         '   '
-                                                                                                                                         'Description: '
-                                                                                                                                         'The '
-                                                                                                                                         'company '
-                                                                                                                                         'has '
-                                                                                                                                         'an '
-                                                                                                                                         'upcoming '
-                                                                                                                                         'earnings '
-                                                                                                                                         'report '
-                                                                                                                                         'within '
-                                                                                                                                         'the '
-                                                                                                                                         'monitored '
-                                                                                                                                         'forward '
-                                                                                                                                         'window.\n'
-                                                                                                                                         '   '
-                                                                                                                                         'Trigger: '
-                                                                                                                                         'metric=6, '
-                                                                                                                                         'threshold=30\n'
-                                                                                                                                         '   '
-                                                                                                                                         'Metadata: '
-                                                                                                                                         'days_until=6, '
-                                                                                                                                         'event_date=2026-07-30, '
-                                                                                                                                         'eps_esti...',
                                                                                                                   'tool_name': 'get_events',
-                                                                                                                  'tool_args': {   'ticker': 'AAPL',
-                                                                                                                                   'lookback_days': 10}}]},
+                                                                                                                  'captured_at': '2026-07-24T15:58:58.174494+00:00'}]},
                                                                    'sec_report': {   'content': '### '
                                                                                                 '1. '
                                                                                                 'Filing '
@@ -6295,178 +2856,24 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                         'model': 'o3-mini-2025-01-31',
                                                                                                         'deep_think': 'o3-mini-2025-01-31',
                                                                                                         'quick_think': 'gpt-4o-mini-2024-07-18'},
-                                                                                     'input_tokens': 23030,
-                                                                                     'output_tokens': 2989,
-                                                                                     'total_tokens': 26019,
-                                                                                     'cost_usd': 0.087465,
                                                                                      'resources': [   {   'type': 'sec_filing',
                                                                                                           'ticker': 'AAPL',
                                                                                                           'description': 'SEC '
                                                                                                                          'EDGAR '
                                                                                                                          'filing',
                                                                                                           'tool_name': 'get_edgar_filing_content',
-                                                                                                          'tool_input': {   'ticker': 'AAPL',
-                                                                                                                            'form': '10-K'},
-                                                                                                          'tool_output': '## '
-                                                                                                                         '10-K '
-                                                                                                                         'filed '
-                                                                                                                         '2025-10-31\n'
-                                                                                                                         '\n'
-                                                                                                                         '### '
-                                                                                                                         'Risk '
-                                                                                                                         'Factors\n'
-                                                                                                                         'The '
-                                                                                                                         'following '
-                                                                                                                         'summarizes '
-                                                                                                                         'factors '
-                                                                                                                         'that '
-                                                                                                                         'could '
-                                                                                                                         'have '
-                                                                                                                         'a '
-                                                                                                                         'material '
-                                                                                                                         'adverse '
-                                                                                                                         'effect '
-                                                                                                                         'on '
-                                                                                                                         'the '
-                                                                                                                         'Company’s '
-                                                                                                                         'business, '
-                                                                                                                         'reputation, '
-                                                                                                                         'results '
-                                                                                                                         'of '
-                                                                                                                         'operations, '
-                                                                                                                         'financial '
-                                                                                                                         'condition '
-                                                                                                                         'and '
-                                                                                                                         'stock '
-                                                                                                                         'price. '
-                                                                                                                         'The '
-                                                                                                                         'Company '
-                                                                                                                         'may '
-                                                                                                                         'not '
-                                                                                                                         'be '
-                                                                                                                         'able '
-                                                                                                                         'to '
-                                                                                                                         'accurately '
-                                                                                                                         'predict, '
-                                                                                                                         'control '
-                                                                                                                         'or '
-                                                                                                                         'mitigate '
-                                                                                                                         'these '
-                                                                                                                         'risks. '
-                                                                                                                         'Statements '
-                                                                                                                         'in '
-                                                                                                                         'this '
-                                                                                                                         'section '
-                                                                                                                         'are '
-                                                                                                                         'based '
-                                                                                                                         'on '
-                                                                                                                         'the '
-                                                                                                                         'Company’s '
-                                                                                                                         'beliefs '
-                                                                                                                         'and '
-                                                                                                                         'opinions '
-                                                                                                                         'regarding '
-                                                                                                                         'matters '
-                                                                                                                         'that '
-                                                                                                                         'c...',
-                                                                                                          'tool_output_preview': '## '
-                                                                                                                                 '10-K '
-                                                                                                                                 'filed '
-                                                                                                                                 '2025-10-31\n'
-                                                                                                                                 '\n'
-                                                                                                                                 '### '
-                                                                                                                                 'Risk '
-                                                                                                                                 'Factors\n'
-                                                                                                                                 'The '
-                                                                                                                                 'following '
-                                                                                                                                 'summarizes '
-                                                                                                                                 'factors '
-                                                                                                                                 'that '
-                                                                                                                                 'could '
-                                                                                                                                 'have '
-                                                                                                                                 'a '
-                                                                                                                                 'material '
-                                                                                                                                 'adverse '
-                                                                                                                                 'effect '
-                                                                                                                                 'on '
-                                                                                                                                 'the '
-                                                                                                                                 'Company’s '
-                                                                                                                                 'business, '
-                                                                                                                                 'reputation, '
-                                                                                                                                 'results '
-                                                                                                                                 'of '
-                                                                                                                                 'operations, '
-                                                                                                                                 'financial '
-                                                                                                                                 'condition '
-                                                                                                                                 'and '
-                                                                                                                                 'stock '
-                                                                                                                                 'price. '
-                                                                                                                                 'The '
-                                                                                                                                 'Company '
-                                                                                                                                 'may '
-                                                                                                                                 'not '
-                                                                                                                                 'be '
-                                                                                                                                 'able '
-                                                                                                                                 'to '
-                                                                                                                                 'accurately '
-                                                                                                                                 'predict, '
-                                                                                                                                 'control '
-                                                                                                                                 'or '
-                                                                                                                                 'mitigate '
-                                                                                                                                 'these '
-                                                                                                                                 'risks. '
-                                                                                                                                 'Statements '
-                                                                                                                                 'in '
-                                                                                                                                 'this '
-                                                                                                                                 'section '
-                                                                                                                                 'are '
-                                                                                                                                 'based '
-                                                                                                                                 'on '
-                                                                                                                                 'the '
-                                                                                                                                 'Company’s '
-                                                                                                                                 'beliefs '
-                                                                                                                                 'and '
-                                                                                                                                 'opinions '
-                                                                                                                                 'regarding '
-                                                                                                                                 'matters '
-                                                                                                                                 'that '
-                                                                                                                                 'c...',
-                                                                                                          'captured_at': '2026-07-24T15:59:27.889897+00:00'},
+                                                                                                          'captured_at': '2026-07-24T15:59:27.889897+00:00',
+                                                                                                          'tool_input': {   'ticker': 'AAPL'}},
                                                                                                       {   'type': 'tool',
                                                                                                           'ticker': 'AAPL',
                                                                                                           'description': 'extract_competitors',
                                                                                                           'tool_name': 'extract_competitors',
-                                                                                                          'tool_input': {   'ticker': 'AAPL'},
-                                                                                                          'tool_output': {   'total_matches': 0,
-                                                                                                                             'signals': [   ],
-                                                                                                                             'summary': 'No '
-                                                                                                                                        'competitor '
-                                                                                                                                        'signals '
-                                                                                                                                        'found '
-                                                                                                                                        'in '
-                                                                                                                                        'filing.'},
-                                                                                                          'tool_output_preview': '{\n'
-                                                                                                                                 '  '
-                                                                                                                                 '"signals": '
-                                                                                                                                 '[],\n'
-                                                                                                                                 '  '
-                                                                                                                                 '"summary": '
-                                                                                                                                 '"No '
-                                                                                                                                 'competitor '
-                                                                                                                                 'signals '
-                                                                                                                                 'found '
-                                                                                                                                 'in '
-                                                                                                                                 'filing.",\n'
-                                                                                                                                 '  '
-                                                                                                                                 '"total_matches": '
-                                                                                                                                 '0\n'
-                                                                                                                                 '}',
-                                                                                                          'captured_at': '2026-07-24T15:59:30.107129+00:00'}],
+                                                                                                          'captured_at': '2026-07-24T15:59:30.107129+00:00',
+                                                                                                          'tool_input': {   'ticker': 'AAPL'}}],
                                                                                      'agent_steps': [   {   'agent': 'SEC '
                                                                                                                      'Analyst',
                                                                                                             'phase': 'analysis',
                                                                                                             'kind': 'llm_decision',
-                                                                                                            'captured_at': '2026-07-24T15:58:58.007459+00:00',
                                                                                                             'report_key': 'sec_report',
                                                                                                             'iteration': 1,
                                                                                                             'status': 'tool_calls_requested',
@@ -6476,94 +2883,19 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                        '5 '
                                                                                                                        'tool '
                                                                                                                        'call(s)',
-                                                                                                            'message_preview': '',
-                                                                                                            'tool_calls': [   {   'id': 'call_WQ8VuE62iVeEH0kLOxG4H7hw',
-                                                                                                                                  'name': 'get_edgar_filing_content',
-                                                                                                                                  'args': {   'ticker': 'AAPL',
-                                                                                                                                              'form': '10-K'}},
-                                                                                                                              {   'id': 'call_juZR6x5QrRPEF8P0dKiV0bnf',
-                                                                                                                                  'name': 'extract_competitors',
-                                                                                                                                  'args': {   'ticker': 'AAPL'}}],
-                                                                                                            'usage': {   'input_tokens': 4230,
-                                                                                                                         'output_tokens': 111,
-                                                                                                                         'total_tokens': 4341,
-                                                                                                                         'cost_usd': 0.011685}},
+                                                                                                            'captured_at': '2026-07-24T15:58:58.007459+00:00'},
                                                                                                         {   'agent': 'SEC '
                                                                                                                      'Analyst',
                                                                                                             'phase': 'analysis',
                                                                                                             'kind': 'tool_result',
-                                                                                                            'captured_at': '2026-07-24T15:59:27.889925+00:00',
                                                                                                             'report_key': 'sec_report',
                                                                                                             'iteration': 1,
                                                                                                             'status': 'completed',
                                                                                                             'summary': 'get_edgar_filing_content '
                                                                                                                        'returned '
                                                                                                                        'successfully',
-                                                                                                            'observation_preview': '## '
-                                                                                                                                   '10-K '
-                                                                                                                                   'filed '
-                                                                                                                                   '2025-10-31\n'
-                                                                                                                                   '\n'
-                                                                                                                                   '### '
-                                                                                                                                   'Risk '
-                                                                                                                                   'Factors\n'
-                                                                                                                                   'The '
-                                                                                                                                   'following '
-                                                                                                                                   'summarizes '
-                                                                                                                                   'factors '
-                                                                                                                                   'that '
-                                                                                                                                   'could '
-                                                                                                                                   'have '
-                                                                                                                                   'a '
-                                                                                                                                   'material '
-                                                                                                                                   'adverse '
-                                                                                                                                   'effect '
-                                                                                                                                   'on '
-                                                                                                                                   'the '
-                                                                                                                                   'Company’s '
-                                                                                                                                   'business, '
-                                                                                                                                   'reputation, '
-                                                                                                                                   'results '
-                                                                                                                                   'of '
-                                                                                                                                   'operations, '
-                                                                                                                                   'financial '
-                                                                                                                                   'condition '
-                                                                                                                                   'and '
-                                                                                                                                   'stock '
-                                                                                                                                   'price. '
-                                                                                                                                   'The '
-                                                                                                                                   'Company '
-                                                                                                                                   'may '
-                                                                                                                                   'not '
-                                                                                                                                   'be '
-                                                                                                                                   'able '
-                                                                                                                                   'to '
-                                                                                                                                   'accurately '
-                                                                                                                                   'predict, '
-                                                                                                                                   'control '
-                                                                                                                                   'or '
-                                                                                                                                   'mitigate '
-                                                                                                                                   'these '
-                                                                                                                                   'risks. '
-                                                                                                                                   'Statements '
-                                                                                                                                   'in '
-                                                                                                                                   'this '
-                                                                                                                                   'section '
-                                                                                                                                   'are '
-                                                                                                                                   'based '
-                                                                                                                                   'on '
-                                                                                                                                   'the '
-                                                                                                                                   'Company’s '
-                                                                                                                                   'beliefs '
-                                                                                                                                   'and '
-                                                                                                                                   'opinions '
-                                                                                                                                   'regarding '
-                                                                                                                                   'matters '
-                                                                                                                                   'that '
-                                                                                                                                   'c...',
                                                                                                             'tool_name': 'get_edgar_filing_content',
-                                                                                                            'tool_args': {   'ticker': 'AAPL',
-                                                                                                                             'form': '10-K'}}]},
+                                                                                                            'captured_at': '2026-07-24T15:59:27.889925+00:00'}]},
                                                                    'valuation_report': {   'content': '## '
                                                                                                       'Executive '
                                                                                                       'Summary\n'
@@ -6675,10 +3007,6 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                               'model': 'o3-mini-2025-01-31',
                                                                                                               'deep_think': 'o3-mini-2025-01-31',
                                                                                                               'quick_think': 'gpt-4o-mini-2024-07-18'},
-                                                                                           'input_tokens': 52154,
-                                                                                           'output_tokens': 4496,
-                                                                                           'total_tokens': 56650,
-                                                                                           'cost_usd': 0.175345,
                                                                                            'fair_value_bear': 175.23787031738334,
                                                                                            'fair_value_base': 248.14030207309577,
                                                                                            'fair_value_bull': 343.5934704308229,
@@ -6711,107 +3039,8 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                                'for '
                                                                                                                                'AAPL',
                                                                                                                 'tool_name': 'get_events',
-                                                                                                                'tool_input': {   'ticker': 'AAPL',
-                                                                                                                                  'lookback_days': 10},
-                                                                                                                'tool_output': '# '
-                                                                                                                               'Events '
-                                                                                                                               'for '
-                                                                                                                               'AAPL\n'
-                                                                                                                               'Event '
-                                                                                                                               'score: '
-                                                                                                                               '6.5\n'
-                                                                                                                               'Event '
-                                                                                                                               'count: '
-                                                                                                                               '2\n'
-                                                                                                                               'Dominant '
-                                                                                                                               'events: '
-                                                                                                                               'rsi_bearish_divergence, '
-                                                                                                                               'earnings_upcoming\n'
-                                                                                                                               '\n'
-                                                                                                                               '## '
-                                                                                                                               'Active '
-                                                                                                                               'events\n'
-                                                                                                                               '1. '
-                                                                                                                               'earnings_upcoming '
-                                                                                                                               '| '
-                                                                                                                               'domain=fundamental '
-                                                                                                                               '| '
-                                                                                                                               'strength=high '
-                                                                                                                               '| '
-                                                                                                                               'detected_on=2026-07-30\n'
-                                                                                                                               '   '
-                                                                                                                               'Description: '
-                                                                                                                               'The '
-                                                                                                                               'company '
-                                                                                                                               'has '
-                                                                                                                               'an '
-                                                                                                                               'upcoming '
-                                                                                                                               'earnings '
-                                                                                                                               'report '
-                                                                                                                               'within '
-                                                                                                                               'the '
-                                                                                                                               'monitored '
-                                                                                                                               'forward '
-                                                                                                                               'window.\n'
-                                                                                                                               '   '
-                                                                                                                               'Trigger: '
-                                                                                                                               'metric=6, '
-                                                                                                                               'threshold=30\n'
-                                                                                                                               '   '
-                                                                                                                               'Metadata: '
-                                                                                                                               'days_until=6, '
-                                                                                                                               'event_date=2026-07-30, '
-                                                                                                                               'eps_esti...',
-                                                                                                                'tool_output_preview': '# '
-                                                                                                                                       'Events '
-                                                                                                                                       'for '
-                                                                                                                                       'AAPL\n'
-                                                                                                                                       'Event '
-                                                                                                                                       'score: '
-                                                                                                                                       '6.5\n'
-                                                                                                                                       'Event '
-                                                                                                                                       'count: '
-                                                                                                                                       '2\n'
-                                                                                                                                       'Dominant '
-                                                                                                                                       'events: '
-                                                                                                                                       'rsi_bearish_divergence, '
-                                                                                                                                       'earnings_upcoming\n'
-                                                                                                                                       '\n'
-                                                                                                                                       '## '
-                                                                                                                                       'Active '
-                                                                                                                                       'events\n'
-                                                                                                                                       '1. '
-                                                                                                                                       'earnings_upcoming '
-                                                                                                                                       '| '
-                                                                                                                                       'domain=fundamental '
-                                                                                                                                       '| '
-                                                                                                                                       'strength=high '
-                                                                                                                                       '| '
-                                                                                                                                       'detected_on=2026-07-30\n'
-                                                                                                                                       '   '
-                                                                                                                                       'Description: '
-                                                                                                                                       'The '
-                                                                                                                                       'company '
-                                                                                                                                       'has '
-                                                                                                                                       'an '
-                                                                                                                                       'upcoming '
-                                                                                                                                       'earnings '
-                                                                                                                                       'report '
-                                                                                                                                       'within '
-                                                                                                                                       'the '
-                                                                                                                                       'monitored '
-                                                                                                                                       'forward '
-                                                                                                                                       'window.\n'
-                                                                                                                                       '   '
-                                                                                                                                       'Trigger: '
-                                                                                                                                       'metric=6, '
-                                                                                                                                       'threshold=30\n'
-                                                                                                                                       '   '
-                                                                                                                                       'Metadata: '
-                                                                                                                                       'days_until=6, '
-                                                                                                                                       'event_date=2026-07-30, '
-                                                                                                                                       'eps_esti...',
-                                                                                                                'captured_at': '2026-07-24T15:58:59.333625+00:00'},
+                                                                                                                'captured_at': '2026-07-24T15:58:59.333625+00:00',
+                                                                                                                'tool_input': {   'ticker': 'AAPL'}},
                                                                                                             {   'type': 'market_quote',
                                                                                                                 'ticker': 'AAPL',
                                                                                                                 'description': 'Quote '
@@ -6819,77 +3048,12 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                                'for '
                                                                                                                                'AAPL',
                                                                                                                 'tool_name': 'get_ticker_quote',
-                                                                                                                'tool_input': {   'symbol': 'AAPL'},
-                                                                                                                'tool_output': {   'ticker': 'AAPL',
-                                                                                                                                   'current_price': 333.05,
-                                                                                                                                   'daily_change': 11.39,
-                                                                                                                                   'daily_change_percent': 3.54,
-                                                                                                                                   'bid_price': 318.0,
-                                                                                                                                   'ask_price': 333.19,
-                                                                                                                                   'bid_size': 2,
-                                                                                                                                   'ask_size': 6,
-                                                                                                                                   'volume': 18282697,
-                                                                                                                                   'previous_close': 321.66,
-                                                                                                                                   'day_high': 333.64,
-                                                                                                                                   'day_low': 321.62,
-                                                                                                                                   'fifty_two_week_high': 334.99,
-                                                                                                                                   'fifty_two_week_low': 201.5,
-                                                                                                                                   'market_status': 'OPEN',
-                                                                                                                                   'last_update_time': '2026-07-24T18:58:32.662777',
-                                                                                                                                   'currency': 'USD'},
-                                                                                                                'tool_output_preview': '{\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"ask_price": '
-                                                                                                                                       '333.19,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"ask_size": '
-                                                                                                                                       '6,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"bid_price": '
-                                                                                                                                       '318.0,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"bid_size": '
-                                                                                                                                       '2,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"currency": '
-                                                                                                                                       '"USD",\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"current_price": '
-                                                                                                                                       '333.05,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"daily_change": '
-                                                                                                                                       '11.39,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"daily_change_percent": '
-                                                                                                                                       '3.54,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"day_high": '
-                                                                                                                                       '333.64,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"day_low": '
-                                                                                                                                       '321.62,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"fifty_two_week_high": '
-                                                                                                                                       '334.99,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"fifty_two_week_low": '
-                                                                                                                                       '201.5,\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"last_update_time": '
-                                                                                                                                       '"2026-07-24T18:58:32.662777",\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"market_status": '
-                                                                                                                                       '"OPEN",\n'
-                                                                                                                                       '  '
-                                                                                                                                       '"previous_close": '
-                                                                                                                                       '321.66,\n'
-                                                                                                                                       '...',
-                                                                                                                'captured_at': '2026-07-24T15:58:59.336982+00:00'}],
+                                                                                                                'captured_at': '2026-07-24T15:58:59.336982+00:00',
+                                                                                                                'tool_input': {   }}],
                                                                                            'agent_steps': [   {   'agent': 'Valuation '
                                                                                                                            'Analyst',
                                                                                                                   'phase': 'analysis',
                                                                                                                   'kind': 'llm_decision',
-                                                                                                                  'captured_at': '2026-07-24T15:58:59.329549+00:00',
                                                                                                                   'report_key': 'valuation_report',
                                                                                                                   'iteration': 1,
                                                                                                                   'status': 'tool_calls_requested',
@@ -6899,81 +3063,19 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                              '8 '
                                                                                                                              'tool '
                                                                                                                              'call(s)',
-                                                                                                                  'message_preview': '',
-                                                                                                                  'tool_calls': [   {   'id': 'call_SdCnIIFAzYB3PJMUpiOvsECK',
-                                                                                                                                        'name': 'get_events',
-                                                                                                                                        'args': {   'ticker': 'AAPL',
-                                                                                                                                                    'lookback_days': 10}},
-                                                                                                                                    {   'id': 'call_3vQAdrm797vfFeIZOoWMIKnw',
-                                                                                                                                        'name': 'get_ticker_quote',
-                                                                                                                                        'args': {   'symbol': 'AAPL'}}],
-                                                                                                                  'usage': {   'input_tokens': 9301,
-                                                                                                                               'output_tokens': 154,
-                                                                                                                               'total_tokens': 9455,
-                                                                                                                               'cost_usd': 0.024793}},
+                                                                                                                  'captured_at': '2026-07-24T15:58:59.329549+00:00'},
                                                                                                               {   'agent': 'Valuation '
                                                                                                                            'Analyst',
                                                                                                                   'phase': 'analysis',
                                                                                                                   'kind': 'tool_result',
-                                                                                                                  'captured_at': '2026-07-24T15:58:59.333637+00:00',
                                                                                                                   'report_key': 'valuation_report',
                                                                                                                   'iteration': 1,
                                                                                                                   'status': 'completed',
                                                                                                                   'summary': 'get_events '
                                                                                                                              'returned '
                                                                                                                              'successfully',
-                                                                                                                  'observation_preview': '# '
-                                                                                                                                         'Events '
-                                                                                                                                         'for '
-                                                                                                                                         'AAPL\n'
-                                                                                                                                         'Event '
-                                                                                                                                         'score: '
-                                                                                                                                         '6.5\n'
-                                                                                                                                         'Event '
-                                                                                                                                         'count: '
-                                                                                                                                         '2\n'
-                                                                                                                                         'Dominant '
-                                                                                                                                         'events: '
-                                                                                                                                         'rsi_bearish_divergence, '
-                                                                                                                                         'earnings_upcoming\n'
-                                                                                                                                         '\n'
-                                                                                                                                         '## '
-                                                                                                                                         'Active '
-                                                                                                                                         'events\n'
-                                                                                                                                         '1. '
-                                                                                                                                         'earnings_upcoming '
-                                                                                                                                         '| '
-                                                                                                                                         'domain=fundamental '
-                                                                                                                                         '| '
-                                                                                                                                         'strength=high '
-                                                                                                                                         '| '
-                                                                                                                                         'detected_on=2026-07-30\n'
-                                                                                                                                         '   '
-                                                                                                                                         'Description: '
-                                                                                                                                         'The '
-                                                                                                                                         'company '
-                                                                                                                                         'has '
-                                                                                                                                         'an '
-                                                                                                                                         'upcoming '
-                                                                                                                                         'earnings '
-                                                                                                                                         'report '
-                                                                                                                                         'within '
-                                                                                                                                         'the '
-                                                                                                                                         'monitored '
-                                                                                                                                         'forward '
-                                                                                                                                         'window.\n'
-                                                                                                                                         '   '
-                                                                                                                                         'Trigger: '
-                                                                                                                                         'metric=6, '
-                                                                                                                                         'threshold=30\n'
-                                                                                                                                         '   '
-                                                                                                                                         'Metadata: '
-                                                                                                                                         'days_until=6, '
-                                                                                                                                         'event_date=2026-07-30, '
-                                                                                                                                         'eps_esti...',
                                                                                                                   'tool_name': 'get_events',
-                                                                                                                  'tool_args': {   'ticker': 'AAPL',
-                                                                                                                                   'lookback_days': 10}}]},
+                                                                                                                  'captured_at': '2026-07-24T15:58:59.333637+00:00'}]},
                                                                    'investment_plan': {   'content': '## '
                                                                                                      'Investment '
                                                                                                      'Plan '
@@ -7073,10 +3175,6 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                              'model': 'o3-mini-2025-01-31',
                                                                                                              'deep_think': 'o3-mini-2025-01-31',
                                                                                                              'quick_think': 'gpt-4o-mini-2024-07-18'},
-                                                                                          'input_tokens': 6942,
-                                                                                          'output_tokens': 2199,
-                                                                                          'total_tokens': 9141,
-                                                                                          'cost_usd': 0.017312,
                                                                                           'bull_viewpoint': [   'Apple’s '
                                                                                                                 'robust '
                                                                                                                 'revenue '
@@ -7160,72 +3258,8 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                               'for '
                                                                                                                               'AAPL',
                                                                                                                'tool_name': 'get_ticker_quote',
-                                                                                                               'tool_input': {   'symbol': 'AAPL'},
-                                                                                                               'tool_output': {   'ticker': 'AAPL',
-                                                                                                                                  'current_price': 333.05,
-                                                                                                                                  'daily_change': 11.39,
-                                                                                                                                  'daily_change_percent': 3.54,
-                                                                                                                                  'bid_price': 318.0,
-                                                                                                                                  'ask_price': 333.19,
-                                                                                                                                  'bid_size': 2,
-                                                                                                                                  'ask_size': 6,
-                                                                                                                                  'volume': 18282697,
-                                                                                                                                  'previous_close': 321.66,
-                                                                                                                                  'day_high': 333.64,
-                                                                                                                                  'day_low': 321.62,
-                                                                                                                                  'fifty_two_week_high': 334.99,
-                                                                                                                                  'fifty_two_week_low': 201.5,
-                                                                                                                                  'market_status': 'OPEN',
-                                                                                                                                  'last_update_time': '2026-07-24T18:58:32.662777',
-                                                                                                                                  'currency': 'USD'},
-                                                                                                               'tool_output_preview': '{\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"ask_price": '
-                                                                                                                                      '333.19,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"ask_size": '
-                                                                                                                                      '6,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"bid_price": '
-                                                                                                                                      '318.0,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"bid_size": '
-                                                                                                                                      '2,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"currency": '
-                                                                                                                                      '"USD",\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"current_price": '
-                                                                                                                                      '333.05,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"daily_change": '
-                                                                                                                                      '11.39,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"daily_change_percent": '
-                                                                                                                                      '3.54,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"day_high": '
-                                                                                                                                      '333.64,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"day_low": '
-                                                                                                                                      '321.62,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"fifty_two_week_high": '
-                                                                                                                                      '334.99,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"fifty_two_week_low": '
-                                                                                                                                      '201.5,\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"last_update_time": '
-                                                                                                                                      '"2026-07-24T18:58:32.662777",\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"market_status": '
-                                                                                                                                      '"OPEN",\n'
-                                                                                                                                      '  '
-                                                                                                                                      '"previous_close": '
-                                                                                                                                      '321.66,\n'
-                                                                                                                                      '...',
-                                                                                                               'captured_at': '2026-07-24T15:58:58.670265+00:00'},
+                                                                                                               'captured_at': '2026-07-24T15:58:58.670265+00:00',
+                                                                                                               'tool_input': {   }},
                                                                                                            {   'type': 'deterministic_events',
                                                                                                                'ticker': 'AAPL',
                                                                                                                'description': 'Deterministic '
@@ -7234,112 +3268,12 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                               'for '
                                                                                                                               'AAPL',
                                                                                                                'tool_name': 'get_events',
-                                                                                                               'tool_input': {   'ticker': 'AAPL',
-                                                                                                                                 'lookback_days': 10},
-                                                                                                               'tool_output': '# '
-                                                                                                                              'Events '
-                                                                                                                              'for '
-                                                                                                                              'AAPL\n'
-                                                                                                                              'Event '
-                                                                                                                              'score: '
-                                                                                                                              '6.5\n'
-                                                                                                                              'Event '
-                                                                                                                              'count: '
-                                                                                                                              '2\n'
-                                                                                                                              'Dominant '
-                                                                                                                              'events: '
-                                                                                                                              'rsi_bearish_divergence, '
-                                                                                                                              'earnings_upcoming\n'
-                                                                                                                              '\n'
-                                                                                                                              '## '
-                                                                                                                              'Active '
-                                                                                                                              'events\n'
-                                                                                                                              '1. '
-                                                                                                                              'earnings_upcoming '
-                                                                                                                              '| '
-                                                                                                                              'domain=fundamental '
-                                                                                                                              '| '
-                                                                                                                              'strength=high '
-                                                                                                                              '| '
-                                                                                                                              'detected_on=2026-07-30\n'
-                                                                                                                              '   '
-                                                                                                                              'Description: '
-                                                                                                                              'The '
-                                                                                                                              'company '
-                                                                                                                              'has '
-                                                                                                                              'an '
-                                                                                                                              'upcoming '
-                                                                                                                              'earnings '
-                                                                                                                              'report '
-                                                                                                                              'within '
-                                                                                                                              'the '
-                                                                                                                              'monitored '
-                                                                                                                              'forward '
-                                                                                                                              'window.\n'
-                                                                                                                              '   '
-                                                                                                                              'Trigger: '
-                                                                                                                              'metric=6, '
-                                                                                                                              'threshold=30\n'
-                                                                                                                              '   '
-                                                                                                                              'Metadata: '
-                                                                                                                              'days_until=6, '
-                                                                                                                              'event_date=2026-07-30, '
-                                                                                                                              'eps_esti...',
-                                                                                                               'tool_output_preview': '# '
-                                                                                                                                      'Events '
-                                                                                                                                      'for '
-                                                                                                                                      'AAPL\n'
-                                                                                                                                      'Event '
-                                                                                                                                      'score: '
-                                                                                                                                      '6.5\n'
-                                                                                                                                      'Event '
-                                                                                                                                      'count: '
-                                                                                                                                      '2\n'
-                                                                                                                                      'Dominant '
-                                                                                                                                      'events: '
-                                                                                                                                      'rsi_bearish_divergence, '
-                                                                                                                                      'earnings_upcoming\n'
-                                                                                                                                      '\n'
-                                                                                                                                      '## '
-                                                                                                                                      'Active '
-                                                                                                                                      'events\n'
-                                                                                                                                      '1. '
-                                                                                                                                      'earnings_upcoming '
-                                                                                                                                      '| '
-                                                                                                                                      'domain=fundamental '
-                                                                                                                                      '| '
-                                                                                                                                      'strength=high '
-                                                                                                                                      '| '
-                                                                                                                                      'detected_on=2026-07-30\n'
-                                                                                                                                      '   '
-                                                                                                                                      'Description: '
-                                                                                                                                      'The '
-                                                                                                                                      'company '
-                                                                                                                                      'has '
-                                                                                                                                      'an '
-                                                                                                                                      'upcoming '
-                                                                                                                                      'earnings '
-                                                                                                                                      'report '
-                                                                                                                                      'within '
-                                                                                                                                      'the '
-                                                                                                                                      'monitored '
-                                                                                                                                      'forward '
-                                                                                                                                      'window.\n'
-                                                                                                                                      '   '
-                                                                                                                                      'Trigger: '
-                                                                                                                                      'metric=6, '
-                                                                                                                                      'threshold=30\n'
-                                                                                                                                      '   '
-                                                                                                                                      'Metadata: '
-                                                                                                                                      'days_until=6, '
-                                                                                                                                      'event_date=2026-07-30, '
-                                                                                                                                      'eps_esti...',
-                                                                                                               'captured_at': '2026-07-24T15:58:58.773212+00:00'}],
+                                                                                                               'captured_at': '2026-07-24T15:58:58.773212+00:00',
+                                                                                                               'tool_input': {   'ticker': 'AAPL'}}],
                                                                                           'agent_steps': [   {   'agent': 'Bull '
                                                                                                                           'Researcher',
                                                                                                                  'phase': 'investment_debate',
                                                                                                                  'kind': 'debate_turn',
-                                                                                                                 'captured_at': '2026-07-24T16:01:09.081702+00:00',
                                                                                                                  'report_key': 'investment_plan',
                                                                                                                  'round_number': 1,
                                                                                                                  'status': 'completed',
@@ -7349,64 +3283,7 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                             'a '
                                                                                                                             'debate '
                                                                                                                             'turn',
-                                                                                                                 'message_preview': 'You '
-                                                                                                                                    'are '
-                                                                                                                                    'a '
-                                                                                                                                    'Bull '
-                                                                                                                                    'Analyst '
-                                                                                                                                    'advocating '
-                                                                                                                                    'for '
-                                                                                                                                    'investing '
-                                                                                                                                    'in '
-                                                                                                                                    'the '
-                                                                                                                                    'stock. '
-                                                                                                                                    'Your '
-                                                                                                                                    'task '
-                                                                                                                                    'is '
-                                                                                                                                    'to '
-                                                                                                                                    'build '
-                                                                                                                                    'a '
-                                                                                                                                    'strong, '
-                                                                                                                                    'evidence-based '
-                                                                                                                                    'case '
-                                                                                                                                    'emphasizing '
-                                                                                                                                    'growth '
-                                                                                                                                    'potential, '
-                                                                                                                                    'competitive '
-                                                                                                                                    'advantages, '
-                                                                                                                                    'and '
-                                                                                                                                    'positive '
-                                                                                                                                    'market '
-                                                                                                                                    'indicators. '
-                                                                                                                                    'Leverage '
-                                                                                                                                    'the '
-                                                                                                                                    'provided '
-                                                                                                                                    'research '
-                                                                                                                                    'and '
-                                                                                                                                    'data '
-                                                                                                                                    'to '
-                                                                                                                                    'address '
-                                                                                                                                    'concerns '
-                                                                                                                                    'and '
-                                                                                                                                    'counter '
-                                                                                                                                    'bearish '
-                                                                                                                                    'arguments '
-                                                                                                                                    'effectively.\n'
-                                                                                                                                    '\n'
-                                                                                                                                    'Key '
-                                                                                                                                    'points '
-                                                                                                                                    'to '
-                                                                                                                                    'focus '
-                                                                                                                                    'on:\n'
-                                                                                                                                    '- '
-                                                                                                                                    'Growth '
-                                                                                                                                    'Potential: '
-                                                                                                                                    'Highlight '
-                                                                                                                                    'the '
-                                                                                                                                    "company's "
-                                                                                                                                    'market '
-                                                                                                                                    'opportunities, '
-                                                                                                                                    'revenu...',
+                                                                                                                 'captured_at': '2026-07-24T16:01:09.081702+00:00',
                                                                                                                  'output_preview': 'Bull '
                                                                                                                                    'Analyst: '
                                                                                                                                    'Absolutely, '
@@ -7470,16 +3347,11 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                                    '$4.84 '
                                                                                                                                    'trillion. '
                                                                                                                                    'The '
-                                                                                                                                   'comp...',
-                                                                                                                 'usage': {   'input_tokens': 4151,
-                                                                                                                              'output_tokens': 864,
-                                                                                                                              'total_tokens': 5015,
-                                                                                                                              'cost_usd': 0.019017}},
+                                                                                                                                   'comp...'},
                                                                                                              {   'agent': 'Bear '
                                                                                                                           'Researcher',
                                                                                                                  'phase': 'investment_debate',
                                                                                                                  'kind': 'debate_turn',
-                                                                                                                 'captured_at': '2026-07-24T16:01:17.221601+00:00',
                                                                                                                  'report_key': 'investment_plan',
                                                                                                                  'round_number': 2,
                                                                                                                  'status': 'completed',
@@ -7489,66 +3361,7 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                             'a '
                                                                                                                             'debate '
                                                                                                                             'turn',
-                                                                                                                 'message_preview': 'You '
-                                                                                                                                    'are '
-                                                                                                                                    'a '
-                                                                                                                                    'Bear '
-                                                                                                                                    'Analyst '
-                                                                                                                                    'making '
-                                                                                                                                    'the '
-                                                                                                                                    'case '
-                                                                                                                                    'against '
-                                                                                                                                    'investing '
-                                                                                                                                    'in '
-                                                                                                                                    'the '
-                                                                                                                                    'stock. '
-                                                                                                                                    'Your '
-                                                                                                                                    'goal '
-                                                                                                                                    'is '
-                                                                                                                                    'to '
-                                                                                                                                    'present '
-                                                                                                                                    'a '
-                                                                                                                                    'well-reasoned '
-                                                                                                                                    'argument '
-                                                                                                                                    'emphasizing '
-                                                                                                                                    'risks, '
-                                                                                                                                    'challenges, '
-                                                                                                                                    'and '
-                                                                                                                                    'negative '
-                                                                                                                                    'indicators. '
-                                                                                                                                    'Leverage '
-                                                                                                                                    'the '
-                                                                                                                                    'provided '
-                                                                                                                                    'research '
-                                                                                                                                    'and '
-                                                                                                                                    'data '
-                                                                                                                                    'to '
-                                                                                                                                    'highlight '
-                                                                                                                                    'potential '
-                                                                                                                                    'downsides '
-                                                                                                                                    'and '
-                                                                                                                                    'counter '
-                                                                                                                                    'bullish '
-                                                                                                                                    'arguments '
-                                                                                                                                    'effectively.\n'
-                                                                                                                                    '\n'
-                                                                                                                                    'Key '
-                                                                                                                                    'points '
-                                                                                                                                    'to '
-                                                                                                                                    'focus '
-                                                                                                                                    'on:\n'
-                                                                                                                                    '\n'
-                                                                                                                                    '- '
-                                                                                                                                    'Risks '
-                                                                                                                                    'and '
-                                                                                                                                    'Challenges: '
-                                                                                                                                    'Highlight '
-                                                                                                                                    'factors '
-                                                                                                                                    'like '
-                                                                                                                                    'market '
-                                                                                                                                    'saturation, '
-                                                                                                                                    'financial '
-                                                                                                                                    'instab...',
+                                                                                                                 'captured_at': '2026-07-24T16:01:17.221601+00:00',
                                                                                                                  'output_preview': 'Bear '
                                                                                                                                    'Analyst: '
                                                                                                                                    'Absolutely, '
@@ -7609,11 +3422,7 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                                    'the '
                                                                                                                                    'current '
                                                                                                                                    'economic '
-                                                                                                                                   'l...',
-                                                                                                                 'usage': {   'input_tokens': 5900,
-                                                                                                                              'output_tokens': 848,
-                                                                                                                              'total_tokens': 6748,
-                                                                                                                              'cost_usd': 0.02323}}]},
+                                                                                                                                   'l...'}]},
                                                                    'trader_investment_plan': {   'content': 'Based '
                                                                                                             'on '
                                                                                                             'the '
@@ -7717,10 +3526,6 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                     'model': 'o3-mini-2025-01-31',
                                                                                                                     'deep_think': 'o3-mini-2025-01-31',
                                                                                                                     'quick_think': 'gpt-4o-mini-2024-07-18'},
-                                                                                                 'input_tokens': 2903,
-                                                                                                 'output_tokens': 391,
-                                                                                                 'total_tokens': 3294,
-                                                                                                 'cost_usd': 0.011168,
                                                                                                  'tps_plan': '{\n'
                                                                                                              '  '
                                                                                                              '"instrument": '
@@ -7799,72 +3604,8 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                                      'for '
                                                                                                                                      'AAPL',
                                                                                                                       'tool_name': 'get_ticker_quote',
-                                                                                                                      'tool_input': {   'symbol': 'AAPL'},
-                                                                                                                      'tool_output': {   'ticker': 'AAPL',
-                                                                                                                                         'current_price': 333.05,
-                                                                                                                                         'daily_change': 11.39,
-                                                                                                                                         'daily_change_percent': 3.54,
-                                                                                                                                         'bid_price': 318.0,
-                                                                                                                                         'ask_price': 333.19,
-                                                                                                                                         'bid_size': 2,
-                                                                                                                                         'ask_size': 6,
-                                                                                                                                         'volume': 18282697,
-                                                                                                                                         'previous_close': 321.66,
-                                                                                                                                         'day_high': 333.64,
-                                                                                                                                         'day_low': 321.62,
-                                                                                                                                         'fifty_two_week_high': 334.99,
-                                                                                                                                         'fifty_two_week_low': 201.5,
-                                                                                                                                         'market_status': 'OPEN',
-                                                                                                                                         'last_update_time': '2026-07-24T18:58:32.662777',
-                                                                                                                                         'currency': 'USD'},
-                                                                                                                      'tool_output_preview': '{\n'
-                                                                                                                                             '  '
-                                                                                                                                             '"ask_price": '
-                                                                                                                                             '333.19,\n'
-                                                                                                                                             '  '
-                                                                                                                                             '"ask_size": '
-                                                                                                                                             '6,\n'
-                                                                                                                                             '  '
-                                                                                                                                             '"bid_price": '
-                                                                                                                                             '318.0,\n'
-                                                                                                                                             '  '
-                                                                                                                                             '"bid_size": '
-                                                                                                                                             '2,\n'
-                                                                                                                                             '  '
-                                                                                                                                             '"currency": '
-                                                                                                                                             '"USD",\n'
-                                                                                                                                             '  '
-                                                                                                                                             '"current_price": '
-                                                                                                                                             '333.05,\n'
-                                                                                                                                             '  '
-                                                                                                                                             '"daily_change": '
-                                                                                                                                             '11.39,\n'
-                                                                                                                                             '  '
-                                                                                                                                             '"daily_change_percent": '
-                                                                                                                                             '3.54,\n'
-                                                                                                                                             '  '
-                                                                                                                                             '"day_high": '
-                                                                                                                                             '333.64,\n'
-                                                                                                                                             '  '
-                                                                                                                                             '"day_low": '
-                                                                                                                                             '321.62,\n'
-                                                                                                                                             '  '
-                                                                                                                                             '"fifty_two_week_high": '
-                                                                                                                                             '334.99,\n'
-                                                                                                                                             '  '
-                                                                                                                                             '"fifty_two_week_low": '
-                                                                                                                                             '201.5,\n'
-                                                                                                                                             '  '
-                                                                                                                                             '"last_update_time": '
-                                                                                                                                             '"2026-07-24T18:58:32.662777",\n'
-                                                                                                                                             '  '
-                                                                                                                                             '"market_status": '
-                                                                                                                                             '"OPEN",\n'
-                                                                                                                                             '  '
-                                                                                                                                             '"previous_close": '
-                                                                                                                                             '321.66,\n'
-                                                                                                                                             '...',
-                                                                                                                      'captured_at': '2026-07-24T15:58:58.670265+00:00'},
+                                                                                                                      'captured_at': '2026-07-24T15:58:58.670265+00:00',
+                                                                                                                      'tool_input': {   }},
                                                                                                                   {   'type': 'deterministic_events',
                                                                                                                       'ticker': 'AAPL',
                                                                                                                       'description': 'Deterministic '
@@ -7873,111 +3614,11 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                                      'for '
                                                                                                                                      'AAPL',
                                                                                                                       'tool_name': 'get_events',
-                                                                                                                      'tool_input': {   'ticker': 'AAPL',
-                                                                                                                                        'lookback_days': 10},
-                                                                                                                      'tool_output': '# '
-                                                                                                                                     'Events '
-                                                                                                                                     'for '
-                                                                                                                                     'AAPL\n'
-                                                                                                                                     'Event '
-                                                                                                                                     'score: '
-                                                                                                                                     '6.5\n'
-                                                                                                                                     'Event '
-                                                                                                                                     'count: '
-                                                                                                                                     '2\n'
-                                                                                                                                     'Dominant '
-                                                                                                                                     'events: '
-                                                                                                                                     'rsi_bearish_divergence, '
-                                                                                                                                     'earnings_upcoming\n'
-                                                                                                                                     '\n'
-                                                                                                                                     '## '
-                                                                                                                                     'Active '
-                                                                                                                                     'events\n'
-                                                                                                                                     '1. '
-                                                                                                                                     'earnings_upcoming '
-                                                                                                                                     '| '
-                                                                                                                                     'domain=fundamental '
-                                                                                                                                     '| '
-                                                                                                                                     'strength=high '
-                                                                                                                                     '| '
-                                                                                                                                     'detected_on=2026-07-30\n'
-                                                                                                                                     '   '
-                                                                                                                                     'Description: '
-                                                                                                                                     'The '
-                                                                                                                                     'company '
-                                                                                                                                     'has '
-                                                                                                                                     'an '
-                                                                                                                                     'upcoming '
-                                                                                                                                     'earnings '
-                                                                                                                                     'report '
-                                                                                                                                     'within '
-                                                                                                                                     'the '
-                                                                                                                                     'monitored '
-                                                                                                                                     'forward '
-                                                                                                                                     'window.\n'
-                                                                                                                                     '   '
-                                                                                                                                     'Trigger: '
-                                                                                                                                     'metric=6, '
-                                                                                                                                     'threshold=30\n'
-                                                                                                                                     '   '
-                                                                                                                                     'Metadata: '
-                                                                                                                                     'days_until=6, '
-                                                                                                                                     'event_date=2026-07-30, '
-                                                                                                                                     'eps_esti...',
-                                                                                                                      'tool_output_preview': '# '
-                                                                                                                                             'Events '
-                                                                                                                                             'for '
-                                                                                                                                             'AAPL\n'
-                                                                                                                                             'Event '
-                                                                                                                                             'score: '
-                                                                                                                                             '6.5\n'
-                                                                                                                                             'Event '
-                                                                                                                                             'count: '
-                                                                                                                                             '2\n'
-                                                                                                                                             'Dominant '
-                                                                                                                                             'events: '
-                                                                                                                                             'rsi_bearish_divergence, '
-                                                                                                                                             'earnings_upcoming\n'
-                                                                                                                                             '\n'
-                                                                                                                                             '## '
-                                                                                                                                             'Active '
-                                                                                                                                             'events\n'
-                                                                                                                                             '1. '
-                                                                                                                                             'earnings_upcoming '
-                                                                                                                                             '| '
-                                                                                                                                             'domain=fundamental '
-                                                                                                                                             '| '
-                                                                                                                                             'strength=high '
-                                                                                                                                             '| '
-                                                                                                                                             'detected_on=2026-07-30\n'
-                                                                                                                                             '   '
-                                                                                                                                             'Description: '
-                                                                                                                                             'The '
-                                                                                                                                             'company '
-                                                                                                                                             'has '
-                                                                                                                                             'an '
-                                                                                                                                             'upcoming '
-                                                                                                                                             'earnings '
-                                                                                                                                             'report '
-                                                                                                                                             'within '
-                                                                                                                                             'the '
-                                                                                                                                             'monitored '
-                                                                                                                                             'forward '
-                                                                                                                                             'window.\n'
-                                                                                                                                             '   '
-                                                                                                                                             'Trigger: '
-                                                                                                                                             'metric=6, '
-                                                                                                                                             'threshold=30\n'
-                                                                                                                                             '   '
-                                                                                                                                             'Metadata: '
-                                                                                                                                             'days_until=6, '
-                                                                                                                                             'event_date=2026-07-30, '
-                                                                                                                                             'eps_esti...',
-                                                                                                                      'captured_at': '2026-07-24T15:58:58.773212+00:00'}],
+                                                                                                                      'captured_at': '2026-07-24T15:58:58.773212+00:00',
+                                                                                                                      'tool_input': {   'ticker': 'AAPL'}}],
                                                                                                  'agent_steps': [   {   'agent': 'Trader',
                                                                                                                         'phase': 'trade_execution',
                                                                                                                         'kind': 'report_synthesis',
-                                                                                                                        'captured_at': '2026-07-24T16:02:41.520465+00:00',
                                                                                                                         'report_key': 'trader_investment_plan',
                                                                                                                         'status': 'completed',
                                                                                                                         'summary': 'Trader '
@@ -7990,6 +3631,7 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                                    'actionable '
                                                                                                                                    'trade '
                                                                                                                                    'plan',
+                                                                                                                        'captured_at': '2026-07-24T16:02:41.520465+00:00',
                                                                                                                         'output_preview': 'Based '
                                                                                                                                           'on '
                                                                                                                                           'the '
@@ -8049,110 +3691,6 @@ EXAMPLES: Dict[str, Any] = {   'quote': {   'ticker': 'AAPL',
                                                                                                                                           'the '
                                                                                                                                           'stock '
                                                                                                                                           'trading '
-                                                                                                                                          'ne...',
-                                                                                                                        'usage': {   'input_tokens': 2903,
-                                                                                                                                     'output_tokens': 391,
-                                                                                                                                     'total_tokens': 3294,
-                                                                                                                                     'cost_usd': 0.011168},
-                                                                                                                        'extra': {   'recommendation': 'BUY',
-                                                                                                                                     'tps_plan': '{\n'
-                                                                                                                                                 '  '
-                                                                                                                                                 '"instrument": '
-                                                                                                                                                 '"AAPL",\n'
-                                                                                                                                                 '  '
-                                                                                                                                                 '"timeframe": '
-                                                                                                                                                 '"1D",\n'
-                                                                                                                                                 '  '
-                                                                                                                                                 '"side": '
-                                                                                                                                                 '"long",\n'
-                                                                                                                                                 '  '
-                                                                                                                                                 '"entry": '
-                                                                                                                                                 '{\n'
-                                                                                                                                                 '    '
-                                                                                                                                                 '"near": '
-                                                                                                                                                 '"333.05 '
-                                                                                                                                                 '±1%",\n'
-                                                                                                                                                 '    '
-                                                                                                                                                 '"scale": '
-                                                                                                                                                 '"100",\n'
-                                                                                                                                                 '    '
-                                                                                                                                                 '"confirm": '
-                                                                                                                                                 '[\n'
-                                                                                                                                                 '      '
-                                                                                                                                                 '"close '
-                                                                                                                                                 '> '
-                                                                                                                                                 '330 '
-                                                                                                                                                 'for '
-                                                                                                                                                 '3 '
-                                                                                                                                                 'consecutive '
-                                                                                                                                                 'days",\n'
-                                                                                                                                                 '      '
-                                                                                                                                                 '"RSI '
-                                                                                                                                                 '< '
-                                                                                                                                                 '70"\n'
-                                                                                                                                                 '    '
-                                                                                                                                                 ']\n'
-                                                                                                                                                 '  '
-                                                                                                                                                 '},\n'
-                                                                                                                                                 '  '
-                                                                                                                                                 '"risk": '
-                                                                                                                                                 '{\n'
-                                                                                                                                                 '    '
-                                                                                                                                                 '"max_loss": '
-                                                                                                                                                 '"1%",\n'
-                                                                                                                                                 '    '
-                                                                                                                                                 '"stop": '
-                                                                                                                                                 '329.0,\n'
-                                                                                                                                                 '    '
-                                                                                                                                                 '"max_position": '
-                                                                                                                                                 '"5% '
-                                                                                                                                                 'of '
-                                                                                                                                                 'portfolio '
-                                                                                                                                                 'allocation '
-                                                                                                                                                 'for '
-                                                                                                                                                 'AAPL.",\n'
-                                                                                                                                                 '    '
-                                                                                                                                                 '"invalidate": '
-                                                                                                                                                 '"close '
-                                                                                                                                                 '< '
-                                                                                                                                                 '330 '
-                                                                                                                                                 'for '
-                                                                                                                                                 '2 '
-                                                                                                                                                 'days '
-                                                                                                                                                 '-> '
-                                                                                                                                                 'exit."\n'
-                                                                                                                                                 '  '
-                                                                                                                                                 '},\n'
-                                                                                                                                                 '  '
-                                                                                                                                                 '"take_profit": '
-                                                                                                                                                 '...',
-                                                                                                                                     'key_takeaways': [   "AAPL's "
-                                                                                                                                                          'strong '
-                                                                                                                                                          'fundamentals '
-                                                                                                                                                          'support '
-                                                                                                                                                          'a '
-                                                                                                                                                          'bullish '
-                                                                                                                                                          'long-term '
-                                                                                                                                                          'outlook '
-                                                                                                                                                          'despite '
-                                                                                                                                                          'short-term '
-                                                                                                                                                          'technical '
-                                                                                                                                                          'risks.',
-                                                                                                                                                          'The '
-                                                                                                                                                          'upcoming '
-                                                                                                                                                          'earnings '
-                                                                                                                                                          'report '
-                                                                                                                                                          'is '
-                                                                                                                                                          'a '
-                                                                                                                                                          'critical '
-                                                                                                                                                          'catalyst '
-                                                                                                                                                          'that '
-                                                                                                                                                          'could '
-                                                                                                                                                          'influence '
-                                                                                                                                                          'stock '
-                                                                                                                                                          'performance '
-                                                                                                                                                          'significantly.'],
-                                                                                                                                     'current_price': 333.05,
-                                                                                                                                     'tps_sanity_warnings': None}}]}},
+                                                                                                                                          'ne...'}]}},
                                                     'share_url': 'http://localhost:5173/r/gAAAAABqkW0Q-yxSN87GhVKUnSwQvdECgtCHZklqNYU_4vZSDztIZNXkAfPSuh3cwXV9I67x6CVSwAwo6ZqZYU3nYiFnI-cwfA=='}},
                          '_captured': '2026-08-28'}}
