@@ -7,6 +7,7 @@ optional tools, and returns structured updates to the workflow state.
 
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
@@ -44,14 +45,24 @@ def _invoke_with_timeout(chain: Any, messages: list, timeout_seconds: int = 180)
     Raises:
         FuturesTimeoutError: If the operation times out
     """
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(chain.invoke, messages)
+    # submit() does not carry ContextVars into the worker thread, so without
+    # copy_context() the brief's usage tracker (runner._brief_usage_var, added to LLM
+    # calls through register_configure_hook) never saw the per-ticker calls, and the
+    # brief's cost looked known while leaving them out.
+    ctx = contextvars.copy_context()
+    # No `with` block: leaving it calls shutdown(wait=True), which waits for the hung
+    # call (the LLM client's own timeout is 600 s), so the limit never gave up. The
+    # abandoned thread may still finish later; that is accepted.
+    executor = ThreadPoolExecutor(max_workers=1)
+    try:
+        future = executor.submit(ctx.run, chain.invoke, messages)
         try:
-            result = future.result(timeout=timeout_seconds)
-            return result
+            return future.result(timeout=timeout_seconds)
         except FuturesTimeoutError:
-            logger.error("LLM invocation timed out after %d seconds", timeout_seconds)
+            logger.error("LLM invocation timed out after %s seconds", timeout_seconds)
             raise
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
 
 
 EARNINGS_UNAVAILABLE_NOTE = (
