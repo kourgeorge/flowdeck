@@ -166,12 +166,8 @@ def _public_important_events(events: Any, shown: List[str]) -> List[Any]:
 
 def _resolve_ticker(db: Session, ex: Execution) -> Dict[str, Any]:
     """Build shared response for execution_type=ticker (stock analysis run)."""
-    # A failed or still-running run has only some analyst sections and no final
-    # decision, and a failed one may already be refunded. Shown publicly it
-    # would look like a finished report, so it answers exactly like a missing
-    # one (same 404, same detail) and the link reveals nothing about the run.
-    if ex.status != "completed":
-        raise HTTPException(status_code=404, detail="Report not found")
+    # Callers must have checked ex.status == "completed" first; see
+    # _build_shared_response.
     gw = get_data_gateway()
     reports = gw.get_reports_with_scores(ex.id, execution_type="ticker")
     if not reports:
@@ -311,6 +307,16 @@ def _build_shared_response(execution_id: int) -> Dict[str, Any]:
     try:
         ex = db.query(Execution).filter(Execution.id == execution_id).first()
         if not ex:
+            raise HTTPException(status_code=404, detail="Report not found")
+
+        # A failed or still-running ticker run has only some analyst sections
+        # and no final decision, and a failed one may already be refunded.
+        # Shown publicly it would look like a finished report, so it answers
+        # exactly like a missing one (same 404, same detail) and the link
+        # reveals nothing about the run. Checked here, on the real DB row,
+        # rather than in _resolve_ticker so the check cannot be skipped by a
+        # caller and no resolver has to remember it.
+        if ex.execution_type == "ticker" and ex.status != "completed":
             raise HTTPException(status_code=404, detail="Report not found")
 
         resolver = _SHARE_RESOLVERS.get(ex.execution_type)
