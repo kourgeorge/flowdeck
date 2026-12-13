@@ -7,6 +7,8 @@ from typing import Any, Dict, List, Optional
 from collections import defaultdict
 import statistics
 
+from ai_engine.processing.numbers import to_finite_float
+
 logger = logging.getLogger(__name__)
 
 
@@ -43,7 +45,7 @@ class PortfolioRiskProfile:
         self.concentration_risk: Dict[str, Any] = {}
         self.correlation_clusters: List[List[str]] = []
         self.volatility_metrics: Dict[str, float] = {}
-        self.beta_analysis: Dict[str, float] = {}
+        self.beta_analysis: Dict[str, Any] = {}
         self.risk_warnings: List[str] = []
         self.risk_score: float = 0.0  # 0-100 scale
         # Tickers whose sector could not be found; left out of sector exposure,
@@ -72,9 +74,13 @@ class PortfolioRiskProfile:
 # (+30 risk points) and lumped unrelated stocks into one "moves together" cluster.
 _NO_SECTOR_VALUES = {"", "unknown", "n/a", "na", "none", "null", "-", "—"}
 
-# If more than this share of tickers has no sector, the sector picture is mostly
-# guesswork, so we say it is not available instead of scoring the few we know.
-_MAX_UNKNOWN_SECTOR_SHARE = 0.5
+# If more than this share of tickers has no sector (or no beta), the picture is
+# mostly guesswork, so we say it is not available instead of scoring the few we know.
+# Beta uses the same rule: during an info-service outage only TSLA (2.3) came back
+# for a 10-stock defensive portfolio, and it was reported as "130% more volatile".
+_MAX_UNKNOWN_SHARE = 0.5
+_MAX_UNKNOWN_SECTOR_SHARE = _MAX_UNKNOWN_SHARE
+_MAX_UNKNOWN_BETA_SHARE = _MAX_UNKNOWN_SHARE
 
 
 def _clean_sector(value: Any) -> Optional[str]:
@@ -209,74 +215,82 @@ def calculate_concentration_risk(
     }
 
 
+def _beta_in(report: Any) -> Optional[float]:
+    if not isinstance(report, dict):
+        return None
+    for key in ("beta", "Beta"):
+        beta = to_finite_float(report.get(key))
+        if beta is not None:
+            return beta
+    return None
+
+
+def _resolve_ticker_beta(ticker: str, existing_reports: Dict[str, Dict[str, Any]]) -> Optional[float]:
+    """Beta from the reports (preferred analysts first), then the info service. None if unusable."""
+    report_data = existing_reports.get(ticker.upper(), {}) or {}
+    reports = report_data.get("reports", {}) or {}
+    if not isinstance(reports, dict):
+        reports = {}
+
+    for key in ("technical_analyst", "fundamentals_analyst", "market_analyst"):
+        beta = _beta_in(reports.get(key))
+        if beta is not None:
+            return beta
+    for content in reports.values():
+        beta = _beta_in(content)
+        if beta is not None:
+            return beta
+
+    logger.info(f"Beta not found in reports for {ticker}, fetching from info service...")
+    beta = _beta_in(_fetch_extended_info_from_service(ticker) or {})
+    if beta is not None:
+        logger.info(f"Found beta for {ticker}: {beta}")
+    return beta
+
+
 def calculate_beta_analysis(
     tickers: List[str],
     existing_reports: Dict[str, Dict[str, Any]],
 ) -> Dict[str, Any]:
     """
-    Extract and analyze portfolio beta from existing reports.
-    Returns portfolio-level beta metrics.
+    Portfolio beta as the average of the stocks whose beta is known.
+
+    If more than half of the stocks have no usable beta, portfolio_beta is None:
+    averaging the one or two that came back says nothing about the portfolio.
+    beta_known / beta_unknown always say which stocks were used.
     """
-    betas = []
-    
+    betas: Dict[str, float] = {}
+    unknown: List[str] = []
     for ticker in tickers:
-        report_data = existing_reports.get(ticker.upper(), {})
-        reports = report_data.get("reports", {})
-        beta = None
-        
-        # Try multiple locations for beta data
-        # 1. technical_analyst report
-        if "technical_analyst" in reports:
-            technical = reports["technical_analyst"]
-            beta = technical.get("beta") or technical.get("Beta")
-        
-        # 2. fundamentals_analyst report
-        if beta is None and "fundamentals_analyst" in reports:
-            fundamentals = reports["fundamentals_analyst"]
-            beta = fundamentals.get("beta") or fundamentals.get("Beta")
-        
-        # 3. market_analyst report
-        if beta is None and "market_analyst" in reports:
-            market = reports["market_analyst"]
-            beta = market.get("beta") or market.get("Beta")
-        
-        # 4. Check any report for beta field
+        key = ticker.upper()
+        if key in betas or key in unknown:
+            continue
+        beta = _resolve_ticker_beta(ticker, existing_reports)
         if beta is None:
-            for report_content in reports.values():
-                if isinstance(report_content, dict):
-                    beta = report_content.get("beta") or report_content.get("Beta")
-                    if beta is not None:
-                        break
-        
-        # 5. Fallback: fetch directly from yfinance via info_fetcher
-        if beta is None:
-            logger.info(f"Beta not found in reports for {ticker}, fetching from yfinance...")
-            extended_info = _fetch_extended_info_from_service(ticker)
-            beta = extended_info.get("beta")
-            if beta is not None:
-                logger.info(f"Found beta for {ticker}: {beta}")
-        
-        if beta is not None and isinstance(beta, (int, float)):
-            betas.append(float(beta))
-    
-    if not betas:
-        return {
-            "portfolio_beta": None,
-            "high_beta_count": 0,
-            "low_beta_count": 0,
-        }
-    
-    avg_beta = statistics.mean(betas)
-    high_beta_count = sum(1 for b in betas if b > 1.2)
-    low_beta_count = sum(1 for b in betas if b < 0.8)
-    
-    return {
-        "portfolio_beta": round(avg_beta, 2),
-        "beta_std": round(statistics.stdev(betas), 2) if len(betas) > 1 else 0.0,
-        "high_beta_count": high_beta_count,
-        "low_beta_count": low_beta_count,
-        "beta_range": f"{min(betas):.2f} - {max(betas):.2f}",
+            unknown.append(key)
+        else:
+            betas[key] = beta
+
+    total = len(betas) + len(unknown)
+    result: Dict[str, Any] = {
+        "portfolio_beta": None,
+        "high_beta_count": 0,
+        "low_beta_count": 0,
+        "beta_known": list(betas),
+        "beta_unknown": unknown,
     }
+    if not betas or len(unknown) / total > _MAX_UNKNOWN_BETA_SHARE:
+        return result
+
+    values = list(betas.values())
+    result.update({
+        "portfolio_beta": round(statistics.mean(values), 2),
+        "beta_std": round(statistics.stdev(values), 2) if len(values) > 1 else 0.0,
+        "high_beta_count": sum(1 for b in values if b > 1.2),
+        "low_beta_count": sum(1 for b in values if b < 0.8),
+        "beta_range": f"{min(values):.2f} - {max(values):.2f}",
+    })
+    return result
 
 
 def identify_correlation_clusters(
@@ -339,10 +353,17 @@ def generate_risk_warnings(
             f"Consider diversification to reduce single-stock risk."
         )
     
-    # Beta warning
+    # Beta warning. With no portfolio beta (most stocks missing one) there is no
+    # beta warning at all; the summary prompt says why instead.
     beta_data = profile.beta_analysis
-    if beta_data.get("portfolio_beta"):
+    if beta_data.get("portfolio_beta") is not None:
         beta = beta_data["portfolio_beta"]
+        if beta_data.get("beta_unknown"):
+            warnings.append(
+                f"Beta unknown for: {', '.join(beta_data['beta_unknown'])}. "
+                f"Portfolio beta is the average of the other "
+                f"{len(beta_data.get('beta_known', []))} stocks."
+            )
         if beta > 1.3:
             warnings.append(
                 f"High portfolio beta ({beta:.2f}). Portfolio is {((beta - 1) * 100):.0f}% "
@@ -410,7 +431,7 @@ def calculate_risk_score(profile: PortfolioRiskProfile) -> float:
     
     # Beta risk (0-25 points)
     beta = profile.beta_analysis.get("portfolio_beta")
-    if beta:
+    if beta is not None:
         if beta > 1.5:
             score += 25
         elif beta > 1.3:
