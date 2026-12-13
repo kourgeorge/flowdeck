@@ -60,11 +60,11 @@ This guide walks you through deploying Flowdeck as a containerized application o
 
 Flowdeck on IBM Cloud consists of:
 
-- **Frontend**: React application served by Nginx (2+ replicas)
-- **Backend**: FastAPI Python application (2+ replicas)
+- **Frontend**: React application served by Nginx (2 or more replicas)
+- **Backend**: FastAPI Python application (1 replica, Recreate)
 - **Storage**: IBM Cloud Block Storage for persistent data
 - **Ingress**: IBM Cloud Load Balancer with SSL/TLS
-- **Auto-scaling**: Horizontal Pod Autoscaler for both services
+- **Auto-scaling**: Horizontal Pod Autoscaler for the frontend only
 - **Optional**: Redis for caching (can be added)
 
 ```
@@ -299,11 +299,15 @@ Adjust replicas and autoscaling:
 
 ```yaml
 # Manual scaling
-kubectl scale deployment flowdeck-backend --replicas=5 -n flowdeck
+kubectl scale deployment flowdeck-frontend --replicas=5 -n flowdeck
 
 # Autoscaling limits (edit HPA)
-kubectl edit hpa flowdeck-backend-hpa -n flowdeck
+kubectl edit hpa flowdeck-frontend-hpa -n flowdeck
 ```
+
+The backend stays at 1 replica. It takes a lock on its database, so a second
+copy would fail to start. To run more analyses at once, raise
+`FLOWDECK_ANALYSIS_WORKERS` (see "Analysis capacity" in [DEPLOYMENT.md](DEPLOYMENT.md)).
 
 ### Storage Configuration
 
