@@ -30,8 +30,11 @@ alerts across weekends and restarts. Research failures retry after 15 minutes, u
 three attempts; expired research leases can be reclaimed after two hours. Sending
 is persisted before calling the mail transport. Unconfirmed delivery is marked
 `delivery_unknown` and is not retried automatically, because a timeout can happen
-after successful delivery. Inspect provider logs before manually reconciling such
-records. Confirmed deliveries have status `sent` and a `sent_at` timestamp.
+after successful delivery; the same goes for an email API connection that drops after
+the request went out. Inspect provider logs before manually reconciling such
+records. Sends that surely failed before anything was sent (connection refused or
+timed out while connecting, or a rejection from the mail server or API) are marked
+`failed` and retried like research failures. Confirmed deliveries have status `sent` and a `sent_at` timestamp.
 
 Deployment: the new table is additive and created by the existing `init_db()` startup
 path. The existing email credentials and LLM configuration are used. Set

@@ -536,12 +536,50 @@ def _api_send_each(
         payload = {"to": [email], "subject": subject, "text": text_body, "html": html_body}
         try:
             r = requests.post(url, headers=headers, json=payload, timeout=15)
+            # A non-2xx answer means AgentMail read the request and refused it, so
+            # nothing went out and a retry is safe.
             outcomes[email] = SENT if r.status_code in (200, 201) else FAILED
+        except requests.ConnectTimeout:
+            # Must come before Timeout (it is a subclass): we never connected.
+            outcomes[email] = FAILED
         except requests.Timeout:
             outcomes[email] = UNKNOWN
+        except requests.ConnectionError as exc:
+            # AgentMail can read the whole body and then hang up, which requests
+            # also reports as ConnectionError. Since T-349 FAILED watchlist rows are
+            # retried, so only a connection that never opened counts as failed;
+            # otherwise users got the same morning email 2-3 times.
+            outcomes[email] = FAILED if _never_connected(exc) else UNKNOWN
         except Exception:
             outcomes[email] = FAILED
     return outcomes
+
+
+def _never_connected(exc: BaseException) -> bool:
+    """True if a requests ConnectionError came from failing to open the socket.
+
+    urllib3 reports refused connections and DNS failures as NewConnectionError
+    (NameResolutionError is a subclass), wrapped in MaxRetryError.reason inside
+    the requests exception's args. A drop after connecting is a ProtocolError
+    instead (e.g. "Connection aborted", RemoteDisconnected).
+    """
+    from urllib3.exceptions import MaxRetryError, NewConnectionError
+
+    seen = set()
+    stack = [exc]
+    while stack:
+        e = stack.pop()
+        if e is None or id(e) in seen:
+            continue
+        seen.add(id(e))
+        if isinstance(e, NewConnectionError):
+            return True
+        if isinstance(e, MaxRetryError):
+            stack.append(e.reason)
+        stack.extend(a for a in getattr(e, "args", ()) if isinstance(a, BaseException))
+        stack.append(e.__cause__)
+        stack.append(e.__context__)
+    return False
 
 
 def _deliver(
