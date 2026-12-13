@@ -14,6 +14,7 @@ from api_docs import ERR_402, ERR_404_TICKER, is_valid_ticker, quote_provider_un
 from auth import get_current_user, get_current_admin_user, decode_token, token_issued_after_password_change
 from database import get_db, SessionLocal
 from models.db_models import User as UserModel
+from routers._public_report import public_live_fields, viewer_is_admin
 from services.analysis_service import AnalysisService
 from services.analysis_executor import AnalysisQueueFull
 from services import token_service
@@ -141,6 +142,9 @@ ws_router = APIRouter(tags=["Analyses"])
 # connect silently cut viewer A off, and A's disconnect leave B with nothing.
 active_connections: dict[str, set[WebSocket]] = {}
 _send_locks: dict[str, asyncio.Lock] = {}
+# Sockets opened by an admin. Everyone else gets frames cut down by
+# public_live_fields; a socket not listed here is treated as a normal user.
+_admin_sockets: set = set()
 
 # The loop that owns the sockets. Progress callbacks fire from analysis worker
 # threads (services/analysis_executor.py thread pool), where there is no loop; a
@@ -158,11 +162,16 @@ def remember_main_loop() -> None:
         pass
 
 
-def add_connection(run_id_key: str, websocket: WebSocket) -> None:
+def add_connection(run_id_key: str, websocket: WebSocket, is_admin: bool = False) -> None:
     active_connections.setdefault(run_id_key, set()).add(websocket)
+    if is_admin is True:
+        _admin_sockets.add(websocket)
+    else:
+        _admin_sockets.discard(websocket)
 
 
 def remove_connection(run_id_key: str, websocket: WebSocket) -> None:
+    _admin_sockets.discard(websocket)
     sockets = active_connections.get(run_id_key)
     if not sockets:
         return
@@ -177,15 +186,48 @@ async def _send_to_viewers(run_id_key: str, messages: list[dict]) -> None:
     # without it a later progress frame could overtake an earlier one or land
     # after `completed`.
     lock = _send_locks.setdefault(run_id_key, asyncio.Lock())
+    public_messages = [public_frame(m) for m in messages]
     async with lock:
         for websocket in list(active_connections.get(run_id_key, ())):
-            for message in messages:
+            frames = messages if websocket in _admin_sockets else public_messages
+            for message in frames:
                 try:
                     await websocket.send_json(message)
                 except Exception:
                     # A closed tab often surfaces here before the receive loop notices.
                     remove_connection(run_id_key, websocket)
                     break
+
+
+def public_frame(message: dict) -> dict:
+    """A WebSocket frame as a non-admin viewer may see it.
+
+    Any signed-in user can watch any run, and progress frames carry the raw
+    graph chunk, the live trace (prompts, tool inputs/outputs, usage) and raw
+    tool output in live_activities. Admins get the frame as built.
+    """
+    if isinstance(message, dict) and isinstance(message.get("data"), dict):
+        return {**message, "data": public_live_fields(message["data"])}
+    return message
+
+
+def status_for_viewer(status: dict, user: Any) -> dict:
+    return status if viewer_is_admin(user) else public_live_fields(status)
+
+
+def status_frame(status: dict, is_admin: bool) -> dict:
+    """The WebSocket `status` frame, sent on connect and in reply to get_status."""
+    data = {
+        "status": status.get("status"),
+        "ticker": status.get("ticker"),
+        "date": status.get("date"),
+        "agent_statuses": status.get("agent_statuses", {}),
+        "current_agent": status.get("current_agent"),
+        "current_agents": status.get("current_agents", []),
+        "live_activities": status.get("live_activities", []),
+        "live_trace": status.get("live_trace", []),
+    }
+    return {"type": "status", "data": data if is_admin else public_live_fields(data)}
 
 
 def broadcast_to_run(run_id_key: str, messages: list[dict]) -> None:
@@ -402,14 +444,14 @@ async def start_analysis(
 @router.get("/analyses/{analysis_run_id}/status")
 async def get_analysis_status(
     analysis_run_id: int,
-    _current_user=Depends(get_current_user),
+    current_user=Depends(get_current_user),
 ):
     """Get status of a running analysis. Requires authentication."""
     analysis_service = app_services.get_analysis_service()
     status = analysis_service.get_analysis_status(analysis_run_id)
     if not status:
         raise HTTPException(status_code=404, detail="Analysis not found")
-    return status
+    return status_for_viewer(status, current_user)
 
 
 @ws_router.websocket("/ws/analyses/{analysis_run_id}")
@@ -433,31 +475,20 @@ async def websocket_endpoint(websocket: WebSocket, analysis_run_id: str, token: 
         if not token_issued_after_password_change(user, token):
             await websocket.close(code=4001, reason="Invalid or expired token")
             return
+        is_admin = viewer_is_admin(user)
     finally:
         db.close()
 
     await websocket.accept()
     remember_main_loop()
-    add_connection(analysis_run_id, websocket)
+    add_connection(analysis_run_id, websocket, is_admin=is_admin)
 
     analysis_service = app_services.get_analysis_service()
     try:
         run_id_int = int(analysis_run_id)
         status = analysis_service.get_analysis_status(run_id_int)
         if status:
-            await websocket.send_json({
-                "type": "status",
-                "data": {
-                    "status": status["status"],
-                    "ticker": status["ticker"],
-                    "date": status["date"],
-                    "agent_statuses": status.get("agent_statuses", {}),
-                    "current_agent": status.get("current_agent"),
-                    "current_agents": status.get("current_agents", []),
-                    "live_activities": status.get("live_activities", []),
-                    "live_trace": status.get("live_trace", []),
-                }
-            })
+            await websocket.send_json(status_frame(status, is_admin))
 
         while True:
             try:
@@ -467,19 +498,7 @@ async def websocket_endpoint(websocket: WebSocket, analysis_run_id: str, token: 
                 elif data == "get_status":
                     status = analysis_service.get_analysis_status(run_id_int)
                     if status:
-                        await websocket.send_json({
-                            "type": "status",
-                            "data": {
-                                "status": status.get("status"),
-                                "ticker": status.get("ticker"),
-                                "date": status.get("date"),
-                                "agent_statuses": status.get("agent_statuses", {}),
-                                "current_agent": status.get("current_agent"),
-                                "current_agents": status.get("current_agents", []),
-                                "live_activities": status.get("live_activities", []),
-                                "live_trace": status.get("live_trace", []),
-                            }
-                        })
+                        await websocket.send_json(status_frame(status, is_admin))
                     else:
                         await websocket.send_json({
                             "type": "error",
