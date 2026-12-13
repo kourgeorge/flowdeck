@@ -7,7 +7,7 @@ from typing import Optional, List, Dict, Any
 
 from ai_engine.llm_usage import set_cost
 from ai_engine.tradingagents.agents.utils.trace_utils import sort_agent_steps
-from services.cost_facts import cost_unknown, known_cost
+from services.cost_facts import known_cost, unknown_call_count
 
 logger = logging.getLogger(__name__)
 
@@ -121,13 +121,7 @@ def aggregate_llm_usage_from_reports(execution_id: int, db: Optional[Any] = None
             # priced reports would store a partial sum in Usage metadata as if it were
             # the full price, so the total stays unknown and keeps the priced part apart.
             known_total += known_cost(metadata)
-            if cost_unknown(metadata):
-                # A hand-edited or legacy value like "x" must not crash the whole sum.
-                try:
-                    calls = int(metadata.get("unknown_cost_calls") or 1)
-                except (TypeError, ValueError):
-                    calls = 1
-                unknown_calls += max(calls, 1)
+            unknown_calls += unknown_call_count(metadata)
             
             # Capture models_used from first report that has it
             if models_used is None and metadata.get("models_used"):

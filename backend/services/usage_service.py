@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, aliased
 from ai_engine.llm_usage import set_cost
 from ai_engine.processing.numbers import to_finite_float
 from models.db_models import ChatMessage, ChatSession, ChatTurn, Execution, Report, Usage
-from services.cost_facts import cost_unknown, known_cost
+from services.cost_facts import cost_unknown, known_cost, unknown_call_count
 
 
 def _as_utc(value: Optional[datetime]) -> datetime:
@@ -63,8 +63,7 @@ def _add_cost_parts(total: dict[str, Any], meta: dict[str, Any]) -> None:
         return
     total["_has_cost"] = True
     total["_known"] += known_cost(meta)
-    if cost_unknown(meta):
-        total["_unknown_calls"] += int(_as_int(meta.get("unknown_cost_calls")) or 1)
+    total["_unknown_calls"] += unknown_call_count(meta)
 
 
 def _finish_cost(item: dict[str, Any], parts: dict[str, Any]) -> None:

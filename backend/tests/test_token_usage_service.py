@@ -15,6 +15,7 @@ from database import Base
 from models.db_models import ChatMessage, ChatSession, ChatTurn, Execution, Report, Usage, User
 from services.token_service import llm_tokens_to_platform_tokens, update_usage_with_llm_data
 from routers.tokens import UsageOperationItem
+from services.cost_facts import unknown_call_count
 from services.report_service import aggregate_llm_usage_from_reports
 from services.usage_service import get_user_usage_history
 
@@ -345,6 +346,26 @@ class TestTokenUsageService(unittest.TestCase):
         self.assertAlmostEqual(meta["cost_usd"], 0.5)
         self.assertNotIn("known_cost_usd", meta)
         self.assertNotIn("unknown_cost_calls", meta)
+
+    def test_unknown_call_count(self) -> None:
+        self.assertEqual(unknown_call_count({"cost_usd": 0.4}), 0)
+        self.assertEqual(unknown_call_count({}), 0)
+        self.assertEqual(unknown_call_count({"cost_usd": None}), 1)
+        for stored in (None, "x", -3):
+            self.assertEqual(unknown_call_count({"cost_usd": None, "unknown_cost_calls": stored}), 1)
+        self.assertEqual(unknown_call_count({"unknown_cost_calls": -3}), 1)
+        self.assertEqual(unknown_call_count({"cost_usd": None, "unknown_cost_calls": 4}), 4)
+
+    def test_negative_unknown_count_does_not_cancel_other_unpriced_reports(self) -> None:
+        self._add_analysis(807, [
+            {"total_tokens": 10, "cost_usd": None, "unknown_cost_calls": -3},
+            {"total_tokens": 10, "cost_usd": None},
+            {"total_tokens": 10, "cost_usd": None, "unknown_cost_calls": 2},
+        ])
+        item = get_user_usage_history(self.db, 1, days=30, limit=10)["items"][0]
+        self.assertIsNone(item["cost_usd"])
+        self.assertEqual(item["unknown_cost_calls"], 4)
+        self.assertEqual(aggregate_llm_usage_from_reports(807, self.db)["unknown_cost_calls"], 4)
 
 if __name__ == "__main__":
     unittest.main()
