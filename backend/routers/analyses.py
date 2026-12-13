@@ -14,6 +14,7 @@ from api_docs import ERR_402, ERR_404_TICKER, is_valid_ticker, quote_provider_un
 from auth import get_current_user, get_current_admin_user, decode_token, token_issued_after_password_change
 from database import get_db, SessionLocal
 from models.db_models import User as UserModel
+from routers._dates import is_strict_iso_date
 from routers._public_report import public_live_fields, viewer_is_admin
 from services.analysis_service import AnalysisService
 from services.analysis_executor import AnalysisQueueFull
@@ -321,11 +322,8 @@ def _validated_analysis_date(body: dict) -> str:
     which would otherwise be stored as a second, differently-spelled date.
     """
     analysis_date = body.get("analysis_date") or datetime.now().strftime("%Y-%m-%d")
-    try:
-        if not isinstance(analysis_date, str) or datetime.strptime(analysis_date, "%Y-%m-%d").strftime("%Y-%m-%d") != analysis_date:
-            raise ValueError
-    except ValueError as exc:
-        raise HTTPException(422, "analysis_date must be YYYY-MM-DD") from exc
+    if not is_strict_iso_date(analysis_date):
+        raise HTTPException(422, "analysis_date must be YYYY-MM-DD")
     return analysis_date
 
 

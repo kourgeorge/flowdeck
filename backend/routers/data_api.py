@@ -36,6 +36,7 @@ from api_docs_examples import EXAMPLES as _EVENTS_EXAMPLES
 from auth import get_current_user
 from ai_engine.processing.event import future_events_unavailable
 from data_layer import get_data_gateway
+from routers._dates import is_strict_iso_date
 from routers._public_report import public_reports
 from data_layer.vendors.interface import NewsProviderUnavailable
 from data_layer.vendors.quote import QuoteProviderUnavailable
@@ -570,12 +571,8 @@ async def data_global_news(
 ):
     """Get global/macro news for agents."""
     # A malformed date used to reach every news source, each failed parsing it, and the
-    # route answered a bare 500 (T-308). strptime alone accepts "2026-1-5", hence the length check.
-    try:
-        if len(curr_date) != 10:
-            raise ValueError(curr_date)
-        datetime.strptime(curr_date, "%Y-%m-%d")
-    except ValueError:
+    # route answered a bare 500 (T-308).
+    if not is_strict_iso_date(curr_date):
         raise HTTPException(status_code=422, detail=GLOBAL_NEWS_BAD_DATE_DETAIL)
     try:
         data = await asyncio.to_thread(
@@ -622,17 +619,6 @@ REDDIT_BAD_DATE_DETAIL = "start_date and end_date must be YYYY-MM-DD"
 REDDIT_UNAVAILABLE_DETAIL = "Reddit is temporarily unavailable, try again shortly"
 
 
-def _is_iso_date(value: str) -> bool:
-    # strptime alone accepts "2026-1-5", hence the length check (same as global news, T-308).
-    if len(value) != 10:
-        return False
-    try:
-        datetime.strptime(value, "%Y-%m-%d")
-    except ValueError:
-        return False
-    return True
-
-
 @news_router.get(
     "/reddit-company-social/{ticker}",
     summary="Reddit company social feed",
@@ -673,7 +659,7 @@ async def data_reddit_company_social(
     no matching posts give a 200 with an empty `data`.
     """
     # A malformed date used to fail inside the vendor and come back as a bare 500 (T-365).
-    if not (_is_iso_date(start_date) and _is_iso_date(end_date)):
+    if not (is_strict_iso_date(start_date) and is_strict_iso_date(end_date)):
         raise HTTPException(status_code=422, detail=REDDIT_BAD_DATE_DETAIL)
     await _ensure_ticker_exists(ticker)
     terms = [t.strip() for t in search_terms.split(",") if t.strip()]

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from backend.processing import ImportantEvent
 
 from auth import get_current_user
+from routers._dates import is_strict_iso_date
 from database import get_db
 from services.digest_service import (
     InsufficientDigestBalance,
@@ -144,10 +145,7 @@ async def get_digest(
         # parse error.
         # The round-trip also refuses '2026-1-5', which strptime accepts but
         # would be stored under a slot that history lookups never match.
-        try:
-            if datetime.strptime(date, "%Y-%m-%d").strftime("%Y-%m-%d") != date:
-                raise ValueError(date)
-        except ValueError:
+        if not is_strict_iso_date(date):
             raise HTTPException(status_code=400, detail="Invalid date, expected a real date as YYYY-MM-DD")
     digest_date = date or _today_for_timezone(timezone_name)
     span_type = span
