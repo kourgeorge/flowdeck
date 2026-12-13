@@ -430,15 +430,15 @@ async def run_and_store_digest(
 
     # Update Usage entry with actual LLM usage from report metadata
     try:
+        from services.cost_facts import unknown_call_count
         from services.token_service import update_usage_with_llm_data
-        
+
         llm_tokens = metadata.get("total_tokens")
         if llm_tokens and llm_tokens > 0:
-            unknown_calls = metadata.get("unknown_cost_calls")
-            if metadata.get("cost_usd") is None and not unknown_calls:
-                # A brief with tokens but a None cost had at least one unpriced call even
-                # when the agent gave no count; same "or 1" rule as aggregate_llm_usage_from_reports.
-                unknown_calls = 1
+            # A brief with tokens but a None cost had at least one unpriced call even
+            # when the agent gave no count. build_digest_metadata always sets the
+            # cost_usd key when tokens are present, so cost_unknown sees the None.
+            unknown_calls = unknown_call_count(metadata)
             update_usage_with_llm_data(
                 execution_id=execution_id,
                 db=db,
