@@ -13,7 +13,7 @@ from langgraph.prebuilt import ToolNode
 from ..agents import *
 from ..default_config import DEFAULT_CONFIG
 from ai_engine import LLMProvider
-from ai_engine.llm_usage import sum_usage, LLMUsageRecord
+from ai_engine.llm_usage import sum_usage, LLMUsageRecord, add_cost, set_cost
 from ..agents.utils.memory import FinancialSituationMemory
 from ..agents.utils.agent_states import (
     AgentState,
@@ -164,15 +164,16 @@ class TradingAgentsGraph:
         Returns a dictionary with total usage statistics.
         """
         usage_records = []
+        counted = []
         report_usage = state.get("report_usage", {})
-        
+
         if isinstance(report_usage, dict):
             for report_name, usage_meta in report_usage.items():
                 if isinstance(usage_meta, dict):
                     input_tokens = usage_meta.get("input_tokens", 0)
                     output_tokens = usage_meta.get("output_tokens", 0)
                     cost_usd = usage_meta.get("cost_usd", 0.0)
-                    
+
                     if input_tokens > 0 or output_tokens > 0:
                         # Create a usage record for aggregation
                         record = LLMUsageRecord(
@@ -182,9 +183,16 @@ class TradingAgentsGraph:
                             model=None  # Model info not always available in aggregated data
                         )
                         usage_records.append(record)
-        
+                        counted.append(usage_meta)
+
         if usage_records:
-            return sum_usage(usage_records)
+            total = sum_usage(usage_records)
+            # A report with an unknown cost may still carry known_cost_usd and several
+            # unknown calls; sum_usage only sees its None, so redo the cost from the dicts.
+            set_cost(total, 0.0, 0)
+            for usage_meta in counted:
+                add_cost(total, usage_meta)
+            return total
         
         return {
             "input_tokens": 0,

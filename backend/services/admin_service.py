@@ -14,7 +14,7 @@ from ai_engine.processing.numbers import to_positive_price
 from data_layer import get_data_gateway
 from models.db_models import AnalysisJob, Execution, Report, ReportView, Subscription, Usage, User
 from services.data_cache import get_cached_batch
-from services.cost_facts import parse_metadata, number
+from services.cost_facts import cost_unknown, display_cost, known_cost, parse_metadata, number
 from services.analysis_outputs import missing_reports
 
 
@@ -141,7 +141,9 @@ def list_reports(db: Session, limit: int) -> tuple[list[dict], int]:
             "input_tokens": int(number(meta.get("input_tokens"))),
             "output_tokens": int(number(meta.get("output_tokens"))),
             "total_tokens": int(number(meta.get("total_tokens"))),
-            "cost_usd": number(meta.get("cost_usd")),
+            "cost_usd": display_cost(meta),
+            "known_cost_usd": known_cost(meta),
+            "cost_unknown": cost_unknown(meta),
         })
     return items, total
 
@@ -178,7 +180,9 @@ def get_report_detail(db: Session, report_id: int) -> Optional[dict[str, Any]]:
         "input_tokens": int(number(meta_for_costs.get("input_tokens"))),
         "output_tokens": int(number(meta_for_costs.get("output_tokens"))),
         "total_tokens": int(number(meta_for_costs.get("total_tokens"))),
-        "cost_usd": number(meta_for_costs.get("cost_usd")),
+        "cost_usd": display_cost(meta_for_costs),
+        "known_cost_usd": known_cost(meta_for_costs),
+        "cost_unknown": cost_unknown(meta_for_costs),
     }
 
 
@@ -276,6 +280,9 @@ def list_analyses(db: Session, limit: int, offset: int, ticker: str = "", creato
     )
     ex_ids = [ex.id for ex, _ in rows]
     sums_by_ex: dict[int, tuple[int, int, float]] = {}
+    # A run with even one unpriced report has no honest total; show it as unknown
+    # rather than a smaller sum that looks like the full price.
+    unknown_cost_ex: set[int] = set()
     if ex_ids:
         reports = (
             db.query(Report.execution_id, Report.metadata_json)
@@ -288,14 +295,14 @@ def list_analyses(db: Session, limit: int, offset: int, ticker: str = "", creato
             meta = parse_metadata(meta_json)
             inp = meta.get("input_tokens")
             out = meta.get("output_tokens")
-            cost = meta.get("cost_usd")
-            if cost is not None:
-                cost = number(cost)
+            if cost_unknown(meta):
+                unknown_cost_ex.add(ex_id)
+            cost = known_cost(meta)
             prev_inp, prev_out, prev_cost = sums_by_ex.get(ex_id, (0, 0, 0.0))
             sums_by_ex[ex_id] = (
                 prev_inp + (int(number(inp))),
                 prev_out + (int(number(out))),
-                prev_cost + (cost if cost is not None else 0.0),
+                prev_cost + cost,
             )
 
     items = []
@@ -314,7 +321,9 @@ def list_analyses(db: Session, limit: int, offset: int, ticker: str = "", creato
             "input_tokens": inp if inp else None,
             "output_tokens": out if out else None,
             "total_tokens": tot if tot else None,
-            "cost_usd": round(cost, 6) if cost else None,
+            "cost_usd": None if ex.id in unknown_cost_ex else (round(cost, 6) if cost else None),
+            "known_cost_usd": round(cost, 6),
+            "cost_unknown": ex.id in unknown_cost_ex,
         })
     return items, total
 
