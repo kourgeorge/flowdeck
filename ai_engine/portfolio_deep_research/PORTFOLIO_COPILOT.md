@@ -49,6 +49,10 @@ interpret_query → plan → load_existing_reports
    - Top 3 and Top 5 concentration percentages
    - Herfindahl-Hirschman Index (HHI)
    - Single-stock risk assessment
+   - Only computed when real position weights are passed in. No shares or
+     weights are stored today, so these values are normally `null` and the
+     report says "not available (no position sizes)" instead of guessing
+     equal weights.
 
 3. **Beta Analysis**
    - Portfolio-level beta (market sensitivity)
@@ -77,11 +81,12 @@ interpret_query → plan → load_existing_reports
         "Energy": 10.0
     },
     "concentration_risk": {
-        "top_3_concentration": 52.5,
-        "top_5_concentration": 75.0,
-        "herfindahl_index": 625.0,
+        "top_3_concentration": null,
+        "top_5_concentration": null,
+        "herfindahl_index": null,
         "total_positions": 8,
-        "avg_position_size": 12.5
+        "avg_position_size": null,
+        "concentration_available": false
     },
     "beta_analysis": {
         "portfolio_beta": 1.35,
@@ -96,7 +101,6 @@ interpret_query → plan → load_existing_reports
     ],
     "risk_warnings": [
         "High sector concentration: 45.0% in Technology...",
-        "Top 3 positions represent 52.5% of portfolio...",
         "High portfolio beta (1.35)..."
     ],
     "risk_score": 68.5
@@ -139,13 +143,6 @@ interpret_query → plan → load_existing_reports
         "urgency": "high",
         "context": "Your portfolio is heavily concentrated in Technology (45.0%). If this sector underperforms, your entire portfolio could suffer significant losses. Sector-specific risks (regulation, technology disruption, economic cycles) are amplified.",
         "suggested_action": "Consider reducing Technology exposure to 25-30% and diversifying into defensive sectors (Healthcare, Consumer Staples) or uncorrelated sectors."
-    },
-    {
-        "question": "What happens if one of your top 3 holdings drops 30%?",
-        "category": "risk",
-        "urgency": "high",
-        "context": "Your top 3 positions represent 52.5% of your portfolio. A 30% drop in just one position would cause a 5.3% portfolio loss. This concentration creates significant single-stock risk.",
-        "suggested_action": "Reduce top 3 concentration to under 40% by trimming winners and adding new positions. No single stock should exceed 15% of portfolio."
     },
     {
         "question": "Are you prepared for 35% more volatility than the market?",
@@ -230,6 +227,8 @@ The risk profile and questions are automatically integrated into the final repor
 
 **Risk Score:** 68/100
 
+**Position concentration:** not available (no position sizes)
+
 **Sector Exposure:**
 - Technology: 45.0%
 - Healthcare: 20.0%
@@ -239,7 +238,6 @@ The risk profile and questions are automatically integrated into the final repor
 
 **Risk Warnings:**
 - High sector concentration: 45.0% in Technology...
-- Top 3 positions represent 52.5% of portfolio...
 - High portfolio beta (1.35)...
 ```
 
@@ -253,12 +251,6 @@ The risk profile and questions are automatically integrated into the final repor
 Your portfolio is heavily concentrated in Technology (45.0%). If this sector underperforms, your entire portfolio could suffer significant losses...
 
 *Suggested Action:* Consider reducing Technology exposure to 25-30%...
-
-🔴 **What happens if one of your top 3 holdings drops 30%?**
-
-Your top 3 positions represent 52.5% of your portfolio...
-
-*Suggested Action:* Reduce top 3 concentration to under 40%...
 ```
 
 ---

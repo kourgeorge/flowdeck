@@ -86,10 +86,12 @@ def generate_concentration_questions(
     """Generate questions about position concentration."""
     questions = []
     
-    top_3_pct = concentration_risk.get("top_3_concentration", 0)
+    # None means no position sizes are known; asking about "your top 3 holdings"
+    # with a loss figure would present a guess as fact.
+    top_3_pct = concentration_risk.get("top_3_concentration")
     total_positions = concentration_risk.get("total_positions", 0)
-    
-    if top_3_pct > 50:
+
+    if top_3_pct is not None and top_3_pct > 50:
         questions.append(PortfolioQuestion(
             question=f"What happens if one of your top 3 holdings drops 30%?",
             category="risk",

@@ -131,7 +131,7 @@ RISK_PROFILE_SUMMARY_USER = """Portfolio: {tickers}
 Risk Metrics:
 - Risk Score: {risk_score}/100
 - Sector Exposure: {sector_exposure}
-- Top 3 Concentration: {top_3_concentration}%
+- Position concentration: {position_concentration}
 - Portfolio beta: {portfolio_beta}
 - Correlation Clusters: {correlation_clusters}
 
@@ -159,6 +159,18 @@ def format_portfolio_beta(beta_analysis: dict) -> str:
             f"beta missing for {', '.join(unknown)})"
         )
     return f"{beta:.2f}"
+
+
+def format_position_concentration(concentration_risk: dict) -> str:
+    """Value for {position_concentration} in RISK_PROFILE_SUMMARY_USER.
+
+    No position sizes are stored, so top-3 concentration is usually None; say so
+    plainly rather than letting an equal-weight guess read as a measurement.
+    """
+    top_3 = (concentration_risk or {}).get("top_3_concentration")
+    if top_3 is None:
+        return "not available (no position sizes)"
+    return f"top 3 positions = {top_3:.1f}% of portfolio"
 
 PORTFOLIO_QUESTIONS_INTRO_SYSTEM = """You are a portfolio advisor who asks tough questions. Given the critical questions about a portfolio, write a brief introduction that frames why these questions matter.
 

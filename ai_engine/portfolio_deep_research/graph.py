@@ -37,6 +37,7 @@ from .prompts import (
     RISK_PROFILE_SUMMARY_USER,
     PORTFOLIO_QUESTIONS_INTRO_SYSTEM,
     PORTFOLIO_QUESTIONS_INTRO_USER,
+    format_position_concentration,
 )
 from .source_quality import apply_reliability_to_evidence
 from .state import Claim, ResearchState
@@ -588,7 +589,11 @@ async def deliver(state: ResearchState, config: RunnableConfig) -> Dict[str, Any
         
         risk_section = f"\n\n## Portfolio Risk Profile\n\n"
         risk_section += f"**Risk Score:** {risk_score:.0f}/100\n\n"
-        
+        risk_section += (
+            "**Position concentration:** "
+            f"{format_position_concentration(risk_profile.get('concentration_risk', {}))}\n\n"
+        )
+
         if sector_exposure:
             risk_section += "**Sector Exposure:**\n"
             for sector, pct in list(sector_exposure.items())[:5]:
