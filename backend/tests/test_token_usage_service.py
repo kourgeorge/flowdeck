@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from database import Base
 from models.db_models import ChatMessage, ChatSession, ChatTurn, Execution, Report, Usage, User
-from services.token_service import llm_tokens_to_platform_tokens
+from services.token_service import llm_tokens_to_platform_tokens, update_usage_with_llm_data
 from routers.tokens import UsageOperationItem
 from services.report_service import aggregate_llm_usage_from_reports
 from services.usage_service import get_user_usage_history
@@ -312,6 +312,39 @@ class TestTokenUsageService(unittest.TestCase):
         self.assertAlmostEqual(usage["known_cost_usd"], 0.5)
         self.assertEqual(usage["unknown_cost_calls"], 1)
 
+
+    def _store_aggregate(self, execution_id: int) -> dict:
+        usage = aggregate_llm_usage_from_reports(execution_id, self.db)
+        ok = update_usage_with_llm_data(
+            execution_id=execution_id, db=self.db, llm_tokens=usage["total_tokens"],
+            input_tokens=usage["input_tokens"], output_tokens=usage["output_tokens"],
+            cost_usd=usage["cost_usd"], known_cost_usd=usage.get("known_cost_usd"),
+            unknown_cost_calls=usage.get("unknown_cost_calls"), models_used=usage["models_used"],
+        )
+        self.assertTrue(ok)
+        row = self.db.query(Usage).filter(Usage.related_entity_id == execution_id).one()
+        return json.loads(row.metadata_json)
+
+    def test_usage_row_keeps_unknown_cost_mark(self) -> None:
+        self._add_analysis(805, [
+            {"input_tokens": 100, "output_tokens": 10, "cost_usd": 0.4},
+            {"input_tokens": 100, "output_tokens": 10, "cost_usd": None},
+        ])
+        meta = self._store_aggregate(805)
+        self.assertIn("cost_usd", meta)
+        self.assertIsNone(meta["cost_usd"])
+        self.assertAlmostEqual(meta["known_cost_usd"], 0.4)
+        self.assertEqual(meta["unknown_cost_calls"], 1)
+
+    def test_usage_row_stores_priced_cost_as_before(self) -> None:
+        self._add_analysis(806, [
+            {"input_tokens": 100, "output_tokens": 10, "cost_usd": 0.4},
+            {"input_tokens": 100, "output_tokens": 10, "cost_usd": 0.1},
+        ])
+        meta = self._store_aggregate(806)
+        self.assertAlmostEqual(meta["cost_usd"], 0.5)
+        self.assertNotIn("known_cost_usd", meta)
+        self.assertNotIn("unknown_cost_calls", meta)
 
 if __name__ == "__main__":
     unittest.main()

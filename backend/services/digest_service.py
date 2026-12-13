@@ -434,6 +434,11 @@ async def run_and_store_digest(
         
         llm_tokens = metadata.get("total_tokens")
         if llm_tokens and llm_tokens > 0:
+            unknown_calls = metadata.get("unknown_cost_calls")
+            if metadata.get("cost_usd") is None and not unknown_calls:
+                # A brief with tokens but a None cost had at least one unpriced call even
+                # when the agent gave no count; same "or 1" rule as aggregate_llm_usage_from_reports.
+                unknown_calls = 1
             update_usage_with_llm_data(
                 execution_id=execution_id,
                 db=db,
@@ -441,6 +446,8 @@ async def run_and_store_digest(
                 input_tokens=metadata.get("input_tokens"),
                 output_tokens=metadata.get("output_tokens"),
                 cost_usd=metadata.get("cost_usd"),
+                known_cost_usd=metadata.get("known_cost_usd"),
+                unknown_cost_calls=unknown_calls,
                 models_used=metadata.get("models_used"),
             )
             logger.info(

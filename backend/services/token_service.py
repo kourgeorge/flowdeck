@@ -655,6 +655,8 @@ def update_usage_with_llm_data(
     input_tokens: Optional[int] = None,
     output_tokens: Optional[int] = None,
     cost_usd: Optional[float] = None,
+    known_cost_usd: Optional[float] = None,
+    unknown_cost_calls: Optional[int] = None,
     models_used: Optional[Dict[str, Any]] = None,
 ) -> bool:
     """
@@ -666,7 +668,9 @@ def update_usage_with_llm_data(
         llm_tokens: Total LLM tokens used (input + output)
         input_tokens: Input tokens used
         output_tokens: Output tokens used
-        cost_usd: Actual cost in USD
+        cost_usd: Actual cost in USD (None when unknown, see unknown_cost_calls)
+        known_cost_usd: Priced part of the cost when some calls had no price
+        unknown_cost_calls: Number of calls with no price; when set, cost_usd is unknown
         models_used: Dict with provider and model info
     
     Returns:
@@ -710,6 +714,12 @@ def update_usage_with_llm_data(
         metadata["output_tokens"] = output_tokens
     if cost_usd is not None:
         metadata["cost_usd"] = round(cost_usd, 6)
+    elif unknown_cost_calls:
+        # Some model had no price. Leaving cost_usd out would make cost_facts read the
+        # row as a legacy, known $0, so store None plus the priced part and the count.
+        metadata["cost_usd"] = None
+        metadata["known_cost_usd"] = round(known_cost_usd, 6) if known_cost_usd is not None else None
+        metadata["unknown_cost_calls"] = unknown_cost_calls
     if models_used is not None:
         metadata["models_used"] = models_used
     

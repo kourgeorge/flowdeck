@@ -1231,6 +1231,8 @@ class AnalysisService:
                             input_tokens=llm_usage["input_tokens"],
                             output_tokens=llm_usage["output_tokens"],
                             cost_usd=llm_usage["cost_usd"],
+                            known_cost_usd=llm_usage.get("known_cost_usd"),
+                            unknown_cost_calls=llm_usage.get("unknown_cost_calls"),
                             models_used=llm_usage["models_used"],
                         )
                         # cost_usd is None when any model had no price; "%.4f" on None
