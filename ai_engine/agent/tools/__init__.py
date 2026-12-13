@@ -21,7 +21,6 @@ from ai_engine.agent.tools.news import NewsTool, GlobalNewsTool
 from ai_engine.agent.tools.reddit import RedditCompanySocialTool
 from ai_engine.agent.tools.insider import InsiderTransactionsTool
 from ai_engine.agent.tools.web_search import WebSearchTool
-from ai_engine.agent.tools.execute_python import ExecutePythonTool
 
 # All tools that are always available (no user context required)
 ALL_TOOLS = [
@@ -43,7 +42,6 @@ ALL_TOOLS = [
     RedditCompanySocialTool(),
     InsiderTransactionsTool(),
     WebSearchTool(),
-    ExecutePythonTool(),
 ]
 
 __all__ = [
@@ -65,6 +63,5 @@ __all__ = [
     "RedditCompanySocialTool",
     "InsiderTransactionsTool",
     "WebSearchTool",
-    "ExecutePythonTool",
     "ALL_TOOLS",
 ]
