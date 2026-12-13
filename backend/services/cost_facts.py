@@ -28,18 +28,45 @@ def token_count(meta):
         int(number(meta.get("input_tokens"))) + int(number(meta.get("output_tokens"))))
 
 
+def cost_unknown(meta):
+    """True when ai_engine could not price a call (cost_usd None for an unpriced model).
+
+    Legacy rows without any cost key stay "0, known" as before; only an explicit None
+    or an unknown_cost_calls count marks the cost as unknown.
+    """
+    return ("cost_usd" in meta and meta.get("cost_usd") is None) or bool(meta.get("unknown_cost_calls"))
+
+
+def known_cost(meta):
+    """Best measured cost: the full cost, or the priced part of a partly-unknown one."""
+    if meta.get("cost_usd") is None and meta.get("known_cost_usd") is not None:
+        return number(meta.get("known_cost_usd"))
+    return number(meta.get("cost_usd"))
+
+
+def _part(model, provider, source, tokens):
+    part = {"model": model, "provider": provider, "cost_usd": known_cost(source), "total_tokens": tokens}
+    if cost_unknown(source):
+        # The JSON can say what the NOT NULL cost column cannot: this 0 (or partial
+        # sum) is not the real price, the model had no entry in the pricing table.
+        part["cost_unknown"] = True
+    return part
+
+
 def model_usage(meta):
     """Use measured per-call usage; keep unmeasured legacy costs unattributed."""
-    cost, tokens = number(meta.get("cost_usd")), token_count(meta)
+    tokens = token_count(meta)
     config = meta.get("models_used") if isinstance(meta.get("models_used"), dict) else {}
     provider = str(meta.get("provider") or config.get("provider") or "unknown")
     calls = meta.get("per_call")
     parts = []
     if isinstance(calls, list):
-        parts = [{"model": str(c.get("model") or "unattributed"), "provider": str(c.get("provider") or provider),
-                  "cost_usd": number(c.get("cost_usd")), "total_tokens": token_count(c)}
+        parts = [_part(str(c.get("model") or "unattributed"), str(c.get("provider") or provider),
+                       c, token_count(c))
                  for c in calls if isinstance(c, dict)]
     used_cost, used_tokens = sum(p["cost_usd"] for p in parts), sum(p["total_tokens"] for p in parts)
+    # An unknown total has no remainder to attribute; its known part is the per-call sum.
+    cost = used_cost if cost_unknown(meta) and parts else known_cost(meta)
     if parts and used_cost <= cost + 0.000001 and used_tokens <= tokens:
         if cost - used_cost > 0.000001 or tokens > used_tokens:
             parts.append({"model": "unattributed", "provider": provider,
@@ -48,8 +75,7 @@ def model_usage(meta):
     model = meta.get("model")
     if not model and config.get("quick_think") == config.get("deep_think"):
         model = config.get("deep_think") or config.get("model")
-    return [{"model": str(model or "unattributed"), "provider": provider,
-             "cost_usd": cost, "total_tokens": tokens}]
+    return [_part(str(model or "unattributed"), provider, meta, tokens)]
 
 
 def _write(connection, values, meta, *, backfill=False):
@@ -58,7 +84,9 @@ def _write(connection, values, meta, *, backfill=False):
     exists = connection.execute(select(table.c.source_key).where(table.c.source_key == key)).first()
     if exists and backfill:
         return
-    values.update(cost_usd=number(meta.get("cost_usd")), total_tokens=token_count(meta),
+    # OperationCost.cost_usd is NOT NULL, so an unknown cost stores its priced part
+    # (known_cost_usd) and model_usage_json flags the part that is missing.
+    values.update(cost_usd=known_cost(meta), total_tokens=token_count(meta),
                   model_usage_json=json.dumps(model_usage(meta)))
     if exists:
         connection.execute(table.update().where(table.c.source_key == key).values(**values))

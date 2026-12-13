@@ -173,7 +173,7 @@ def build_tool_resource_snapshots(
     return snapshots
 
 
-_USAGE_SUM_KEYS = ("input_tokens", "output_tokens", "total_tokens", "cost_usd")
+_USAGE_SUM_KEYS = ("input_tokens", "output_tokens", "total_tokens")
 
 
 def _add_usage(total: Dict[str, Any], usage: Any) -> None:
@@ -183,6 +183,10 @@ def _add_usage(total: Dict[str, Any], usage: Any) -> None:
     total["per_call"].extend(usage.get("per_call", []))
     for key in _USAGE_SUM_KEYS:
         total[key] += usage.get(key, 0)
+    # cost_usd is None for an unpriced model; add_cost keeps the total unknown
+    # (with known_cost_usd) instead of crashing on None + float.
+    from ai_engine.llm_usage import add_cost
+    add_cost(total, usage)
 
 
 _UNAVAILABLE_NULL_FIELDS = ("fair_value_base", "fair_value_bull", "fair_value_bear", "current_discount_pct")

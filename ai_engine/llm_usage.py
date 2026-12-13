@@ -7,12 +7,21 @@ and to return totals in run() / stream().
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 # Pricing USD per 1M tokens (input, output). Fill in for models you use.
 # Sources: OpenAI pricing page, Azure same as OpenAI for same models.
 _DEFAULT_PRICING: Dict[str, tuple[float, float]] = {
+    # gpt-6.x: per price trackers / LiteLLM, 2026-12-13; check against OpenAI's pricing page.
+    # The live deployment runs chatgpt/gpt-6.1-sol; before these entries it was priced
+    # as gpt-4o-mini and every recorded cost was ~16x too low.
+    "gpt-6.1-sol": (2.00, 10.00),
+    "gpt-6.2-sol": (2.00, 10.00),
+    "gpt-6.1-terra": (1.00, 5.00),
     "gpt-6-astra": (10.00, 50.00),
     "gpt-6-luna": (0.10, 0.50),
     # gpt-5.6-sol is on promotional pricing through at least 2026-11-21; standard is (5.00, 30.00).
@@ -34,28 +43,49 @@ _DEFAULT_PRICING: Dict[str, tuple[float, float]] = {
 }
 
 
-def _normalize_model_for_pricing(model: Optional[str]) -> str:
-    """Map deployment/model name to a pricing key (best effort)."""
+# Bare aliases whose routing we know. "gpt-5.6" goes to Sol. "gpt-6" is left out on
+# purpose: llm_provider passes the name straight to the LiteLLM proxy, which decides
+# the routing, so from here it could be astra (10/50) or luna (0.10/0.50); a 100x
+# guess is worse than no number.
+_ALIASES: Dict[str, str] = {
+    "gpt-5.6": "gpt-5.6-sol",
+}
+
+_warned_unknown_models: set = set()
+
+
+def _warn_unknown_model(model: Optional[str]) -> None:
+    key = model or "<none>"
+    if key in _warned_unknown_models:
+        return
+    _warned_unknown_models.add(key)
+    logger.warning(
+        "LLM pricing: no price for model %r; its cost is recorded as unknown (None). "
+        "Add it to _DEFAULT_PRICING in ai_engine/llm_usage.py.",
+        model,
+    )
+
+
+def _normalize_model_for_pricing(model: Optional[str]) -> Optional[str]:
+    """Map deployment/model name to a pricing key, or None when the price is unknown.
+
+    Unknown models used to fall back to gpt-4o-mini, which made gpt-6.1-sol runs look
+    ~16x cheaper than they were; an unknown cost is now reported as unknown.
+    """
     if not model:
-        return "gpt-4o-mini"
-    m = (model or "").strip().lower()
-    if m in _DEFAULT_PRICING:
-        return m
+        return None
+    m = model.strip().lower()
+    # Provider prefixes such as "chatgpt/" or "azure/" do not change the price.
+    bare = m.rsplit("/", 1)[-1]
+    if bare in _DEFAULT_PRICING:
+        return bare
+    if bare in _ALIASES:
+        return _ALIASES[bare]
     # Longest contained key wins, so "gpt-4o-mini-..." is not priced as "gpt-4o"
-    contained = [key for key in _DEFAULT_PRICING if key in m]
+    contained = [key for key in _DEFAULT_PRICING if key in bare]
     if contained:
         return max(contained, key=len)
-    # Aliases shorter than a key (e.g. "gpt-5.6" -> first gpt-5.6 entry, Sol)
-    for key in _DEFAULT_PRICING:
-        if m in key:
-            return key
-    if "gpt-4o" in m:
-        return "gpt-4o"
-    if "gpt-4" in m:
-        return "gpt-4-turbo"
-    if "mini" in m or "gpt-3.5" in m:
-        return "gpt-4o-mini"
-    return "gpt-4o-mini"
+    return None
 
 
 @dataclass
@@ -63,7 +93,7 @@ class LLMUsageRecord:
     """One LLM call: token counts and cost."""
     input_tokens: int
     output_tokens: int
-    cost_usd: float
+    cost_usd: Optional[float]  # None = model has no price (unknown, not zero)
     model: Optional[str] = None
 
     @property
@@ -118,12 +148,14 @@ def compute_cost_usd(
     input_tokens: int,
     output_tokens: int,
     pricing_overrides: Optional[Dict[str, tuple[float, float]]] = None,
-) -> float:
-    """Compute cost in USD from model name and token counts."""
-    key = _normalize_model_for_pricing(model_name)
-    table = (pricing_overrides or _DEFAULT_PRICING).copy()
-    if key not in table:
-        table[key] = _DEFAULT_PRICING.get("gpt-4o-mini", (0.15, 0.60))
+) -> Optional[float]:
+    """Compute cost in USD from model name and token counts; None if the model has no price."""
+    table = pricing_overrides or _DEFAULT_PRICING
+    m = (model_name or "").strip().lower()
+    key = m if m in table else _normalize_model_for_pricing(model_name)
+    if key is None or key not in table:
+        _warn_unknown_model(model_name)
+        return None
     in_per_m, out_per_m = table[key]
     return (input_tokens / 1_000_000 * in_per_m) + (output_tokens / 1_000_000 * out_per_m)
 
@@ -165,28 +197,71 @@ def usage_record_to_metadata(record: Optional[LLMUsageRecord]) -> Optional[Dict[
         "input_tokens": record.input_tokens,
         "output_tokens": record.output_tokens,
         "total_tokens": record.total_tokens,
-        "cost_usd": round(record.cost_usd, 6),
+        "cost_usd": _round_cost(record.cost_usd),
     }
+
+
+# Convention for unknown costs in usage dicts (reports, chat turns, per-analyst totals):
+# if any call's cost is unknown, "cost_usd" is None rather than a partial sum that would
+# look like the real total. "known_cost_usd" keeps the sum of the calls that were priced
+# and "unknown_cost_calls" counts the rest, so nothing measured is thrown away.
+# When every call is priced, neither extra key is present and "cost_usd" is a float.
+
+
+def _round_cost(cost: Optional[float]) -> Optional[float]:
+    return None if cost is None else round(cost, 6)
+
+
+def cost_parts(usage: Dict[str, Any]) -> tuple[float, int]:
+    """(known cost, number of unknown-cost calls) of a usage dict, per the convention above."""
+    cost = usage.get("cost_usd", 0.0)
+    if cost is None:
+        return float(usage.get("known_cost_usd") or 0.0), int(usage.get("unknown_cost_calls") or 1)
+    return float(cost), int(usage.get("unknown_cost_calls") or 0)
+
+
+def set_cost(usage: Dict[str, Any], known: float, unknown_calls: int) -> None:
+    """Write a total cost into a usage dict, per the convention above."""
+    if unknown_calls:
+        usage["cost_usd"] = None
+        usage["known_cost_usd"] = round(known, 6)
+        usage["unknown_cost_calls"] = unknown_calls
+    else:
+        usage["cost_usd"] = round(known, 6)
+        usage.pop("known_cost_usd", None)
+        usage.pop("unknown_cost_calls", None)
+
+
+def add_cost(total: Dict[str, Any], usage: Dict[str, Any]) -> None:
+    """Add one usage dict's cost into a running total, keeping unknown costs unknown."""
+    known_t, unknown_t = cost_parts(total)
+    known_u, unknown_u = cost_parts(usage)
+    set_cost(total, known_t + known_u, unknown_t + unknown_u)
 
 
 def sum_usage(records: List[LLMUsageRecord]) -> Dict[str, Any]:
     """Aggregate a list of usage records into totals."""
     total_in = sum(r.input_tokens for r in records)
     total_out = sum(r.output_tokens for r in records)
-    total_cost = sum(r.cost_usd for r in records)
-    return {
+    result: Dict[str, Any] = {
         "input_tokens": total_in,
         "output_tokens": total_out,
         "total_tokens": total_in + total_out,
-        "cost_usd": round(total_cost, 6),
+        "cost_usd": 0.0,
         "calls": len(records),
         "per_call": [
             {
                 "input_tokens": r.input_tokens,
                 "output_tokens": r.output_tokens,
-                "cost_usd": round(r.cost_usd, 6),
+                "cost_usd": _round_cost(r.cost_usd),
                 "model": r.model,
             }
             for r in records
         ],
     }
+    set_cost(
+        result,
+        sum(r.cost_usd for r in records if r.cost_usd is not None),
+        sum(1 for r in records if r.cost_usd is None),
+    )
+    return result
