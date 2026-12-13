@@ -211,12 +211,20 @@ operation itself, since OpenAPI can't express any of them.
 `WS /ws/analyses/{analysis_run_id}?token=YOUR_ACCESS_TOKEN`
 
 Connect after starting an analysis. Any number of clients can watch the same run; each gets
-every frame. Frames are JSON objects with a top-level `type`:
+every frame. Frames are JSON objects with a top-level `type`.
+
+What non-admin accounts (every API user) see in `status` and `progress` frames is a cut-down
+view. `live_trace` steps leave out prompts, tool arguments, tool output and token usage; they
+have the same shape as the steps in a saved report. Each item in `live_activities` has a
+`detail` that is only a fixed short text (`Tool called.`, `Tool returned data.`,
+`Tool failed.`; reasoning items say `<agent> is reasoning`), never the real tool input or
+output. `reports` follow the same non-admin shape as saved reports. The same limits apply to
+`GET /api/analyses/{analysis_run_id}/status`.
 
 | `type` | When | `data` |
 |--------|------|--------|
 | `status` | Right after connecting, and in reply to sending the text `get_status` | `status`, `ticker`, `date`, `agent_statuses`, `current_agent(s)`, `live_activities`, `live_trace` |
-| `progress` | Each step of the run, and once more as it ends | the same fields plus `reports` and `chunk` (a string form of the raw step) |
+| `progress` | Each step of the run, and once more as it ends | the same fields plus `reports`. There is no `chunk` field |
 | `completed` | Once, when the report is saved | `analysis_run_id`, `ticker`, `date`, `status: "completed"` |
 | `failed` | Once, if the run fails or is cancelled | `analysis_run_id`, `ticker`, `date`, `status` (`"failed"` or `"cancelled"`), `error` |
 | `pong` | In reply to sending the text `ping` | none |
@@ -264,6 +272,8 @@ Up to 50 tickers.
 3. Only spend the 200 tokens on `POST /api/analyses/start` if the existing report is stale or
    missing -- check `days_ago` on `investment_plan` and the event score first.
 4. Poll `GET /api/analyses/{analysis_run_id}/status`, or subscribe over the WebSocket above.
+   Both show a filtered live view: no prompts, tool arguments or tool output, and each
+   activity `detail` is a fixed short text.
 5. Read the finished report's `investment_plan` for the headline recommendation
    (`recommendation`, `confidence`, `days_ago`). `final_trade_decision` only appears on old runs.
 
