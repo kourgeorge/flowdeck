@@ -8,6 +8,7 @@ from typing import Optional, List, Dict, Any
 from ai_engine.llm_usage import set_cost
 from ai_engine.tradingagents.agents.utils.trace_utils import sort_agent_steps
 from services.cost_facts import known_cost, unknown_call_count
+from utils.dates import is_strict_iso_date
 
 logger = logging.getLogger(__name__)
 
@@ -617,9 +618,9 @@ class ReportService:
                     return None
                 query = query.filter(Execution.id == run_id)
             else:
-                try:
-                    datetime.strptime(date_str, "%Y-%m-%d")
-                except ValueError:
+                # Loose spellings like "2026-1-5" never equal func.date(...), so the
+                # route would answer 404 "No report found" instead of 400.
+                if not is_strict_iso_date(date_str):
                     return None
                 query = query.filter(
                     Execution.status == "completed",

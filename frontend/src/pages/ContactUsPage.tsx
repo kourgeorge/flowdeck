@@ -13,16 +13,24 @@ export default function ContactUsPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
-  const [status, setStatus] = useState<'idle' | 'sending' | 'success' | 'error'>('idle');
+  const [status, setStatus] = useState<'idle' | 'sending' | 'success' | 'maybe' | 'error'>('idle');
   const [errorDetail, setErrorDetail] = useState('');
+  const [maybeDetail, setMaybeDetail] = useState('');
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setStatus('sending');
     setErrorDetail('');
     try {
-      await contactApi.submit({ name, email, message });
-      setStatus('success');
+      const res = await contactApi.submit({ name, email, message });
+      // A 202 'unknown' means the send timed out after it may have gone out.
+      // Clear the form like a success so the visitor isn't nudged to resend.
+      if (res.status === 'unknown') {
+        setMaybeDetail(res.message);
+        setStatus('maybe');
+      } else {
+        setStatus('success');
+      }
       setName('');
       setEmail('');
       setMessage('');
@@ -113,6 +121,9 @@ export default function ContactUsPage() {
               </div>
               {status === 'success' && (
                 <p className="text-green-400 text-sm">Message sent successfully. We'll get back to you soon.</p>
+              )}
+              {status === 'maybe' && (
+                <p className="text-amber-400 text-sm">{maybeDetail}</p>
               )}
               {status === 'error' && (
                 <p className="text-red-400 text-sm">{errorDetail}</p>

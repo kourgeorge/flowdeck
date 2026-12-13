@@ -38,6 +38,17 @@ class _FakeAnalysisService:
         return (kwargs.get("analysis_run_id"), self.existing)
 
 
+class _FailingStartService:
+    """``start_analysis`` raises before queueing anything, as with "database is locked"."""
+
+    def __init__(self) -> None:
+        self.calls = []
+
+    def start_analysis(self, **kwargs):
+        self.calls.append(kwargs)
+        raise RuntimeError("database is locked")
+
+
 class TestShouldRerun(unittest.TestCase):
     """``should_rerun`` is the entire decision, so pin both thresholds from both sides.
 
@@ -512,6 +523,52 @@ class TestEventMonitorService(unittest.TestCase):
         self.assertEqual(len(service.calls), 1)
         # The placeholder run was deleted, so only the seeded analysis survives.
         self.assertEqual([e.id for e in self._ticker_executions("AAPL")], [analysis_id])
+
+    def test_failed_start_is_marked_failed_and_skips_the_cooldown(self) -> None:
+        """The scout's repro: a start that raised left the run "running" until a restart."""
+        self._subscribe("AAPL")
+        self._subscribe("MSFT")
+        self._add_analysis("AAPL", created_at=self.stale, event_score=self.quiet)
+        self._add_analysis("MSFT", created_at=self.stale, event_score=self.quiet)
+        failing = _FailingStartService()
+
+        summary, seen = self._run_monitor(self.now, score=self.high, limit=25, service=failing)
+
+        # Both tickers were tried; the failure of the first did not stop the run.
+        self.assertEqual(seen, ["AAPL", "MSFT"])
+        self.assertEqual(summary["errors"], ["AAPL", "MSFT"])
+        self.assertEqual(len(failing.calls), 2)
+        placeholders = [
+            e for e in self._ticker_executions("AAPL") if e.id == failing.calls[0]["analysis_run_id"]
+        ]
+        self.assertEqual(len(placeholders), 1)
+        self.assertEqual(placeholders[0].status, "failed")
+        self.assertEqual(placeholders[0].error_message, ems.START_FAILED_MESSAGE)
+        self.assertIsNotNone(placeholders[0].completed_at)
+
+        # Nothing ran, so no cooldown: the ticker is back the next day and re-fires.
+        next_day = self.now + timedelta(days=1)
+        self.assertEqual(
+            ems.select_monitor_universe(self.db, now=next_day), ["AAPL", "MSFT"]
+        )
+        service = _FakeAnalysisService()
+        with self._summary(self.high):
+            result = self._check_at("AAPL", next_day, analysis_service=service)
+        self.assertEqual(result["status"], "rerun_started")
+
+    def test_a_run_that_failed_after_starting_still_starts_the_cooldown(self) -> None:
+        self._subscribe("AAPL")
+        self._add_analysis("AAPL", created_at=self.stale, event_score=self.quiet)
+        run_id = self._add_analysis(
+            "AAPL", created_at=self.now - timedelta(hours=24), status="failed"
+        )
+        self.db.get(Execution, run_id).error_message = "LLM provider timeout"
+        self.db.commit()
+
+        self.assertEqual(ems.select_monitor_universe(self.db, now=self.now), [])
+        with self._summary(self.high):
+            result = self._check("AAPL", analysis_service=_FakeAnalysisService())
+        self.assertEqual(result["status"], "skipped_cooldown")
 
     # --- the run loop -------------------------------------------------------
 

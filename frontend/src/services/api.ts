@@ -1098,7 +1098,8 @@ export const tickerApi = {
 
 export const contactApi = {
   submit: async (data: { name: string; email: string; message: string }) => {
-    const res = await api.post<{ ok: boolean; message: string }>('/api/contact', data);
+    // status is 'unknown' on a 202: the send timed out and may have gone out.
+    const res = await api.post<{ ok: boolean; status?: 'sent' | 'unknown'; message: string }>('/api/contact', data);
     return res.data;
   },
 };

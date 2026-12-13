@@ -26,13 +26,13 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from ai_engine.llm_provider import configured_provider
 from ai_engine.processing.numbers import to_finite_float
 from config import ALL_ANALYSTS
-from models.db_models import EventMonitorCheck, Execution, Report, Subscription
+from models.db_models import AnalysisJob, EventMonitorCheck, Execution, Report, Subscription
 from services import token_service
 
 logger = logging.getLogger(__name__)
@@ -80,6 +80,48 @@ _as_float = to_finite_float
 
 
 IN_FLIGHT_STATUSES = ("queued", "running")
+
+# Written on a run whose ``start_analysis`` raised before anything was queued (the same text
+# the user route's ``_fail_analysis`` stores). Such a run did no work and cost nothing, so it
+# does not start the cooldown: otherwise one "database is locked" at start-up would hold the
+# ticker out of the monitor for COOLDOWN_HOURS for nothing.
+START_FAILED_MESSAGE = "Unable to start analysis"
+
+
+def _counts_for_cooldown():
+    """SQL filter for runs that start the cooldown: everything but a failed *start*.
+
+    Spelled as an OR rather than ``~(failed & message == X)`` because a NULL error_message
+    would make that whole expression NULL and silently drop ordinary failed runs.
+    """
+    return or_(
+        Execution.status != "failed",
+        Execution.error_message.is_(None),
+        Execution.error_message != START_FAILED_MESSAGE,
+    )
+
+
+def mark_start_failed(db: Session, analysis_run_id: Optional[int]) -> None:
+    """Mark a placeholder run whose start raised as failed, on the caller's session.
+
+    Left alone it stays "running" forever (until startup recovery), and an in-flight run
+    holds the ticker in cooldown. Uses the caller's session rather than
+    ``report_service.update_execution_status``, which opens its own ``SessionLocal``.
+    """
+    if analysis_run_id is None:
+        return
+    # The failed start may have left the session mid-transaction (e.g. "database is locked").
+    db.rollback()
+    execution = db.get(Execution, analysis_run_id)
+    if execution is None or execution.status == "completed":
+        return
+    execution.status = "failed"
+    execution.error_message = START_FAILED_MESSAGE
+    execution.completed_at = datetime.utcnow()
+    job = db.get(AnalysisJob, analysis_run_id)
+    if job is not None:
+        job.active_key = None
+    db.commit()
 
 
 def _in_cooldown(last_run_at: Optional[datetime], last_run_status: str, now: datetime) -> bool:
@@ -131,6 +173,7 @@ def select_monitor_universe(
             Execution.execution_type == "ticker",
             Execution.subject_type == "ticker",
             Execution.subject_id.in_(list(last_completed)),
+            _counts_for_cooldown(),
         )
         .order_by(Execution.created_at.desc(), Execution.id.desc())
         .all()
@@ -210,7 +253,8 @@ def load_last_run(db: Session, ticker: str) -> Optional[Tuple[Optional[datetime]
 
     Deliberately not filtered on status: a re-analysis that failed (LLM or data outage,
     admin stop) was still paid for, and counting only completed runs let the monitor start
-    a fresh full run every weekday until one finally succeeded.
+    a fresh full run every weekday until one finally succeeded. The one exception is a run
+    that failed to *start* (see ``START_FAILED_MESSAGE``): nothing ran, nothing was paid for.
     """
     row = (
         db.query(Execution.created_at, Execution.status)
@@ -218,6 +262,7 @@ def load_last_run(db: Session, ticker: str) -> Optional[Tuple[Optional[datetime]
             Execution.execution_type == "ticker",
             Execution.subject_type == "ticker",
             Execution.subject_id == ticker.upper(),
+            _counts_for_cooldown(),
         )
         .order_by(Execution.created_at.desc(), Execution.id.desc())
         .first()
@@ -240,15 +285,29 @@ def _start_rerun(
         analysis_service = app_services.get_analysis_service()
 
     analysis_run_id = token_service.record_analysis_run(creator_id, ticker, db)
-    _returned_run_id, existing = analysis_service.start_analysis(
-        ticker=ticker,
-        analysis_date=analysis_date,
-        analysts=list(ALL_ANALYSTS),
-        research_depth=RERUN_RESEARCH_DEPTH,
-        llm_provider=configured_provider(),
-        progress_callback=None,
-        analysis_run_id=analysis_run_id,
-    )
+    try:
+        _returned_run_id, existing = analysis_service.start_analysis(
+            ticker=ticker,
+            analysis_date=analysis_date,
+            analysts=list(ALL_ANALYSTS),
+            research_depth=RERUN_RESEARCH_DEPTH,
+            llm_provider=configured_provider(),
+            progress_callback=None,
+            analysis_run_id=analysis_run_id,
+        )
+    except Exception:
+        # Without this the placeholder stays "running" and, as an in-flight run, keeps the
+        # ticker out of the monitor until a restart. Re-raised so run_event_monitor counts it
+        # as an error and moves on to the next ticker.
+        logger.warning(
+            "Event monitor could not start re-analysis ticker=%s run_id=%s", ticker, analysis_run_id
+        )
+        try:
+            mark_start_failed(db, analysis_run_id)
+        except Exception:
+            logger.exception("Event monitor could not mark run failed run_id=%s", analysis_run_id)
+            db.rollback()
+        raise
     if existing:
         # Something else is already analyzing this ticker/date; drop our placeholder run.
         token_service.delete_execution(analysis_run_id, db)
