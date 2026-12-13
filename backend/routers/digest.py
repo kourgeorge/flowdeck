@@ -240,10 +240,9 @@ def get_digest_dates(
 
 def _validate_slot(slot: str) -> None:
     """Slot is YYYY-MM-DD (daily) or w:YYYY-MM-DD (weekly)."""
-    if slot.startswith("w:"):
-        datetime.strptime(slot[2:], "%Y-%m-%d")
-    else:
-        datetime.strptime(slot, "%Y-%m-%d")
+    day = slot[2:] if slot.startswith("w:") else slot
+    if not is_strict_iso_date(day):
+        raise ValueError(f"invalid slot {slot!r}")
 
 
 def _brief_item_to_response(b) -> DigestBriefItem:
