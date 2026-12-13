@@ -1425,7 +1425,7 @@ export interface SkillStepEvent {
   ok: boolean;
 }
 
-/** Chart spec emitted by the agent via execute_python CHART_JSON output */
+/** Chart spec emitted by the agent as a CHART_JSON line in its reply */
 export interface ChartSpec {
   title: string;
   type: 'line' | 'bar' | 'area' | 'scatter';
@@ -1592,7 +1592,7 @@ export const chatApi = {
    * Calls `onToken` for each incremental text chunk,
    * `onThinking` for tool-call progress status messages,
    * `onToolCall` for each tool execution (name, input, output),
-   * `onChart` for each chart spec emitted by execute_python,
+   * `onChart` for each chart spec the agent emits as a CHART_JSON line,
    * `onSkillActivation` when a skill workflow starts (name + accumulated steps),
    * `onDone` when the stream finishes (with tokens_used, platform_tokens_used, and balance),
    * and `onError` on failure.

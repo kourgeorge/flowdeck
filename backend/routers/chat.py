@@ -442,9 +442,9 @@ async def chat_stream(
     Missing usage: if the provider reports no usage, ``tokens_used`` is null, ``usage_estimated`` is true,
     and the turn is charged the reserved hold instead (up to CHAT_MAX_PLATFORM_TOKENS, default 20).
 
-    Charts: the server turns chart data into ``chart`` events. For the ``execute_python`` tool the
-    ``CHART_JSON`` marker is removed from the ``tool_call`` output, so those charts arrive only as
-    ``chart`` events. If a ``CHART_JSON:{...}`` line still shows up inside ``token`` text, treat it as a chart too.
+    Charts: the assistant writes each chart as a ``CHART_JSON:{...}`` line in its reply, and the server
+    sends a ``chart`` event once that line is complete. The same line is also streamed inside ``token``
+    text; if you see one there, treat it as a chart too.
 
     - Requires authentication (Bearer token).
     - Returns 402 if the user has insufficient token balance.

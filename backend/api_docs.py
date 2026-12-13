@@ -254,9 +254,9 @@ header, and there's no separate API-key check on this path). The connection clos
   (`null` if the provider sent no usage), `platform_tokens_used`, `usage_estimated`, `balance`, `tools_called`, `follow_up_questions`, `llm_usage`, `content`.
 - `error` -- `turn_id`, `content`.
 
-Charts arrive as `chart` events. For `execute_python`, the `CHART_JSON` marker is removed from the
-`tool_call` output, so those charts come only as `chart` events. If a `CHART_JSON:{...}` line still
-appears in `token` text, treat it as a chart too.
+Charts arrive as `chart` events. The assistant writes each chart as a `CHART_JSON:{...}` line in its
+reply; the server sends a `chart` event once that line is complete. The line itself is also streamed
+as `token` text, so if you see a `CHART_JSON:{...}` line there, treat it as a chart too.
 
 ### NDJSON: batch news stream
 

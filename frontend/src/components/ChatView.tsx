@@ -1056,7 +1056,7 @@ export function useChatState(
       mergedContext,
       (chartSpec) => {
         if (!isVisibleStream()) return;
-        // Chart emitted by execute_python — attach to the assistant message
+        // Chart from a CHART_JSON line in the reply — attach to the assistant message
         setMessages((prev) => {
           const updated = [...prev];
           if (updated[assistantIndex]?.role === 'assistant') {

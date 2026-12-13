@@ -178,13 +178,14 @@ def test_parallel_tool_calls_share_one_hard_budget(runtime, monkeypatch):
         assert sum('TOOL_BUDGET_EXCEEDED' in m.content for m in result['messages']) == 2
 
 
-def test_python_tool_cannot_read_or_write_host_sentinel(tmp_path):
-    from ai_engine.agent.tools.execute_python import _run_sandboxed
-    sentinel = tmp_path / 'sentinel'
-    sentinel.write_text('private')
-    assert 'TOOL_DISABLED' in _run_sandboxed(f"import io; print(io.FileIO({str(sentinel)!r}, 'r').read())")
-    _run_sandboxed(f"import io; io.FileIO({str(sentinel)!r}, 'w').write(b'changed')")
-    assert sentinel.read_text() == 'private'
+def test_no_python_execution_tool_is_registered():
+    # Host Python execution was removed rather than sandboxed; make sure no
+    # code-running tool sneaks back into either registry the agent reads.
+    from ai_engine.agent import lc_tools
+    from ai_engine.agent.tools import ALL_TOOLS
+    names = {t.spec.name for t in ALL_TOOLS} | {t.name for t in lc_tools.get_all_lc_tools()}
+    names |= {n for n in vars(lc_tools) if not n.startswith('_')}
+    assert not [n for n in names if 'python' in n.lower()]
 
 
 def test_oauth_requires_matching_unexpired_single_use_state(runtime, monkeypatch):

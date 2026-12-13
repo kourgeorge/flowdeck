@@ -610,9 +610,9 @@ Then, until the stream ends:
 | `done` | `{"type":"done","turn_id":N,"session_id":N,"tokens_used":N|null,"platform_tokens_used":N,"usage_estimated":bool,"balance":N,"tools_called":M,"follow_up_questions":[...],"llm_usage":{...},"content":"..."}` |
 | `error` | `{"type":"error","turn_id":N,"content":"..."}` |
 
-Charts arrive as `chart` events. For `execute_python`, the `CHART_JSON` marker is removed from the
-`tool_call` output, so those charts come only as `chart` events. A `CHART_JSON:{...}` line can still
-appear inside `token` text; if you see one, parse it as a chart rather than rendering it literally.
+Charts arrive as `chart` events. The assistant writes each chart as a `CHART_JSON:{...}` line in its
+reply; the server sends a `chart` event once that line is complete. The same line is also streamed
+inside `token` text; if you see one, parse it as a chart rather than rendering it literally.
 
 ### Sessions and turns
 

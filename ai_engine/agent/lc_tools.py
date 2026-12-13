@@ -284,18 +284,6 @@ def web_search(query: str, config: RunnableConfig = None) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Code execution
-# ---------------------------------------------------------------------------
-
-@tool
-def execute_python(code: str, config: RunnableConfig = None) -> str:
-    """Disabled compatibility endpoint; Python execution is unavailable."""
-    from ai_engine.agent.tools.execute_python import ExecutePythonTool
-    ctx = _ctx_from_config(config)
-    return _run_tool(ExecutePythonTool(), ctx, code=code).to_str()
-
-
-# ---------------------------------------------------------------------------
 # Identity-independent user tools; the current principal/session is injected.
 # ---------------------------------------------------------------------------
 

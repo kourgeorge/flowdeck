@@ -248,7 +248,7 @@ Schema:
 Rules:
 - Output the CHART_JSON line **bare** — not inside a code block, not wrapped in backticks.
 - You may write explanatory text before or after the CHART_JSON line.
-- When you already have the data (e.g. from get_historical_prices), output CHART_JSON directly — do NOT call execute_python just to produce a chart.
+- When you already have the data (e.g. from get_historical_prices), output CHART_JSON directly.
 - Only chart values supported by retrieved data or deterministic tools; do not invent unavailable derived calculations.
 - **ALWAYS adapt the Y-axis range** to fit the data appropriately:
   - For percentage returns or changes: set appropriate min/max based on the data range (e.g., -10 to 30 for returns between -8% and 25%)
@@ -428,21 +428,13 @@ class ChatService:
                     except Exception:
                         yield event  # fallback: yield as-is
                 elif '"type":"tool_call"' in event or '"type": "tool_call"' in event:
-                    # For execute_python, extract CHART_JSON from output
+                    # Cap tool output so one large tool result doesn't bloat the stream.
                     try:
                         payload = json.loads(event.removeprefix("data: ").strip())
-                        if payload.get("name") == "execute_python":
-                            raw_output = payload.get("output", "")
-                            chart_specs, cleaned_output = _extract_chart_specs(raw_output)
-                            for spec in chart_specs:
-                                yield f"data: {json.dumps({'type': 'chart', 'spec': spec})}\n\n"
-                            payload["output"] = cleaned_output[:2000]
-                            yield f"data: {json.dumps(payload)}\n\n"
-                        else:
-                            output = payload.get("output", "")
-                            if len(output) > 2000:
-                                payload["output"] = output[:2000] + "…"
-                            yield f"data: {json.dumps(payload)}\n\n"
+                        output = payload.get("output", "")
+                        if len(output) > 2000:
+                            payload["output"] = output[:2000] + "…"
+                        yield f"data: {json.dumps(payload)}\n\n"
                     except Exception:
                         yield event
                 else:
