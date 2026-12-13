@@ -43,19 +43,28 @@ DEFAULT_COMPANY_SOCIAL_SUBREDDITS = [
 ]
 
 
+class RedditUnavailable(RuntimeError):
+    """Reddit could not be read at all: no API keys, PRAW missing, or every subreddit failed (T-365).
+
+    Before, each subreddit's error was skipped, so a full outage came back as [] and the
+    feed as "" -- cached for 15 minutes and read by the analysts as "retail discussion is
+    quiet". Raising instead keeps it out of the cache and lets the route answer a 503.
+    Still a RuntimeError so callers that already catch that keep working."""
+
+
 def get_reddit_client():
     """Initialize and return a PRAW Reddit client using environment variables."""
     if not PRAW_AVAILABLE:
-        raise ImportError(
+        raise RedditUnavailable(
             "PRAW is not installed. Install it with: pip install praw"
         )
-    
+
     client_id = os.getenv("REDDIT_CLIENT_ID")
     client_secret = os.getenv("REDDIT_CLIENT_SECRET")
     user_agent = os.getenv("REDDIT_USER_AGENT", "TradingAgents/1.0")
-    
+
     if not client_id or not client_secret:
-        raise ValueError(
+        raise RedditUnavailable(
             "Reddit API credentials not found. Please set REDDIT_CLIENT_ID, "
             "REDDIT_CLIENT_SECRET, and optionally REDDIT_USER_AGENT environment variables. "
             "Get credentials at: https://www.reddit.com/prefs/apps"
@@ -93,11 +102,9 @@ def fetch_reddit_posts_online(
     Returns:
         List of post dictionaries with keys: title, content, url, upvotes, posted_date, subreddit
     """
-    if not PRAW_AVAILABLE:
-        raise ImportError("PRAW is not installed. Install it with: pip install praw")
-    
     reddit = get_reddit_client()
     all_posts = []
+    failed: List[str] = []
     
     # Parse dates if provided
     start_dt = None
@@ -155,8 +162,15 @@ def fetch_reddit_posts_online(
                 
         except Exception as e:
             print(f"Error fetching from r/{subreddit_name}: {e}")
+            failed.append(subreddit_name)
             continue
-    
+
+    # One private or banned subreddit (r/Stock_Picks went 403) is not an outage, so a
+    # partial failure still returns what the rest gave. Only when none answered is the
+    # empty list a lie (T-365).
+    if subreddits and len(failed) == len(subreddits):
+        raise RedditUnavailable(f"Every subreddit failed: {', '.join(failed)}")
+
     # Sort by upvotes (descending)
     all_posts.sort(key=lambda x: x["upvotes"], reverse=True)
     
@@ -234,6 +248,9 @@ def get_reddit_company_social_online(
             else:
                 news_str += f"### {post['title']}\n\n{post['content']}\n\n"
         return f"## {ticker_upper} Reddit (social), from {start_date} to {end_date}:\n\n{news_str}"
+    except RedditUnavailable:
+        # Kept as its own type so /reddit-company-social can answer 503, not a bare 500.
+        raise
     except Exception as e:
         raise RuntimeError(
             f"Error fetching Reddit news online: {e}. "

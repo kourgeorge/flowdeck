@@ -23,12 +23,14 @@ from typing import List, Literal, Optional
 from api_docs import (
     EDGAR_503_RESPONSES,
     ERR_400_REPORT_DATE,
+    ERR_503_PROVIDER,
     ERR_404_REPORT_RUN,
     ERR_504_SECTION,
     data_responses,
     edgar_unavailable_error,
     global_news_unavailable_error,
     quote_provider_unavailable_error,
+    upstream_unavailable_error,
 )
 from api_docs_examples import EXAMPLES as _EVENTS_EXAMPLES
 from auth import get_current_user
@@ -37,6 +39,7 @@ from data_layer import get_data_gateway
 from routers._public_report import public_reports
 from data_layer.vendors.interface import NewsProviderUnavailable
 from data_layer.vendors.quote import QuoteProviderUnavailable
+from data_layer.vendors.reddit_utils import RedditUnavailable
 from services.share_service import get_share_url
 
 logger = logging.getLogger(__name__)
@@ -615,11 +618,47 @@ async def data_insider_sentiment(
     raise HTTPException(status_code=503, detail=INSIDER_SENTIMENT_UNAVAILABLE)
 
 
+REDDIT_BAD_DATE_DETAIL = "start_date and end_date must be YYYY-MM-DD"
+REDDIT_UNAVAILABLE_DETAIL = "Reddit is temporarily unavailable, try again shortly"
+
+
+def _is_iso_date(value: str) -> bool:
+    # strptime alone accepts "2026-1-5", hence the length check (same as global news, T-308).
+    if len(value) != 10:
+        return False
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
+
+
 @news_router.get(
     "/reddit-company-social/{ticker}",
     summary="Reddit company social feed",
     response_description="Reddit discussion feed from finance subreddits for a ticker.",
-    responses=data_responses("reddit_company_social"),
+    responses=data_responses(
+        "reddit_company_social",
+        extra={
+            422: {"content": {"application/json": {"example": {"detail": REDDIT_BAD_DATE_DETAIL}}}},
+            503: {
+                "content": {
+                    "application/json": {
+                        "examples": {
+                            "reddit_down": {
+                                "summary": "Reddit unavailable (no API keys, or every subreddit failed)",
+                                "value": {"detail": REDDIT_UNAVAILABLE_DETAIL},
+                            },
+                            "provider_down": {
+                                "summary": "Market data provider unavailable (ticker check)",
+                                "value": ERR_503_PROVIDER,
+                            },
+                        }
+                    }
+                }
+            },
+        },
+    ),
 )
 async def data_reddit_company_social(
     ticker: str,
@@ -627,18 +666,30 @@ async def data_reddit_company_social(
     end_date: str = Query(..., description="End date YYYY-MM-DD"),
     search_terms: str = Query(..., description="Comma-separated terms to match (e.g. Apple,AAPL). Agent provides from get_quote/get_news."),
 ):
-    """Get Reddit company social/discussion feed from finance subreddits. search_terms required (agent-provided)."""
+    """Get Reddit company social/discussion feed from finance subreddits. search_terms required (agent-provided).
+
+    Answers 422 for a date that is not `YYYY-MM-DD`, and 503 with `Retry-After` when Reddit
+    cannot be read (no API keys, or every subreddit failed). Subreddits that answered with
+    no matching posts give a 200 with an empty `data`.
+    """
+    # A malformed date used to fail inside the vendor and come back as a bare 500 (T-365).
+    if not (_is_iso_date(start_date) and _is_iso_date(end_date)):
+        raise HTTPException(status_code=422, detail=REDDIT_BAD_DATE_DETAIL)
     await _ensure_ticker_exists(ticker)
     terms = [t.strip() for t in search_terms.split(",") if t.strip()]
     if not terms:
         raise HTTPException(400, "search_terms must contain at least one non-empty term")
-    data = await asyncio.to_thread(
-        _gateway().get_reddit_company_social,
-        ticker.upper(),
-        start_date,
-        end_date,
-        terms,
-    )
+    try:
+        data = await asyncio.to_thread(
+            _gateway().get_reddit_company_social,
+            ticker.upper(),
+            start_date,
+            end_date,
+            terms,
+        )
+    except RedditUnavailable:
+        # Not "no chatter": the analysts read an empty feed as quiet retail discussion (T-365).
+        raise upstream_unavailable_error(REDDIT_UNAVAILABLE_DETAIL)
     return {"ticker": ticker.upper(), "data": data}
 
 

@@ -166,7 +166,27 @@ def get_reddit_company_social(
     Requires INFO_SERVICE_URL and backend REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET.
     """
     require_info_service()
-    return get_reddit_company_social_via_service(ticker, start_date, end_date, search_terms)
+    try:
+        return get_reddit_company_social_via_service(ticker, start_date, end_date, search_terms)
+    except Exception as exc:
+        if is_service_unavailable(exc):
+            return reddit_unavailable_note(ticker)
+        raise
+
+
+def is_service_unavailable(exc: BaseException) -> bool:
+    """True for the backend's retryable 503 (an HTTPError from requests' raise_for_status)."""
+    return getattr(getattr(exc, "response", None), "status_code", None) == 503
+
+
+def reddit_unavailable_note(ticker: str) -> str:
+    # The backend answers 503 when Reddit can't be read at all (T-365). An empty feed means
+    # "quiet", so the analyst must be told plainly this is missing data, not a quiet one.
+    return (
+        f"Reddit was unavailable for {ticker.upper()} (the Reddit API could not be read this run). "
+        "No social signal, not a quiet one: say Reddit was unavailable rather than calling "
+        "retail discussion quiet or drawing any conclusion from it."
+    )
 
 
 @tool

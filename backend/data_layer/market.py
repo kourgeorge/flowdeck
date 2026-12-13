@@ -417,6 +417,9 @@ class MarketDataLayer:
         self, ticker: str, start_date: str, end_date: str, search_terms: list[str]
     ) -> str:
         """Reddit company social/discussion feed from finance subreddits. search_terms from agent (e.g. company name + ticker)."""
+        # A Reddit outage (no keys, every subreddit failed) raises RedditUnavailable, which
+        # _cached does not store, so the next call retries instead of serving 15 minutes of
+        # "" that reads as "no chatter" (T-365). A real empty answer is still cached.
         terms_key = ",".join(sorted(t.strip() for t in search_terms if t and t.strip()))
         return _cached(
             f"reddit_company_social:{ticker.upper()}:{start_date}:{end_date}:{terms_key}",

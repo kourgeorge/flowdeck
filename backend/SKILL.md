@@ -213,7 +213,7 @@ temporary failure, not a filing with no risk factors or no content; retry later.
 | GET | `/api/data/global-news?curr_date=2026-08-19&lookback_days=7&limit=10` | Macro / world news (**`curr_date` required**, `YYYY-MM-DD`; optional `query`). 422 `"curr_date must be YYYY-MM-DD"` for a malformed date; 503 `"Global news is temporarily unavailable, try again shortly"` with `Retry-After: 30` when every news source fails (no matching articles is still a 200) |
 | GET | `/api/data/insider-transactions/{ticker}?limit=50` | Latest insider transactions |
 | GET | `/api/data/insider-sentiment/{ticker}?curr_date=YYYY-MM-DD` | Unavailable: always returns 503 (no data source configured). Use `insider-transactions` instead |
-| GET | `/api/data/reddit-company-social/{ticker}?search_terms=Apple,AAPL&start_date=2026-08-01&end_date=2026-08-19` | Reddit chatter (**`search_terms`, `start_date`, `end_date` required**; dates are `YYYY-MM-DD`) |
+| GET | `/api/data/reddit-company-social/{ticker}?search_terms=Apple,AAPL&start_date=2026-08-01&end_date=2026-08-19` | Reddit chatter (**`search_terms`, `start_date`, `end_date` required**; dates are `YYYY-MM-DD`). 422 `"start_date and end_date must be YYYY-MM-DD"` for a malformed date; 503 `"Reddit is temporarily unavailable, try again shortly"` with `Retry-After: 30` when Reddit cannot be read (API keys missing, or every subreddit failed). Subreddits that answer with no matching posts still give a 200 with an empty `data` |
 | GET | `/api/data/fundamentals/{ticker}` | Fundamental data |
 | GET | `/api/data/fund-info/{ticker}` | ETF/fund data (AUM, expense ratio, holdings, sector weightings) |
 | GET | `/api/data/financial-statements/{ticker}?statement_type=all&freq=quarterly` | Balance sheet, cashflow, income statement. `statement_type`: `all`, `balance_sheet`, `cashflow`, `income_statement`. `freq`: `annual` (only `annualReports`), `quarterly` (only `quarterlyReports`) or `both` (both lists). Any other value answers 422 |
@@ -270,6 +270,10 @@ delivers partial results immediately.
 
 `search_terms` is **required** and agent-supplied — Flowdeck does not guess the query for you. Pass the
 company name and symbol you actually want matched; an empty value returns **400**.
+
+An empty `data` means the subreddits answered and nobody matched: genuinely quiet. When Reddit cannot be
+read at all (API keys missing, or every subreddit failed) you get **503** with `Retry-After: 30` instead,
+so treat that as "no signal", not "no chatter". A date that is not `YYYY-MM-DD` returns **422**.
 
 ```bash
 curl "https://flowdeck.biz/api/data/reddit-company-social/AAPL?search_terms=Apple,AAPL&start_date=2026-08-01&end_date=2026-08-19"
@@ -1126,7 +1130,7 @@ API keys do **not** work on the analysis WebSocket — its `?token=` parameter i
 | GET | `/api/data/market-overview`, `/market-overview/section` | No | Indices, sectors, regions, commodities (503 if the market data provider is down) |
 | GET | `/api/data/news`, `/news/batch`, `/news/batch/stream`, `/global-news` | No | News (single, batch, NDJSON stream, macro; `/global-news` answers 503 if every news source fails, 422 for a malformed `curr_date`) |
 | GET | `/api/data/insider-transactions/{ticker}`, `/insider-sentiment/{ticker}` | No | Insider activity (`insider-sentiment` is unavailable and returns 503) |
-| GET | `/api/data/reddit-company-social/{ticker}` | No | Reddit chatter (`search_terms` required) |
+| GET | `/api/data/reddit-company-social/{ticker}` | No | Reddit chatter (`search_terms` required; 422 for a malformed date, 503 when Reddit cannot be read) |
 | GET | `/api/data/financial-statements|financial-charts/{ticker}` | No | Statements and time series |
 | GET | `/api/data/historical/{ticker}`, `/ticker-data/{ticker}` | No | OHLCV (JSON, CSV-like text) |
 | GET | `/api/data/indicators/{ticker}` | No | Technical indicator series |

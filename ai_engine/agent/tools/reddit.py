@@ -53,8 +53,13 @@ class RedditCompanySocialTool(BaseTool):
         search_terms: List[str],
         **_,
     ) -> ToolResult:
+        from ai_engine.tradingagents.agents.utils.news_data_tools import (
+            get_reddit_company_social,
+            is_service_unavailable,
+            reddit_unavailable_note,
+        )
+
         try:
-            from ai_engine.tradingagents.agents.utils.news_data_tools import get_reddit_company_social
 
             today = datetime.date.today()
             start = (today - datetime.timedelta(days=7)).isoformat()
@@ -70,4 +75,8 @@ class RedditCompanySocialTool(BaseTool):
             })
             return ToolResult(ok=True, data=data)
         except Exception as exc:
+            # The news tool already turns the backend's 503 into this note; kept here too
+            # so the chat never shows a Reddit outage as a bare tool error (T-365).
+            if is_service_unavailable(exc):
+                return ToolResult(ok=True, data=reddit_unavailable_note(ticker))
             return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
