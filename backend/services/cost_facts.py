@@ -37,6 +37,21 @@ def cost_unknown(meta):
     return ("cost_usd" in meta and meta.get("cost_usd") is None) or bool(meta.get("unknown_cost_calls"))
 
 
+def unknown_call_count(meta):
+    """How many unpriced calls one item adds to a sum: 0 when its cost is known.
+
+    An unknown cost is at least one unpriced call. A missing count, a hand-edited
+    "x" or a negative stored value all count as 1, so a bad row (e.g. -3) cannot
+    cancel out the real unpriced calls of the other rows it is summed with.
+    """
+    if not cost_unknown(meta):
+        return 0
+    try:
+        return max(int(meta.get("unknown_cost_calls") or 1), 1)
+    except (TypeError, ValueError, OverflowError):
+        return 1
+
+
 def known_cost(meta):
     """Best measured cost: the full cost, or the priced part of a partly-unknown one."""
     if meta.get("cost_usd") is None:
