@@ -388,8 +388,7 @@ class TestResearchAndEmail(unittest.TestCase):
         from services import email_service
         article = {**ARTICLE, "headline": "<script>bad()</script>"}
         moves = [{"ticker": "TEST", "change_percent": -7, "session_date": "2026-10-05", "price_basis": "close"}]
-        with patch.object(email_service, "_get_smtp_password", return_value="dummy"), \
-             patch.object(email_service, "_send_via_smtp", return_value=True) as send:
+        with patch.object(email_service, "_deliver", return_value={"sent": ["test@example.invalid"]}) as send:
             self.assertTrue(email_service.send_watchlist_update_email("test@example.invalid", article, moves, "2026-10-06"))
         html = send.call_args.args[3]
         self.assertNotIn("<script>", html)

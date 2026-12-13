@@ -149,3 +149,34 @@ def test_single_recipient_senders_do_not_double_send_on_timeout(monkeypatch):
     assert email_service.send_contact_form_email("Ann", one, "Hi") is False
     email_service.notify_admin_new_subscription(one, "AAPL")
     assert api_calls == []
+
+
+WATCHLIST_ARTICLE = {
+    "headline": "Test moves",
+    "introduction": "Intro.",
+    "sections": [{"heading": "Why", "body": "Because."}],
+    "watch_next": "Next week.",
+    "sources": [{"title": "Filing", "url": "https://example.com/filing"}],
+}
+WATCHLIST_MOVES = [{"ticker": "TEST", "change_percent": -7, "session_date": "2026-10-05", "price_basis": "close"}]
+
+
+def _send_watchlist(email):
+    return email_service.send_watchlist_update_email(email, WATCHLIST_ARTICLE, WATCHLIST_MOVES, "2026-10-06")
+
+
+def test_watchlist_email_falls_back_to_api_when_smtp_login_refused(monkeypatch):
+    # Before T-341 the watchlist email picked SMTP by hand, so a refused
+    # login meant the user got no morning email at all.
+    email = "w@example.invalid"
+    sent_smtp, api_calls = _setup(monkeypatch, {email: "login"})
+    assert _send_watchlist(email) is True
+    assert sent_smtp == []
+    assert api_calls == [[email]]
+
+
+def test_watchlist_email_is_not_resent_after_smtp_timeout(monkeypatch):
+    email = "w@example.invalid"
+    sent_smtp, api_calls = _setup(monkeypatch, {email: "timeout"})
+    assert _send_watchlist(email) is False
+    assert api_calls == []

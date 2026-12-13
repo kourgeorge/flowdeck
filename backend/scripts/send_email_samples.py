@@ -51,11 +51,7 @@ def _send_admin_sample(to_email: str, ticker: str) -> bool:
         )
 
     to_emails = [to_email]
-    if es._get_smtp_password() and es._send_via_smtp(to_emails, subject, text_body, html_body):
-        return True
-    if es._get_api_key() and es._send_via_api(to_emails, subject, text_body, html_body):
-        return True
-    return False
+    return es._delivered_any(to_emails, subject, text_body, html_body)
 
 
 def _send_daily_digest_sample(to_email: str, ticker: str) -> bool:
@@ -101,11 +97,7 @@ Near-term upside depends on earnings resilience and rate expectations staying st
         )
 
     to_emails = [to_email]
-    if es._get_smtp_password() and es._send_via_smtp(to_emails, subject, text_body, html_body):
-        return True
-    if es._get_api_key() and es._send_via_api(to_emails, subject, text_body, html_body):
-        return True
-    return False
+    return es._delivered_any(to_emails, subject, text_body, html_body)
 
 
 def _sample_scores() -> dict:
