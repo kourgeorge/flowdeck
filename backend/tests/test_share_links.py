@@ -70,6 +70,11 @@ def env(tmp_path, monkeypatch):
                   creator_id=alice.id, status="failed", created_at=CREATED),
         Execution(id=5, execution_type="daily_digest", subject_type="user_date", subject_id=f"{alice.id}:2026-11-08",
                   creator_id=alice.id, status="completed", created_at=CREATED),
+        # Ticker runs that never finished: their reports are half-written.
+        Execution(id=61, execution_type="ticker", subject_type="ticker", subject_id="AAPL",
+                  creator_id=alice.id, status="failed", created_at=CREATED),
+        Execution(id=62, execution_type="ticker", subject_type="ticker", subject_id="AAPL",
+                  creator_id=alice.id, status="running", created_at=CREATED),
     ])
     db.add(Report(
         execution_id=2, report_type="daily_digest", content="Markets were mixed today.",
@@ -93,7 +98,7 @@ def env(tmp_path, monkeypatch):
         app.include_router(share.router)
         return TestClient(app, raise_server_exceptions=False)
 
-    return SimpleNamespace(client=_client)
+    return SimpleNamespace(client=_client, sessions=sessions)
 
 
 def _get(client, execution_id):
@@ -204,6 +209,64 @@ def test_valid_ticker_token_returns_report(env):
         "report_date": "2026-11-10",
         "reports": AAPL_REPORTS,
     }
+
+
+PARTIAL_REPORTS = {"market_report": "Half-written market section", "news_report": "Half-written news"}
+
+
+@pytest.mark.parametrize("execution_id", [61, 62], ids=["failed", "running"])
+def test_unfinished_ticker_run_is_report_not_found(env, execution_id):
+    # The gateway would happily return partial sections; the status check must
+    # refuse before they are loaded, with the same answer as a missing report.
+    r = _get(env.client(FakeGateway(reports=PARTIAL_REPORTS)), execution_id)
+    assert r.status_code == 404
+    assert r.json() == _get(env.client(), 999).json() == {"detail": "Report not found"}
+    assert "Half-written" not in r.text
+
+
+def _reports_api(env, monkeypatch):
+    from auth import get_current_user
+    from routers import data_api
+    from services import report_service
+
+    monkeypatch.setattr(report_service, "SessionLocal", env.sessions)
+    monkeypatch.setattr(data_api, "SessionLocal", env.sessions)
+    svc = report_service.ReportService()
+    gateway = SimpleNamespace(
+        get_analysis_run_for_date=svc.get_analysis_run_for_date,
+        get_latest_execution_for_ticker=svc.get_latest_execution_for_ticker,
+        get_reports_with_scores=lambda ex_id, execution_type: dict(PARTIAL_REPORTS),
+    )
+    monkeypatch.setattr(data_api, "get_data_gateway", lambda: gateway)
+    app = FastAPI()
+    app.include_router(data_api.router)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=1, is_admin=True)
+    return TestClient(app)
+
+
+@pytest.mark.parametrize("execution_id", [61, 62], ids=["failed", "running"])
+def test_reports_api_gives_no_share_url_for_unfinished_run(env, monkeypatch, execution_id):
+    r = _reports_api(env, monkeypatch).get("/api/data/reports/AAPL", params={"date": str(execution_id)})
+    assert r.status_code == 200
+    body = r.json()
+    # The run itself still opens (admins inspect failed runs this way)...
+    assert body["report_run_id"] == execution_id
+    # ...but no public link is handed out for it.
+    assert body["share_url"] is None
+
+
+def test_reports_api_still_gives_share_url_for_completed_run(env, monkeypatch):
+    db = env.sessions()
+    db.add(Execution(id=63, execution_type="ticker", subject_type="ticker", subject_id="AAPL",
+                     creator_id=1, status="completed", created_at=CREATED))
+    db.commit()
+    db.close()
+    r = _reports_api(env, monkeypatch).get("/api/data/reports/AAPL", params={"date": "63"})
+    assert r.status_code == 200
+    share_url = r.json()["share_url"]
+    assert share_url
+    token = share_url.rsplit("/r/", 1)[-1]
+    assert env.client().get(f"/api/share/{token}").status_code == 200
 
 
 def test_valid_daily_digest_token_returns_brief(env):

@@ -36,6 +36,8 @@ from api_docs_examples import EXAMPLES as _EVENTS_EXAMPLES
 from auth import get_current_user
 from ai_engine.processing.event import future_events_unavailable
 from data_layer import get_data_gateway
+from database import SessionLocal
+from models.db_models import Execution
 from routers._dates import is_strict_iso_date
 from routers._public_report import public_reports
 from data_layer.vendors.interface import NewsProviderUnavailable
@@ -957,7 +959,30 @@ async def data_reports_ticker(
         current_user,
     )
     share_url = get_share_url(ar_id)
+    # ?date=<run id> opens a run of any status (so admins can inspect failed
+    # runs), but a public link to it would show half-written analyst sections
+    # with no final decision, for a run that may already be refunded. The
+    # latest-run path only ever picks completed runs, so only ?date= needs this.
+    if share_url and date and date.strip():
+        if not await asyncio.to_thread(_run_is_completed, ar_id):
+            share_url = None
     return {"report_run_id": ar_id, "report_date": date_display, "reports": reports, "share_url": share_url}
+
+
+def _run_is_completed(execution_id: int) -> bool:
+    """True only when the run is known to be completed; any doubt means False."""
+    try:
+        db = SessionLocal()
+    except Exception:
+        return False
+    try:
+        status = db.query(Execution.status).filter(Execution.id == execution_id).scalar()
+        return status == "completed"
+    except Exception:
+        logger.warning("Could not read status of run %s; withholding share link", execution_id)
+        return False
+    finally:
+        db.close()
 
 
 @reports_router.get(
