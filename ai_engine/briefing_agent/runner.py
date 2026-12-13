@@ -13,7 +13,19 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
+import threading
+from contextvars import ContextVar
+
+from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.tracers.context import register_configure_hook
+
 from ai_engine.llm_provider import get_config_from_env, get_llm
+from ai_engine.llm_usage import (
+    LLMUsageRecord,
+    compute_cost_usd,
+    parse_usage_from_message,
+    sum_usage,
+)
 from ai_engine.tradingagents.agents.utils.trace_utils import json_safe, make_agent_step, preview_text
 from ai_engine.processing import build_important_events
 
@@ -35,6 +47,99 @@ _RECENT_BRIEFS_LIMIT = 5
 # first. Supplied by the backend (services.digest_service.load_recent_digest_rows)
 # because the rows are its database models, and ai_engine may not import them.
 RecentDigestsLoader = Callable[[int, Any, int], Iterable[Tuple[Any, Any]]]
+
+
+class _BriefUsageHandler(BaseCallbackHandler):
+    """Collects model and token counts of every LLM call made while a brief runs.
+
+    Replaces langchain_community's get_openai_callback, whose cost comes from its own
+    price table: it has no gpt-6.x entry and adds 0 for unknown models while still
+    counting tokens, so every brief on gpt-6.1-sol was stored as a known $0.00.
+    Pricing here goes through llm_usage, where an unpriced model is None, not 0.
+    """
+
+    def __init__(self) -> None:
+        self.records: List[LLMUsageRecord] = []
+        self._requested_models: Dict[Any, Optional[str]] = {}
+        self._lock = threading.Lock()
+
+    def _remember_model(self, run_id: Any, kwargs: Dict[str, Any]) -> None:
+        params = kwargs.get("invocation_params") or {}
+        model = params.get("model_name") or params.get("model") or params.get("deployment_name")
+        with self._lock:
+            self._requested_models[run_id] = model
+
+    def on_chat_model_start(self, serialized: Any, messages: Any, *, run_id: Any = None, **kwargs: Any) -> None:
+        self._remember_model(run_id, kwargs)
+
+    def on_llm_start(self, serialized: Any, prompts: Any, *, run_id: Any = None, **kwargs: Any) -> None:
+        self._remember_model(run_id, kwargs)
+
+    def on_llm_end(self, response: Any, *, run_id: Any = None, **kwargs: Any) -> None:
+        with self._lock:
+            requested = self._requested_models.pop(run_id, None)
+        llm_output = getattr(response, "llm_output", None) or {}
+        message = None
+        try:
+            message = getattr(response.generations[0][0], "message", None)
+        except (AttributeError, IndexError, TypeError):
+            message = None
+        usage = parse_usage_from_message(message) if message is not None else None
+        if usage is None:
+            token_usage = llm_output.get("token_usage") if isinstance(llm_output, dict) else None
+            if not isinstance(token_usage, dict) or token_usage.get("prompt_tokens") is None:
+                return  # no usage reported: nothing measured, so nothing to record
+            usage = {
+                "input_tokens": int(token_usage.get("prompt_tokens") or 0),
+                "output_tokens": int(token_usage.get("completion_tokens") or 0),
+            }
+        response_meta = getattr(message, "response_metadata", None) or {}
+        # The model the provider says answered wins over the one requested: a LiteLLM
+        # alias can route elsewhere, and the price follows what actually ran.
+        model = (
+            (response_meta.get("model_name") if isinstance(response_meta, dict) else None)
+            or (llm_output.get("model_name") if isinstance(llm_output, dict) else None)
+            or requested
+        )
+        record = LLMUsageRecord(
+            input_tokens=usage["input_tokens"],
+            output_tokens=usage["output_tokens"],
+            cost_usd=compute_cost_usd(model, usage["input_tokens"], usage["output_tokens"]),
+            model=model,
+        )
+        with self._lock:
+            self.records.append(record)
+
+
+_brief_usage_var: ContextVar[Optional[_BriefUsageHandler]] = ContextVar("brief_usage", default=None)
+# Like get_openai_callback: LangChain adds the handler in this var to every LLM call
+# made in this context, including nested runnables, without passing callbacks around.
+register_configure_hook(_brief_usage_var, True)
+
+
+@contextlib.contextmanager
+def _track_brief_usage():
+    handler = _BriefUsageHandler()
+    token = _brief_usage_var.set(handler)
+    try:
+        yield handler
+    finally:
+        _brief_usage_var.reset(token)
+
+
+def _brief_usage_totals(records: List[LLMUsageRecord]) -> Dict[str, Any]:
+    """Usage fields for DigestResult; all None when no call reported usage."""
+    if not records:
+        return {}
+    totals = sum_usage(records)
+    return {
+        key: totals[key]
+        for key in (
+            "input_tokens", "output_tokens", "total_tokens", "cost_usd",
+            "known_cost_usd", "unknown_cost_calls", "per_call",
+        )
+        if key in totals
+    }
 
 
 def _parse_date(s: str) -> datetime:
@@ -389,15 +494,7 @@ def run_digest(
     quick_llm = get_llm("quick", cfg)
     deep_llm = get_llm("deep", cfg)
 
-    # Track token usage where supported (OpenAI/Azure via LangChain callbacks).
-    try:
-        from langchain_community.callbacks import get_openai_callback  # type: ignore[import]
-    except Exception:  # pragma: no cover - callback lib may be missing
-        get_openai_callback = None  # type: ignore[assignment]
-
-    # Without the callback lib the steps still run; token counts just stay None.
-    cb_ctx = get_openai_callback() if get_openai_callback is not None else contextlib.nullcontext()
-    with cb_ctx as cb:  # type: ignore[misc]
+    with _track_brief_usage() as usage_handler:
         logger.info("Digest: running focus selector")
         focus_tickers = run_focus_selector(state, quick_llm)
         if focus_tickers:
@@ -419,11 +516,7 @@ def run_digest(
         logger.info("Digest: running narrative writer")
         narrative, what_to_watch = run_narrative_writer(state, deep_llm)
 
-    # nullcontext() yields None, so every count stays None when the callback lib is missing.
-    input_tokens: Optional[int] = getattr(cb, "prompt_tokens", None)
-    output_tokens: Optional[int] = getattr(cb, "completion_tokens", None)
-    total_tokens: Optional[int] = getattr(cb, "total_tokens", None)
-    cost_usd: Optional[float] = getattr(cb, "total_cost", None)
+    usage_totals = _brief_usage_totals(usage_handler.records)
 
     state.digest_narrative = narrative
     state.what_to_watch = what_to_watch
@@ -479,9 +572,6 @@ def run_digest(
         references=state.references,
         resources=state.resources,
         agent_steps=state.agent_steps,
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        total_tokens=total_tokens,
-        cost_usd=cost_usd,
         models_used=models_used,
+        **usage_totals,
     )
