@@ -1,19 +1,9 @@
-"""Shared date check for route inputs."""
+"""Shared date check for route inputs.
 
-from datetime import datetime
+The helper lives in utils.dates so services (report_service) can use it without
+importing from routers; it is re-exported here so existing route imports keep working.
+"""
 
+from utils.dates import is_strict_iso_date
 
-def is_strict_iso_date(value: object) -> bool:
-    """True only for a real date spelled exactly YYYY-MM-DD.
-
-    strptime alone is lenient: it accepts "2026-1-5", "2026-01- 5" and full-width
-    digits, which then reached vendors (T-308, T-365) or were stored under a slot
-    that history lookups never match. Formatting the parsed date back and requiring
-    it to equal the input refuses every other spelling.
-    """
-    if not isinstance(value, str):
-        return False
-    try:
-        return datetime.strptime(value, "%Y-%m-%d").strftime("%Y-%m-%d") == value
-    except ValueError:
-        return False
+__all__ = ["is_strict_iso_date"]

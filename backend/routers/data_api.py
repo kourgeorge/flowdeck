@@ -931,14 +931,11 @@ async def data_reports_ticker(
         wanted = date.strip()
         # str.isdigit() also accepts digits like "²", which int() then rejects
         # with a 500, so only plain ASCII digits count as a run id.
-        if not (wanted.isascii() and wanted.isdigit()):
-            try:
-                datetime.strptime(wanted, "%Y-%m-%d")
-            except ValueError:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Invalid date '{wanted}'. Use YYYY-MM-DD or a numeric analysis_run_id.",
-                )
+        if not (wanted.isascii() and wanted.isdigit()) and not is_strict_iso_date(wanted):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid date '{wanted}'. Use YYYY-MM-DD or a numeric analysis_run_id.",
+            )
         resolved = await asyncio.to_thread(gw.get_analysis_run_for_date, t, wanted)
         if not resolved:
             # Falling back to the latest run here used to hand back a different

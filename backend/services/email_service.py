@@ -731,11 +731,20 @@ def notify_admin_new_subscription(user_email: str, ticker: str) -> None:
 CONTACT_FORM_RECIPIENT = "kourgeorge@gmail.com"
 
 
-def send_contact_form_email(name: str, email: str, message: str) -> bool:
+NOT_CONFIGURED = "not_configured"
+
+
+def deliver_contact_form_email(name: str, email: str, message: str) -> str:
+    """Send the contact form submission to the admin; return what happened.
+
+    Returns NOT_CONFIGURED (no SMTP password and no API key), or SENT, UNKNOWN
+    or FAILED for the admin recipient. The route needs all four: telling a
+    visitor "not configured" after a timeout (the message may already be in the
+    inbox) invited them to resend and the admin got duplicates, and a real
+    failure was blamed on missing setup.
     """
-    Send the contact form submission to the admin (kourgeorge@gmail.com).
-    Returns True if sent successfully; False if email is not configured or send failed.
-    """
+    if not _get_smtp_password() and not _get_api_key():
+        return NOT_CONFIGURED
     subject = "Flowdeck – Contact form"
     text_body = (
         f"Contact form submission from Flowdeck.\n\n"
@@ -772,8 +781,16 @@ def send_contact_form_email(name: str, email: str, message: str) -> bool:
             title="Contact form submission",
             inner_body=inner,
         )
-    to_emails = [CONTACT_FORM_RECIPIENT]
-    return _delivered_any(to_emails, subject, text_body, html_body)
+    summary = _deliver([CONTACT_FORM_RECIPIENT], subject, text_body, html_body)
+    for status in (SENT, UNKNOWN):
+        if CONTACT_FORM_RECIPIENT in summary.get(status, ()):
+            return status
+    return FAILED
+
+
+def send_contact_form_email(name: str, email: str, message: str) -> bool:
+    """True only when delivery is confirmed; see deliver_contact_form_email for the outcome."""
+    return deliver_contact_form_email(name, email, message) == SENT
 
 
 def send_welcome_email(user_email: str) -> bool:
