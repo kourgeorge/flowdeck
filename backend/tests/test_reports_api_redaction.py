@@ -27,6 +27,12 @@ from auth import get_current_user, get_current_user_optional
 from database import get_db
 from models.db_models import Execution, Report, User
 from routers import data_api, tickers
+from routers._public_report import (
+    PRIVATE_REPORT_FIELDS,
+    PUBLIC_RESOURCE_FIELDS,
+    PUBLIC_RESOURCE_TOOL_INPUT,
+    PUBLIC_STEP_FIELDS,
+)
 from services import report_service
 
 INTERNAL_HOSTS = ("info-internal", "litellm.internal")
@@ -215,3 +221,54 @@ def test_admin_gets_full_data(make_client, fetch):
     assert report["content"] == CONTENT
     assert report["recommendation"] == "BUY"
     assert report["tps_plan"] == TPS_PLAN
+
+
+# The public API docs are for API-key (non-admin) users and show captured real
+# output, so the stored examples must look like what those users get (T-340).
+DOCS_PRIVATE_KEYS = set(PRIVATE_REPORT_FIELDS) | {
+    "tool_output", "tool_output_preview", "message_preview", "usage",
+    "observation_preview", "extra", "tool_args", "tool_calls",
+}
+
+
+def _all_keys(value):
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            yield key
+            yield from _all_keys(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from _all_keys(inner)
+
+
+@pytest.mark.parametrize("example_key", ["reports", "reports_batch"])
+def test_docs_examples_show_non_admin_shape(example_key):
+    from api_docs_examples import EXAMPLES
+
+    keys = set(_all_keys(EXAMPLES[example_key]))
+    assert not keys & DOCS_PRIVATE_KEYS
+    # Guard against the check passing only because the example lost its reports.
+    assert "agent_steps" in keys and "resources" in keys
+
+    example = EXAMPLES[example_key]
+    runs = [example] if example_key == "reports" else list(example["tickers"].values())
+    step_allowed = set(PUBLIC_STEP_FIELDS) | {"output_preview"}
+    resource_allowed = set(PUBLIC_RESOURCE_FIELDS) | {"tool_input"}
+    for run in runs:
+        for report in run["reports"].values():
+            for step in report.get("agent_steps", []):
+                assert set(step) <= step_allowed
+            for res in report.get("resources", []):
+                assert set(res) <= resource_allowed
+                assert set(res.get("tool_input", {})) <= set(PUBLIC_RESOURCE_TOOL_INPUT)
+
+
+def test_skill_md_lists_non_admin_report_fields():
+    """SKILL.md's field lists come from the allowlists, so they can't drift."""
+    skill = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text()
+    section = skill[skill.index("## Report access"):skill.index("## AI analysis")]
+    for name in (*PUBLIC_STEP_FIELDS, *PUBLIC_RESOURCE_FIELDS, *PUBLIC_RESOURCE_TOOL_INPUT):
+        assert f"`{name}`" in section, name
+    for name in (*PRIVATE_REPORT_FIELDS, *DOCS_PRIVATE_KEYS):
+        assert f"`{name}`" in section, name
+    assert "Admins only" in section and "**Admin-only**" in section

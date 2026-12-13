@@ -132,13 +132,33 @@ Risk Metrics:
 - Risk Score: {risk_score}/100
 - Sector Exposure: {sector_exposure}
 - Top 3 Concentration: {top_3_concentration}%
-- Portfolio Beta: {portfolio_beta}
+- Portfolio beta: {portfolio_beta}
 - Correlation Clusters: {correlation_clusters}
 
 Risk Warnings:
 {risk_warnings}
 
 Write a 3-4 sentence risk profile summary that highlights the most important risks and their implications."""
+
+
+def format_portfolio_beta(beta_analysis: dict) -> str:
+    """Value for {portfolio_beta} in RISK_PROFILE_SUMMARY_USER.
+
+    A bare "None" let the model guess a volatility story, so say plainly that beta is
+    not available and how many stocks are missing one.
+    """
+    beta = beta_analysis.get("portfolio_beta")
+    known = beta_analysis.get("beta_known") or []
+    unknown = beta_analysis.get("beta_unknown") or []
+    total = len(known) + len(unknown)
+    if beta is None:
+        return f"not available (beta missing for {len(unknown)} of {total} stocks)"
+    if unknown:
+        return (
+            f"{beta:.2f} (average of {len(known)} of {total} stocks; "
+            f"beta missing for {', '.join(unknown)})"
+        )
+    return f"{beta:.2f}"
 
 PORTFOLIO_QUESTIONS_INTRO_SYSTEM = """You are a portfolio advisor who asks tough questions. Given the critical questions about a portfolio, write a brief introduction that frames why these questions matter.
 
