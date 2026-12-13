@@ -44,6 +44,15 @@ def known_cost(meta):
     return number(meta.get("cost_usd"))
 
 
+def display_cost(meta):
+    """Cost to show a person: None (shown as "unknown") when any call was unpriced.
+
+    known_cost() is right for sums and the NOT NULL column, but a lone 0.0 or a
+    partial sum in a table cell reads as the real price of the report.
+    """
+    return None if cost_unknown(meta) else number(meta.get("cost_usd"))
+
+
 def _part(model, provider, source, tokens):
     part = {"model": model, "provider": provider, "cost_usd": known_cost(source), "total_tokens": tokens}
     if cost_unknown(source):

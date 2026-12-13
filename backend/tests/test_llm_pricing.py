@@ -115,3 +115,51 @@ def test_cost_facts_flags_unknown_cost():
 def test_cost_facts_legacy_row_unchanged():
     parts = model_usage({"cost_usd": 0.2, "total_tokens": 10, "model": "gpt-4o"})
     assert parts == [{"model": "gpt-4o", "provider": "unknown", "cost_usd": 0.2, "total_tokens": 10}]
+
+
+def test_admin_report_views_show_unknown_cost_not_zero(tmp_path):
+    # The admin Overview table and report detail print any non-null cost_usd as
+    # "$0.0000"; an unpriced report must come back as None, with the priced part kept.
+    import json
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    import database
+    from models.db_models import Execution, Report, User
+    from services import admin_service
+
+    engine = create_engine(f"sqlite:///{tmp_path}/costs.db")
+    database.Base.metadata.create_all(engine)
+    db = sessionmaker(bind=engine)()
+    db.add(User(id=2, email="user@example.test"))
+    db.commit()
+    unknown_ex = Execution(execution_type="ticker", subject_type="ticker", subject_id="AAPL", creator_id=2, status="completed")
+    known_ex = Execution(execution_type="ticker", subject_type="ticker", subject_id="MSFT", creator_id=2, status="completed")
+    db.add_all([unknown_ex, known_ex])
+    db.commit()
+    db.add_all([
+        Report(execution_id=unknown_ex.id, report_type="market_report",
+               metadata_json=json.dumps({"cost_usd": None, "known_cost_usd": 0.3, "unknown_cost_calls": 1})),
+        Report(execution_id=unknown_ex.id, report_type="news_report", metadata_json=json.dumps({"cost_usd": 0.2})),
+        Report(execution_id=known_ex.id, report_type="market_report", metadata_json=json.dumps({"cost_usd": 0.5})),
+    ])
+    db.commit()
+
+    reports, _ = admin_service.list_reports(db, 10)
+    by_type = {(r["ticker"], r["report_type"]): r for r in reports}
+    unpriced = by_type[("AAPL", "market_report")]
+    assert unpriced["cost_usd"] is None
+    assert unpriced["cost_unknown"] is True
+    assert unpriced["known_cost_usd"] == pytest.approx(0.3)
+    assert by_type[("MSFT", "market_report")]["cost_usd"] == pytest.approx(0.5)
+
+    unpriced_id = unpriced["id"]
+    detail = admin_service.get_report_detail(db, unpriced_id)
+    assert detail["cost_usd"] is None and detail["known_cost_usd"] == pytest.approx(0.3)
+
+    analyses = {a["ticker"]: a for a in admin_service.list_analyses(db, 10, 0)[0]}
+    assert analyses["AAPL"]["cost_usd"] is None
+    assert analyses["AAPL"]["cost_unknown"] is True
+    assert analyses["AAPL"]["known_cost_usd"] == pytest.approx(0.5)
+    assert analyses["MSFT"]["cost_usd"] == pytest.approx(0.5)
+    db.close()
+    engine.dispose()
