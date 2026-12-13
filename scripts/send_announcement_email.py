@@ -27,7 +27,6 @@ Usage Examples:
 from __future__ import annotations
 
 import argparse
-import base64
 import os
 import sys
 from datetime import datetime
@@ -49,11 +48,14 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
 
 from services.email_service import (
-    _send_via_smtp,
-    _send_via_api,
+    _deliver,
     _get_smtp_password,
     _get_api_key,
+    _EMAIL_LOGO_DATA_URI,
     ADMIN_SUBSCRIBE_NOTIFY_EMAIL,
+    FAILED,
+    SENT,
+    UNKNOWN,
 )
 
 ANNOUNCEMENT_TEMPLATE_PATH = backend_root / "templates" / "announcement_email.html"
@@ -202,7 +204,7 @@ def build_announcement_email() -> tuple[str, str, str]:
 
     announcement_date = datetime.now().strftime("%B %d, %Y")
     html_body = (
-        html_body.replace("{{FLOWDECK_LOGO_SRC}}", _get_logo_data_uri())
+        html_body.replace("{{FLOWDECK_LOGO_SRC}}", _EMAIL_LOGO_DATA_URI)
         .replace("{{ANNOUNCEMENT_DATE}}", announcement_date)
     )
 
@@ -257,54 +259,42 @@ def send_announcement_email(to_emails: Iterable[str]) -> bool:
         print(f"Last recipient: {recipients[-1]}")
     print(f"Subject: {subject}")
 
-    # Try SMTP first, then API
-    success = False
+    summary = deliver_announcement(recipients, subject, text_body, html_body)
+    return summary is not None and not summary[FAILED]
 
-    if _get_smtp_password():
-        print("Attempting to send via SMTP...")
-        if _send_via_smtp(recipients, subject, text_body, html_body):
-            print("✓ Email sent successfully via SMTP!")
-            success = True
-        else:
-            print("✗ SMTP send failed")
-    
-    if not success and _get_api_key():
-        print("Attempting to send via API...")
-        if _send_via_api(recipients, subject, text_body, html_body):
-            print("✓ Email sent successfully via API!")
-            success = True
-        else:
-            print("✗ API send failed")
-    
-    if not success:
-        print("\n✗ Failed to send email. Please check your email configuration:")
+
+def deliver_announcement(
+    recipients: list[str], subject: str, text_body: str, html_body: str
+) -> dict | None:
+    """Send once per recipient through the shared _deliver and print the outcome.
+
+    The old SMTP-then-API fallback treated "anyone sent" as success, so on a
+    partial SMTP failure the refused people never got the API retry, and when
+    SMTP timed out after sending, the whole list got a second copy via the API.
+    _deliver retries only the sure failures. Returns None when no transport is
+    configured, otherwise {"sent": [...], "unknown": [...], "failed": [...]}.
+    """
+    if not _get_smtp_password() and not _get_api_key():
+        print("\n✗ No email transport configured. Please check your email configuration:")
         print("  - AGENTMAIL_API_KEY or AGENTMAIL_SMTP_PASSWORD must be set in backend/.env")
         print("  - AGENTMAIL_INBOX_ID should be configured")
-        return False
+        return None
 
-    return True
-
-
-def _get_logo_data_uri() -> str:
-    """Return the FlowDeck logo as a self-contained email-safe data URI."""
-    cached_path = backend_root / "services" / "email_logo_data_uri.txt"
-    if cached_path.is_file():
-        try:
-            cached_value = cached_path.read_text(encoding="utf-8").strip()
-        except OSError:
-            cached_value = ""
-        if cached_value.startswith("data:image/"):
-            return cached_value
-
-    logo_path = repo_root / "logo.svg"
-    if not logo_path.is_file():
-        return ""
-
-    try:
-        svg_b64 = base64.b64encode(logo_path.read_bytes()).decode("ascii")
-    except OSError:
-        return ""
-    return f"data:image/svg+xml;base64,{svg_b64}"
+    summary = _deliver(recipients, subject, text_body, html_body)
+    print(
+        f"Sent: {len(summary[SENT])}, unknown: {len(summary[UNKNOWN])}, "
+        f"failed: {len(summary[FAILED])}"
+    )
+    if summary[UNKNOWN]:
+        # Timed out after the message may have gone out; resending could double-send.
+        print("Unknown (may or may not have received it; do not resend blindly):")
+        for email in summary[UNKNOWN]:
+            print(f"  - {email}")
+    if summary[FAILED]:
+        print("Failed (not delivered):")
+        for email in summary[FAILED]:
+            print(f"  - {email}")
+    return summary
 
 
 def main() -> None:

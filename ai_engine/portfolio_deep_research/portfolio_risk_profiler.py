@@ -186,33 +186,50 @@ def calculate_sector_exposure(
 def calculate_concentration_risk(
     tickers: List[str],
     existing_reports: Dict[str, Dict[str, Any]],
+    weights: Optional[Dict[str, float]] = None,
 ) -> Dict[str, Any]:
     """
-    Analyze concentration risk: top holdings, single-stock risk.
-    Assumes equal weighting if no position sizes provided.
+    Concentration from real position sizes: `weights` maps ticker -> size (any
+    positive scale; normalised here).
+
+    No position sizes are stored anywhere, and the old equal-weight guess made
+    "top 3 concentration" just 300/N (4 tickers always read 75%), which then drove
+    a warning, risk points and a made-up loss figure. Without usable weights the
+    concentration values are None and concentration_available is False.
     """
-    total = len(tickers)
-    if total == 0:
-        return {"top_3_concentration": 0.0, "top_5_concentration": 0.0, "herfindahl_index": 0.0}
-    
-    # Equal weight assumption
-    weight_per_stock = 100.0 / total
-    
-    # Top N concentration
-    top_3_pct = min(3, total) * weight_per_stock
-    top_5_pct = min(5, total) * weight_per_stock
-    
-    # Herfindahl-Hirschman Index (HHI) for concentration
-    # HHI = sum of squared market shares (0-10000 scale)
-    hhi = sum((weight_per_stock) ** 2 for _ in range(total))
-    
-    return {
-        "top_3_concentration": round(top_3_pct, 2),
-        "top_5_concentration": round(top_5_pct, 2),
-        "herfindahl_index": round(hhi, 2),
+    unique = list(dict.fromkeys(t.upper() for t in tickers))
+    total = len(unique)
+    result: Dict[str, Any] = {
+        "top_3_concentration": None,
+        "top_5_concentration": None,
+        "herfindahl_index": None,
         "total_positions": total,
-        "avg_position_size": round(weight_per_stock, 2),
+        "avg_position_size": None,
+        "concentration_available": False,
     }
+
+    sizes: Dict[str, float] = {}
+    for ticker, value in (weights or {}).items():
+        size = to_finite_float(value)
+        if size is not None and size > 0:
+            sizes[str(ticker).upper()] = size
+    # Weights for only some of the tickers would make the rest silently 0%, so
+    # refuse unless every ticker has a size.
+    if total == 0 or any(t not in sizes for t in unique):
+        return result
+
+    weight_sum = sum(sizes[t] for t in unique)
+    pcts = sorted((sizes[t] / weight_sum * 100 for t in unique), reverse=True)
+
+    result.update({
+        "top_3_concentration": round(sum(pcts[:3]), 2),
+        "top_5_concentration": round(sum(pcts[:5]), 2),
+        # Herfindahl-Hirschman Index: sum of squared percentage shares (0-10000).
+        "herfindahl_index": round(sum(p ** 2 for p in pcts), 2),
+        "avg_position_size": round(100.0 / total, 2),
+        "concentration_available": True,
+    })
+    return result
 
 
 def _beta_in(report: Any) -> Optional[float]:
@@ -345,9 +362,10 @@ def generate_risk_warnings(
                 f"Sector-specific risks could significantly impact portfolio."
             )
     
-    # Position concentration warning
+    # Position concentration warning (only from real position sizes)
     conc = profile.concentration_risk
-    if conc.get("top_3_concentration", 0) > 50:
+    top_3 = conc.get("top_3_concentration")
+    if top_3 is not None and top_3 > 50:
         warnings.append(
             f"Top 3 positions represent {conc['top_3_concentration']:.1f}% of portfolio. "
             f"Consider diversification to reduce single-stock risk."
@@ -421,8 +439,10 @@ def calculate_risk_score(profile: PortfolioRiskProfile) -> float:
     
     # Position concentration (0-25 points)
     conc = profile.concentration_risk
-    top_3 = conc.get("top_3_concentration", 0)
-    if top_3 > 60:
+    top_3 = conc.get("top_3_concentration")
+    if top_3 is None:
+        pass  # no position sizes: nothing to score
+    elif top_3 > 60:
         score += 25
     elif top_3 > 50:
         score += 15
@@ -456,6 +476,7 @@ def calculate_risk_score(profile: PortfolioRiskProfile) -> float:
 def analyze_portfolio_risk(
     tickers: List[str],
     existing_reports: Dict[str, Dict[str, Any]],
+    weights: Optional[Dict[str, float]] = None,
 ) -> PortfolioRiskProfile:
     """
     Main function: Perform comprehensive portfolio risk analysis.
@@ -470,7 +491,7 @@ def analyze_portfolio_risk(
     profile.sector_unknown = _unknown_sector_tickers(sectors)
     profile.sector_analysis_available = _sector_analysis_available(sectors)
     profile.sector_exposure = calculate_sector_exposure(tickers, existing_reports, sectors)
-    profile.concentration_risk = calculate_concentration_risk(tickers, existing_reports)
+    profile.concentration_risk = calculate_concentration_risk(tickers, existing_reports, weights)
     profile.beta_analysis = calculate_beta_analysis(tickers, existing_reports)
     profile.correlation_clusters = identify_correlation_clusters(tickers, existing_reports, sectors)
     

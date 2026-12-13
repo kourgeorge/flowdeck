@@ -105,7 +105,7 @@ def test_one_beta_of_ten_gives_no_portfolio_beta(monkeypatch):
     assert line == "not available (beta missing for 9 of 10 stocks)"
     assert "Portfolio beta: not available (beta missing for 9 of 10 stocks)" in (
         RISK_PROFILE_SUMMARY_USER.format(
-            tickers="", risk_score=0, sector_exposure={}, top_3_concentration=30,
+            tickers="", risk_score=0, sector_exposure={}, position_concentration="",
             portfolio_beta=line, correlation_clusters=[], risk_warnings="",
         )
     )
@@ -137,3 +137,59 @@ def test_string_beta_counts_and_nan_is_skipped(monkeypatch):
     assert beta["beta_known"] == ["A", "B"]
     assert beta["beta_unknown"] == ["C"]
     assert beta["portfolio_beta"] == 1.0
+
+
+# --- Concentration: refuse to compute without real position sizes ---
+
+from ai_engine.portfolio_deep_research.prompts import format_position_concentration
+
+
+def test_no_weights_gives_no_concentration(monkeypatch):
+    # The old equal-weight guess made 4 tickers always read "top 3 = 75%".
+    _patch(monkeypatch)
+    profile = prp.analyze_portfolio_risk(list("ABCD"), {})
+    conc = profile.concentration_risk
+
+    for key in ("top_3_concentration", "top_5_concentration",
+                "herfindahl_index", "avg_position_size"):
+        assert conc[key] is None
+    assert conc["total_positions"] == 4
+    assert conc["concentration_available"] is False
+    assert not any("Top 3 positions" in w for w in profile.risk_warnings)
+    # Only the "fewer than 5 positions" points (20) remain; concentration adds 0.
+    assert profile.risk_score == 20.0
+    assert any("only 4 positions" in w for w in profile.risk_warnings)
+
+    questions = pi.generate_concentration_questions(conc, list("ABCD"))
+    assert not any("top 3" in q.question for q in questions)
+    assert any("4 stocks enough" in q.question for q in questions)
+
+
+def test_explicit_weights_are_used():
+    conc = prp.calculate_concentration_risk(
+        list("ABC"), {}, weights={"A": 0.9, "B": 0.05, "C": 0.05},
+    )
+    assert conc["concentration_available"] is True
+    assert conc["top_3_concentration"] == 100.0
+    assert conc["top_5_concentration"] == 100.0
+    # 90^2 + 5^2 + 5^2
+    assert conc["herfindahl_index"] == 8150.0
+    assert conc["total_positions"] == 3
+
+
+def test_weights_missing_a_ticker_are_refused():
+    conc = prp.calculate_concentration_risk(list("ABC"), {}, weights={"A": 0.9, "B": 0.1})
+    assert conc["top_3_concentration"] is None
+    assert conc["concentration_available"] is False
+
+
+def test_prompt_says_concentration_not_available():
+    conc = prp.calculate_concentration_risk(list("ABCD"), {})
+    line = format_position_concentration(conc)
+    assert line == "not available (no position sizes)"
+    text = RISK_PROFILE_SUMMARY_USER.format(
+        tickers="A, B, C, D", risk_score=20, sector_exposure={},
+        position_concentration=line, portfolio_beta="", correlation_clusters=[],
+        risk_warnings="",
+    )
+    assert "Position concentration: not available (no position sizes)" in text

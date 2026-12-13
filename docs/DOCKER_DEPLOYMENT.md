@@ -116,12 +116,11 @@ tar -xzf flowdeck-backup-20260324.tar.gz
 
 ### Scaling Services
 
-```bash
-# Scale backend to 3 instances
-docker compose -f docker/compose.yml up -d --scale backend=3
+The backend must run as one container. It takes a lock on its database, so a
+second backend would refuse to start. Do not scale the backend service.
 
-# Note: You'll need a load balancer for multiple backend instances
-```
+To run more analyses at the same time, raise `FLOWDECK_ANALYSIS_WORKERS`
+instead. See "Analysis capacity" in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ---
 
