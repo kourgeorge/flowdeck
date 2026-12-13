@@ -301,6 +301,17 @@ class TestTokenUsageService(unittest.TestCase):
         self.assertEqual(usage["unknown_cost_calls"], 1)
         self.assertEqual(usage["total_tokens"], 220)
 
+    def test_aggregate_llm_usage_from_reports_survives_bad_unknown_count(self) -> None:
+        self._add_analysis(804, [
+            {"input_tokens": 100, "output_tokens": 10, "cost_usd": 0.4},
+            {"input_tokens": 100, "output_tokens": 10, "cost_usd": None,
+             "known_cost_usd": 0.1, "unknown_cost_calls": "x"},
+        ])
+        usage = aggregate_llm_usage_from_reports(804, self.db)
+        self.assertIsNone(usage["cost_usd"])
+        self.assertAlmostEqual(usage["known_cost_usd"], 0.5)
+        self.assertEqual(usage["unknown_cost_calls"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

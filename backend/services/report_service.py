@@ -122,7 +122,12 @@ def aggregate_llm_usage_from_reports(execution_id: int, db: Optional[Any] = None
             # the full price, so the total stays unknown and keeps the priced part apart.
             known_total += known_cost(metadata)
             if cost_unknown(metadata):
-                unknown_calls += int(metadata.get("unknown_cost_calls") or 1)
+                # A hand-edited or legacy value like "x" must not crash the whole sum.
+                try:
+                    calls = int(metadata.get("unknown_cost_calls") or 1)
+                except (TypeError, ValueError):
+                    calls = 1
+                unknown_calls += max(calls, 1)
             
             # Capture models_used from first report that has it
             if models_used is None and metadata.get("models_used"):

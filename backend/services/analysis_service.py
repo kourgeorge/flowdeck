@@ -1233,9 +1233,19 @@ class AnalysisService:
                             cost_usd=llm_usage["cost_usd"],
                             models_used=llm_usage["models_used"],
                         )
+                        # cost_usd is None when any model had no price; "%.4f" on None
+                        # raises inside logging and drops the line, so format it ourselves.
+                        cost = llm_usage["cost_usd"]
+                        if cost is not None:
+                            cost_text = f"${cost:.4f}"
+                        else:
+                            cost_text = (
+                                f"unknown (known part ${llm_usage.get('known_cost_usd') or 0.0:.4f}, "
+                                f"{llm_usage.get('unknown_cost_calls') or 0} unpriced calls)"
+                            )
                         logger.info(
-                            "Updated Usage entry with LLM data: analysis_run_id=%s tokens=%s cost=$%.4f",
-                            analysis_run_id, llm_usage["total_tokens"], llm_usage["cost_usd"]
+                            "Updated Usage entry with LLM data: analysis_run_id=%s tokens=%s cost=%s",
+                            analysis_run_id, llm_usage["total_tokens"], cost_text
                         )
                 finally:
                     db.close()
