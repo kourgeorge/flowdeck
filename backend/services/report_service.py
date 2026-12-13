@@ -710,123 +710,91 @@ class ReportService:
         finally:
             db.close()
 
+    @staticmethod
+    def _completed_tickers_by_latest_run(db, *date_filters):
+        """Tickers with a completed run, newest completed run first.
+
+        Count, list and page all reuse this one query so they cannot drift
+        apart. Failed runs are left out entirely: the dashboard's "Recently
+        analyzed" showed a ticker whose only run failed as an empty card, and
+        sorted a ticker by its newer failed run while showing the older
+        completed report.
+        """
+        from sqlalchemy import func
+
+        return (
+            db.query(Execution.subject_id, func.max(Execution.created_at).label("latest_created_at"))
+            .join(Report, Report.execution_id == Execution.id)
+            .filter(
+                Execution.execution_type == "ticker",
+                Execution.status == "completed",
+                *date_filters,
+            )
+            .group_by(Execution.subject_id)
+            .order_by(func.max(Execution.created_at).desc(), Execution.subject_id.asc())
+        )
+
+    def _recent_days_query(self, db, end_date: str, days: int):
+        from sqlalchemy import func
+
+        end_dt = datetime.strptime(end_date, "%Y-%m-%d")
+        start_dt = end_dt - timedelta(days=days - 1)
+        return self._completed_tickers_by_latest_run(
+            db,
+            func.date(Execution.created_at) >= start_dt.strftime("%Y-%m-%d"),
+            func.date(Execution.created_at) <= end_date,
+        )
+
+    def _latest_analyzed_query(self, db):
+        return self._completed_tickers_by_latest_run(db)
+
+    @staticmethod
+    def _tickers_from_rows(rows) -> List[str]:
+        return [str(r[0]).upper() for r in rows if r[0]]
+
+    @classmethod
+    def _page(cls, query, limit: int, offset: int) -> tuple[List[str], int]:
+        # order_by(None): the count wraps the grouped query in a subquery and
+        # the ordering only costs time there.
+        total_count = query.order_by(None).count()
+        rows = query.limit(limit).offset(offset).all()
+        return (cls._tickers_from_rows(rows), total_count)
+
     def get_tickers_with_reports_for_recent_days(
         self, end_date: str, days: int
     ) -> List[str]:
-        """Return tickers with reports in the last N days ending on end_date."""
+        """Return tickers with a completed run in the last N days ending on end_date."""
         db = SessionLocal()
         try:
-            from sqlalchemy import func, distinct
-            from datetime import datetime, timedelta
-            
-            end_dt = datetime.strptime(end_date, "%Y-%m-%d")
-            start_dt = end_dt - timedelta(days=days - 1)
-            
-            rows = (
-                db.query(Execution.subject_id, func.max(Execution.created_at).label("latest_created_at"))
-                .join(Report, Report.execution_id == Execution.id)
-                .filter(
-                    Execution.execution_type == "ticker",
-                    func.date(Execution.created_at) >= start_dt.strftime("%Y-%m-%d"),
-                    func.date(Execution.created_at) <= end_date,
-                )
-                .group_by(Execution.subject_id)
-                .order_by(func.max(Execution.created_at).desc(), Execution.subject_id.asc())
-                .all()
-            )
-            return [str(r[0]).upper() for r in rows if r[0]]
+            return self._tickers_from_rows(self._recent_days_query(db, end_date, days).all())
         finally:
             db.close()
 
     def get_tickers_with_reports_for_recent_days_paginated(
         self, end_date: str, days: int, limit: int, offset: int = 0
     ) -> tuple[List[str], int]:
-        """Return paginated tickers with reports in the last N days ending on end_date."""
+        """Paginated tickers with a completed run in the last N days ending on end_date."""
         db = SessionLocal()
         try:
-            from sqlalchemy import func, distinct
-            from datetime import datetime, timedelta
-            
-            end_dt = datetime.strptime(end_date, "%Y-%m-%d")
-            start_dt = end_dt - timedelta(days=days - 1)
-            
-            # Get total count
-            total_count = (
-                db.query(func.count(distinct(Execution.subject_id)))
-                .join(Report, Report.execution_id == Execution.id)
-                .filter(
-                    Execution.execution_type == "ticker",
-                    func.date(Execution.created_at) >= start_dt.strftime("%Y-%m-%d"),
-                    func.date(Execution.created_at) <= end_date,
-                )
-                .scalar()
-            ) or 0
-            
-            # Get paginated results
-            rows = (
-                db.query(Execution.subject_id, func.max(Execution.created_at).label("latest_created_at"))
-                .join(Report, Report.execution_id == Execution.id)
-                .filter(
-                    Execution.execution_type == "ticker",
-                    func.date(Execution.created_at) >= start_dt.strftime("%Y-%m-%d"),
-                    func.date(Execution.created_at) <= end_date,
-                )
-                .group_by(Execution.subject_id)
-                .order_by(func.max(Execution.created_at).desc(), Execution.subject_id.asc())
-                .limit(limit)
-                .offset(offset)
-                .all()
-            )
-            tickers = [str(r[0]).upper() for r in rows if r[0]]
-            return (tickers, total_count)
+            return self._page(self._recent_days_query(db, end_date, days), limit, offset)
         finally:
             db.close()
 
     def get_latest_analyzed_tickers(self) -> List[str]:
-        """Return all analyzed tickers ordered by most recent execution descending."""
+        """Return tickers with a completed run, newest completed run first."""
         db = SessionLocal()
         try:
-            from sqlalchemy import func
-
-            rows = (
-                db.query(Execution.subject_id, func.max(Execution.created_at).label("latest_created_at"))
-                .join(Report, Report.execution_id == Execution.id)
-                .filter(Execution.execution_type == "ticker")
-                .group_by(Execution.subject_id)
-                .order_by(func.max(Execution.created_at).desc(), Execution.subject_id.asc())
-                .all()
-            )
-            return [str(r[0]).upper() for r in rows if r[0]]
+            return self._tickers_from_rows(self._latest_analyzed_query(db).all())
         finally:
             db.close()
 
     def get_latest_analyzed_tickers_paginated(
         self, limit: int, offset: int = 0
     ) -> tuple[List[str], int]:
-        """Return analyzed tickers ordered by most recent execution descending."""
+        """Paginated tickers with a completed run, newest completed run first."""
         db = SessionLocal()
         try:
-            from sqlalchemy import distinct, func
-
-            total_count = (
-                db.query(func.count(distinct(Execution.subject_id)))
-                .join(Report, Report.execution_id == Execution.id)
-                .filter(Execution.execution_type == "ticker")
-                .scalar()
-            ) or 0
-
-            rows = (
-                db.query(Execution.subject_id, func.max(Execution.created_at).label("latest_created_at"))
-                .join(Report, Report.execution_id == Execution.id)
-                .filter(Execution.execution_type == "ticker")
-                .group_by(Execution.subject_id)
-                .order_by(func.max(Execution.created_at).desc(), Execution.subject_id.asc())
-                .limit(limit)
-                .offset(offset)
-                .all()
-            )
-            tickers = [str(r[0]).upper() for r in rows if r[0]]
-            return (tickers, total_count)
+            return self._page(self._latest_analyzed_query(db), limit, offset)
         finally:
             db.close()
 

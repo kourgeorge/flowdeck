@@ -146,3 +146,34 @@ def test_tickers_for_date_lists_completed_only(sessions):
     svc = report_service.ReportService()
     assert svc.get_tickers_with_reports_for_date("2026-12-10") == ["AAPL"]
     assert svc.get_tickers_with_reports_for_date_paginated("2026-12-10", 10, 0) == (["AAPL"], 1)
+
+
+def _recently_analyzed_mix(sessions):
+    # MSFT's only run failed (was an empty card); NVDA's newer run failed, so
+    # it must sort by its Dec 5 completed run, not the Dec 11 failure.
+    _add_run(sessions, 1, "completed", datetime(2026, 12, 1, 9, 0), ticker="AAPL")
+    _add_run(sessions, 2, "failed", datetime(2026, 12, 10, 9, 0), ticker="MSFT")
+    _add_run(sessions, 3, "completed", datetime(2026, 12, 5, 9, 0), ticker="NVDA")
+    _add_run(sessions, 4, "failed", datetime(2026, 12, 11, 9, 0), ticker="NVDA")
+
+
+def test_latest_analyzed_lists_completed_only(sessions):
+    _recently_analyzed_mix(sessions)
+    svc = report_service.ReportService()
+    assert svc.get_latest_analyzed_tickers() == ["NVDA", "AAPL"]
+    assert svc.get_latest_analyzed_tickers_paginated(10, 0) == (["NVDA", "AAPL"], 2)
+    assert svc.get_latest_analyzed_tickers_paginated(1, 1) == (["AAPL"], 2)
+
+
+def test_recent_days_lists_completed_only(sessions):
+    _recently_analyzed_mix(sessions)
+    svc = report_service.ReportService()
+    assert svc.get_tickers_with_reports_for_recent_days("2026-12-11", 14) == ["NVDA", "AAPL"]
+    assert svc.get_tickers_with_reports_for_recent_days_paginated("2026-12-11", 14, 10, 0) == (
+        ["NVDA", "AAPL"], 2,
+    )
+    # Window Dec 3-11: AAPL's Dec 1 run is out, MSFT's failed run never counts.
+    assert svc.get_tickers_with_reports_for_recent_days("2026-12-11", 9) == ["NVDA"]
+    assert svc.get_tickers_with_reports_for_recent_days_paginated("2026-12-11", 9, 10, 0) == (
+        ["NVDA"], 1,
+    )
