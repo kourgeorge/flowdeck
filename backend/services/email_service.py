@@ -517,32 +517,6 @@ def _smtp_send_each(
     return outcomes
 
 
-def _send_via_smtp(
-    to_emails: List[str],
-    subject: str,
-    text_body: str,
-    html_body: str,
-    *,
-    timeout: Optional[float] = None,
-) -> bool:
-    """Send emails via SMTP. Returns True if at least one sent."""
-    if not _get_smtp_password():
-        return False
-    outcomes = _smtp_send_each(to_emails, subject, text_body, html_body, timeout=timeout)
-    return any(o == SENT for o in outcomes.values())
-
-
-def _send_via_api(
-    to_emails: List[str],
-    subject: str,
-    text_body: str,
-    html_body: str,
-) -> bool:
-    """Send emails via AgentMail HTTP API. Returns True if at least one sent."""
-    outcomes = _api_send_each(to_emails, subject, text_body, html_body)
-    return any(o == SENT for o in outcomes.values())
-
-
 def _api_send_each(
     to_emails: List[str],
     subject: str,
