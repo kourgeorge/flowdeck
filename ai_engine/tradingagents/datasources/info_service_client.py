@@ -145,7 +145,13 @@ def get_ticker_data(ticker: str, start_date: str, end_date: str, base_url: Optio
     if not base_url:
         raise ValueError("Info service URL not configured (set INFO_SERVICE_URL or config info_service_url)")
     params = {"start_date": start_date, "end_date": end_date}
-    data = _get(None, base_url, f"/api/data/ticker-data/{ticker.upper()}", params=params)
+    try:
+        data = _get(None, base_url, f"/api/data/ticker-data/{ticker.upper()}", params=params)
+    except Exception as e:
+        bad = _bad_parameter_message(e)
+        if bad is not None:
+            return bad
+        raise
     if isinstance(data, dict) and "data" in data:
         return data["data"]
     return str(data)
@@ -239,6 +245,27 @@ def get_analyst_recommendations(
 
 class StatementsUnavailable(RuntimeError):
     """The data service could not be reached or answered 5xx for financial statements."""
+
+
+def _bad_parameter_message(exc: Exception) -> Optional[str]:
+    """A plain "bad parameter: <detail>" for the model when the backend answered 422.
+
+    The market-data routes answer 422 for a malformed date or unknown indicator (T-392);
+    the model needs the detail to fix its call, not an outage notice or a stack trace.
+    """
+    if requests is None or not isinstance(exc, requests.HTTPError):
+        return None
+    resp = getattr(exc, "response", None)
+    if resp is None or getattr(resp, "status_code", None) != 422:
+        return None
+    detail: Any = None
+    try:
+        detail = resp.json().get("detail")
+    except Exception:
+        detail = None
+    if not detail:
+        detail = getattr(resp, "text", "") or "invalid request"
+    return f"bad parameter: {detail}"
 
 
 def _is_outage(exc: Exception) -> bool:
@@ -572,6 +599,9 @@ def get_indicators(
         # table of blank values and the analyst wrote about RSI/MACD it never saw.
         if _is_outage(e):
             raise IndicatorsUnavailable(INDICATORS_UNAVAILABLE_TEXT) from e
+        bad = _bad_parameter_message(e)
+        if bad is not None:
+            return bad
         raise
     if isinstance(data, dict) and "data" in data:
         return data["data"]

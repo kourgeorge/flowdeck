@@ -43,6 +43,7 @@ from routers._public_report import public_reports, viewer_is_admin
 from data_layer.vendors.interface import NewsProviderUnavailable
 from data_layer.vendors.quote import QuoteProviderUnavailable
 from data_layer.vendors.reddit_utils import RedditUnavailable
+from data_layer.vendors.y_finance import SUPPORTED_INDICATORS
 from services.share_service import get_share_url
 
 logger = logging.getLogger(__name__)
@@ -507,18 +508,42 @@ async def data_historical(
     return await _fundamentals_or_503(_gateway().get_historical, ticker, period, interval)
 
 
+def _bad_date_detail(**dates: str) -> Optional[str]:
+    bad = [name for name, value in dates.items() if not is_strict_iso_date(value)]
+    if not bad:
+        return None
+    return f"{' and '.join(bad)} must be YYYY-MM-DD"
+
+
+TICKER_DATA_BAD_DATE_EXAMPLE = "start_date must be YYYY-MM-DD"
+INDICATORS_BAD_INDICATOR_EXAMPLE = (
+    f"indicator 'sma' is not supported; use one of: {', '.join(SUPPORTED_INDICATORS)}"
+)
+
+
 @market_data_router.get(
     "/ticker-data/{ticker}",
     summary="OHLCV as text",
     response_description="OHLCV time series as a CSV-like string, for agents.",
-    responses=data_responses("ticker_data"),
+    responses=data_responses(
+        "ticker_data",
+        extra={422: {"content": {"application/json": {"example": {"detail": TICKER_DATA_BAD_DATE_EXAMPLE}}}}},
+    ),
 )
 async def data_ticker_data(
     ticker: str,
     start_date: str = Query(..., description="Start date YYYY-MM-DD"),
     end_date: str = Query(..., description="End date YYYY-MM-DD"),
 ):
-    """Get OHLCV time series as text (for agents). Returns CSV-like string."""
+    """Get OHLCV time series as text (for agents). Returns CSV-like string.
+
+    Answers 422 when start_date or end_date is not `YYYY-MM-DD`.
+    """
+    # A malformed date failed in the vendor's strptime and came back as a bare 500, which
+    # the agents read as a provider outage (T-392).
+    bad = _bad_date_detail(start_date=start_date, end_date=end_date)
+    if bad:
+        raise HTTPException(status_code=422, detail=bad)
     await _ensure_ticker_exists(ticker)
     # Yahoo failing mid-history raises (T-272); before, it came back as "No data found"
     # with a 200 and agents read the outage as "this stock has no price history".
@@ -530,7 +555,10 @@ async def data_ticker_data(
     "/indicators/{ticker}",
     summary="Technical indicators",
     response_description="Technical indicator values (RSI, MACD, Bollinger Bands, etc.), for agents.",
-    responses=data_responses("indicators"),
+    responses=data_responses(
+        "indicators",
+        extra={422: {"content": {"application/json": {"example": {"detail": INDICATORS_BAD_INDICATOR_EXAMPLE}}}}},
+    ),
 )
 async def data_indicators(
     ticker: str,
@@ -538,7 +566,21 @@ async def data_indicators(
     curr_date: str = Query(..., description="Current date YYYY-MM-DD"),
     look_back_days: int = Query(30, ge=1, le=365, description="Days to look back"),
 ):
-    """Get technical indicators (RSI, MACD, Bollinger Bands, etc.) for agents."""
+    """Get technical indicators (RSI, MACD, Bollinger Bands, etc.) for agents.
+
+    Answers 422 when curr_date is not `YYYY-MM-DD` or the indicator is not one of the
+    supported names (the detail lists them).
+    """
+    # Both used to fail inside the vendor as a ValueError -> bare 500, which the agents
+    # read as "market data provider is unavailable" (T-392).
+    bad = _bad_date_detail(curr_date=curr_date)
+    if bad:
+        raise HTTPException(status_code=422, detail=bad)
+    if indicator not in SUPPORTED_INDICATORS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"indicator '{indicator}' is not supported; use one of: {', '.join(SUPPORTED_INDICATORS)}",
+        )
     await _ensure_ticker_exists(ticker)
     # No prices loadable (Yahoo down, no cached history) raises since T-281; before, it came
     # back as a 200 table of blank values that the market analyst read as real indicators.

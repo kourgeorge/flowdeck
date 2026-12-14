@@ -1,0 +1,139 @@
+"""A bad date or indicator name on ticker-data / indicators answers 422, not a bare 500 (T-392).
+
+Before, the value reached the Yahoo vendor, failed in strptime or the indicator lookup as a
+ValueError, and came back as a 500, which info_service_client read as an outage, so the
+market analyst was told "the market data provider is unavailable".
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+import requests
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+import routers.data_api as data_api
+from ai_engine.tradingagents.datasources import info_service_client as client_mod
+from data_layer.vendors.quote import QuoteProviderUnavailable
+from data_layer.vendors.y_finance import SUPPORTED_INDICATORS
+from routers.data_api import router as data_router
+
+
+class _FakeYahoo:
+    """Stands in for the data gateway; records every vendor call."""
+
+    def __init__(self, outage: bool = False):
+        self.outage = outage
+        self.calls = []
+
+    def get_quote(self, ticker):
+        return {"current_price": 100.0}
+
+    def get_ticker_data(self, ticker, start_date, end_date):
+        self.calls.append(("ticker_data", ticker, start_date, end_date))
+        if self.outage:
+            raise QuoteProviderUnavailable("yahoo down")
+        return "Date,Close\n2026-08-03,100.0\n"
+
+    def get_indicators(self, ticker, indicator, curr_date, look_back_days):
+        self.calls.append(("indicators", ticker, indicator, curr_date, look_back_days))
+        if self.outage:
+            raise QuoteProviderUnavailable("yahoo down")
+        return f"## {indicator} values"
+
+
+def _client(monkeypatch, fake):
+    monkeypatch.setattr(data_api, "_gateway", lambda: fake)
+    app = FastAPI()
+    app.include_router(data_router)
+    return TestClient(app)
+
+
+@pytest.mark.parametrize("start_date", ["garbage", "2026-8-1"])
+def test_ticker_data_bad_start_date_is_422_without_vendor_call(monkeypatch, start_date):
+    fake = _FakeYahoo()
+    resp = _client(monkeypatch, fake).get(
+        "/api/data/ticker-data/AAPL", params={"start_date": start_date, "end_date": "2026-08-31"}
+    )
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"] == "start_date must be YYYY-MM-DD"
+    assert fake.calls == []
+
+
+def test_ticker_data_bad_end_date_is_named(monkeypatch):
+    fake = _FakeYahoo()
+    resp = _client(monkeypatch, fake).get(
+        "/api/data/ticker-data/AAPL", params={"start_date": "2026-08-01", "end_date": "nope"}
+    )
+    assert resp.status_code == 422
+    assert resp.json()["detail"] == "end_date must be YYYY-MM-DD"
+    assert fake.calls == []
+
+
+def test_indicators_bad_curr_date_is_422(monkeypatch):
+    fake = _FakeYahoo()
+    resp = _client(monkeypatch, fake).get(
+        "/api/data/indicators/AAPL", params={"indicator": "rsi", "curr_date": "garbage"}
+    )
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"] == "curr_date must be YYYY-MM-DD"
+    assert fake.calls == []
+
+
+def test_indicators_unknown_name_is_422_listing_supported(monkeypatch):
+    fake = _FakeYahoo()
+    resp = _client(monkeypatch, fake).get(
+        "/api/data/indicators/AAPL", params={"indicator": "notanindicator", "curr_date": "2026-08-19"}
+    )
+    assert resp.status_code == 422, resp.text
+    detail = resp.json()["detail"]
+    assert "notanindicator" in detail
+    for name in SUPPORTED_INDICATORS:
+        assert name in detail
+    assert fake.calls == []
+
+
+def test_valid_params_still_200(monkeypatch):
+    fake = _FakeYahoo()
+    client = _client(monkeypatch, fake)
+    resp = client.get("/api/data/ticker-data/AAPL", params={"start_date": "2026-08-01", "end_date": "2026-08-31"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["data"].startswith("Date,Close")
+    resp = client.get("/api/data/indicators/AAPL", params={"indicator": "rsi", "curr_date": "2026-08-19"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["data"] == "## rsi values"
+    assert len(fake.calls) == 2
+
+
+def test_outage_still_503(monkeypatch):
+    fake = _FakeYahoo(outage=True)
+    client = _client(monkeypatch, fake)
+    resp = client.get("/api/data/ticker-data/AAPL", params={"start_date": "2026-08-01", "end_date": "2026-08-31"})
+    assert resp.status_code == 503, resp.text
+    resp = client.get("/api/data/indicators/AAPL", params={"indicator": "rsi", "curr_date": "2026-08-19"})
+    assert resp.status_code == 503, resp.text
+
+
+def _http_422(detail: str) -> requests.HTTPError:
+    resp = requests.Response()
+    resp.status_code = 422
+    resp.headers["Content-Type"] = "application/json"
+    resp._content = json.dumps({"detail": detail}).encode()
+    return requests.HTTPError(response=resp)
+
+
+def test_client_turns_422_into_bad_parameter_message(monkeypatch):
+    detail = "indicator 'notanindicator' is not supported; use one of: rsi, macd"
+
+    def fake_get(*_a, **_k):
+        raise _http_422(detail)
+
+    monkeypatch.setattr(client_mod, "_get", fake_get)
+    text = client_mod.get_indicators("AAPL", "notanindicator", "2026-08-19", base_url="http://x")
+    assert text == f"bad parameter: {detail}"
+    assert client_mod.INDICATORS_UNAVAILABLE_TEXT not in text
+
+    text = client_mod.get_ticker_data("AAPL", "garbage", "2026-08-31", base_url="http://x")
+    assert text == f"bad parameter: {detail}"
