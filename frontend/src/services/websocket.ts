@@ -2,7 +2,8 @@ import { clearStoredAuth, getStoredToken } from './authApi';
 
 // The backend closes with 4001 when the ?token= is missing, invalid, expired, for a
 // deleted user, or older than a password change. Retrying with the same token can
-// never succeed, so treat it like any other expired login.
+// never succeed, so stop reconnecting; if a stored token was refused, treat it like
+// any other expired login.
 const AUTH_REJECTED_CLOSE_CODE = 4001;
 export const SESSION_EXPIRED_MESSAGE = 'Your session has expired. Please sign in again.';
 
@@ -25,6 +26,7 @@ function signOutExpiredSession(): void {
 export class WebSocketClient {
   private ws: WebSocket | null = null;
   private url: string;
+  private sentToken: boolean;
   private reconnectAttempts = 0;
   private maxReconnectAttempts = 5;
   private reconnectDelay = 1000;
@@ -38,6 +40,7 @@ export class WebSocketClient {
     const host = import.meta.env.VITE_WS_URL
       || (import.meta.env.DEV ? window.location.host : window.location.host.replace('3003', '8002'));
     const token = getStoredToken();
+    this.sentToken = Boolean(token);
     const tokenParam = token ? `?token=${encodeURIComponent(token)}` : '';
     this.url = `${protocol}//${host}/ws/analyses/${analysisRunId}${tokenParam}`;
   }
@@ -74,6 +77,14 @@ export class WebSocketClient {
         if (event.code === AUTH_REJECTED_CLOSE_CODE) {
           console.warn('WebSocket auth rejected:', event.reason);
           this.manuallyClosed = true;
+          // Guests may open this socket on public ticker pages (no token is sent, so the
+          // server refuses with "Missing authentication token"). There is no session to
+          // expire, and reloading would just reopen the socket and loop while the run
+          // lasts, so stop quietly. Only a stored token that was refused means sign out.
+          if (!this.sentToken) {
+            this.emit('close', { code: event.code, reason: event.reason });
+            return;
+          }
           this.emit('auth_expired', { message: SESSION_EXPIRED_MESSAGE, reason: event.reason });
           this.emit('close', { code: event.code, reason: event.reason });
           signOutExpiredSession();
