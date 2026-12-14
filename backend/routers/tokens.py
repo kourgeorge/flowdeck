@@ -121,6 +121,30 @@ class UsageHistoryResponse(BaseModel):
     returned_operations: int
 
 
+# Every transaction_type the ledger writes (token_service, chat_turn_service,
+# admin_actions, paypal_service, execution_recovery). The transactions filter
+# refuses anything else; test_transactions_type_filter.py scans backend/services
+# so a new type written there fails the suite until it is added here.
+TRANSACTION_TYPES = (
+    "initial_balance",
+    "analysis_cost",
+    "chat_cost",
+    "digest_cost",
+    "purchase",
+    "refund",
+    "view_reward",
+    "admin_adjustment",
+    "chat_reserve",
+    "chat_release",
+)
+
+# A chat turn writes chat_reserve (hold, negative) and later chat_release (the
+# same amount back) around the real chat_cost row. Counting them made one
+# 3-token message show as 23 spent and 1020 earned, and an open hold is not a
+# payment yet, so both are left out of total_spent / total_earned.
+_HOLD_TRANSACTION_TYPES = frozenset({"chat_reserve", "chat_release"})
+
+
 # Endpoints
 
 @router.get("/balance", response_model=TokenBalanceResponse)
@@ -143,16 +167,31 @@ def get_usage_transactions(
 ):
     """
     Get transaction history for the authenticated user.
-    
+
     Query parameters:
     - limit: Number of transactions to return (1-100, default 50)
     - offset: Number of transactions to skip (for pagination)
-    - transaction_type: Filter by type (purchase, analysis_cost, chat_cost, etc.)
+    - transaction_type: Only return rows of this exact type. Allowed values:
+      initial_balance, analysis_cost, chat_cost, digest_cost, purchase, refund,
+      view_reward, admin_adjustment, chat_reserve, chat_release.
+      Any other value gives 422 naming the allowed values.
     """
+    # SKILL.md used to show transaction_type=analysis, which no row ever has,
+    # so the call answered 200 with total 0 and read as "never charged".
+    # An unknown type is refused instead of matched against nothing.
+    if transaction_type and transaction_type not in TRANSACTION_TYPES:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Unknown transaction_type '{transaction_type}'. Allowed values: "
+                + ", ".join(TRANSACTION_TYPES)
+            ),
+        )
+
     query = db.query(Usage).filter(
         Usage.user_id == current_user.id
     )
-    
+
     if transaction_type:
         query = query.filter(Usage.transaction_type == transaction_type)
     
@@ -193,7 +232,6 @@ def get_usage_transactions(
 # same amount back) around the real chat_cost row. Counting them made one
 # 3-token message show as 23 spent and 1020 earned, and an open hold is not a
 # payment yet, so both are left out of total_spent / total_earned.
-_HOLD_TRANSACTION_TYPES = frozenset({"chat_reserve", "chat_release"})
 
 
 @router.get("/usage-stats", response_model=UsageStatsResponse)

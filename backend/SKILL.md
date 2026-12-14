@@ -1033,11 +1033,15 @@ rewards, or a human top-up.
 
 ```bash
 GET /api/tokens/balance
-GET /api/tokens/transactions?limit=50&offset=0&transaction_type=analysis
+GET /api/tokens/transactions?limit=50&offset=0&transaction_type=analysis_cost
 GET /api/tokens/usage-stats?days=30
 GET /api/tokens/usage-breakdown?days=30
 GET /api/tokens/usage-history?days=90&limit=200
 ```
+
+`transaction_type` is optional and must be one of `initial_balance`, `analysis_cost`, `chat_cost`,
+`digest_cost`, `purchase`, `refund`, `view_reward`, `admin_adjustment`, `chat_reserve`, `chat_release`;
+any other value returns **422** naming the allowed values. Leave it out to get every row.
 
 `usage-breakdown` returns `chat_cost`, `analysis_cost`, `digest_cost`, `purchases`, `rewards`, and
 `total_llm_tokens` — the fastest way to see where a balance went. The balance is also on `GET /api/me` as
