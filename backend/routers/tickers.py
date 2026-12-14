@@ -657,9 +657,13 @@ async def get_ticker_reports_for_run(
     ticker: str,
     analysis_run_id: int,
     current_user=Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
 ):
-    """Get reports_with_scores for a specific historical run by analysis_run_id. Experimental."""
+    """Get reports_with_scores for a specific historical run by analysis_run_id. Experimental. Views are recorded for creator rewards when user is logged in."""
     ticker = ticker.upper()
+    # Same pool reason as get_ticker_page: don't hold the auth lookup's connection
+    # while _fetch opens its own sessions; record_view below reconnects on demand.
+    db.close()
     gw = get_data_gateway()
     is_admin = viewer_is_admin(current_user)
 
@@ -678,15 +682,28 @@ async def get_ticker_reports_for_run(
         scores_raw = gw.get_reports_with_scores(analysis_run_id, execution_type="ticker")
         if not scores_raw:
             return None
+        # Only a finished run earns its creator view rewards. Non-admins can only
+        # reach completed runs here; an admin may be looking at a failed or running
+        # (maybe refunded) one, so ask again without include_unfinished.
+        completed = (not is_admin) or bool(
+            gw.get_analysis_run_for_date(ticker, str(analysis_run_id))
+        )
         return {
             k: _report_data(v, is_admin)
             for k, v in scores_raw.items()
-        }
+        }, completed
 
     try:
-        result = await asyncio.to_thread(_fetch)
-        if result is None:
+        fetched = await asyncio.to_thread(_fetch)
+        if fetched is None:
             raise HTTPException(status_code=404, detail="No reports found for this run")
+        result, completed = fetched
+        if completed and current_user is not None:
+            # A reward bookkeeping failure must never cost the reader their report.
+            try:
+                token_service.record_view(analysis_run_id, current_user.id, db)
+            except Exception:
+                logger.exception("record_view failed for run %s", analysis_run_id)
         return result
     except HTTPException:
         raise
