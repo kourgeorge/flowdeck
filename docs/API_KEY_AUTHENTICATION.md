@@ -83,7 +83,7 @@ Authorization: Bearer fd_live_xK9mP2nQ7vR4sT8wY3zA1bC5dE6fG0hI
 import requests
 
 API_KEY = "fd_live_xK9mP2nQ7vR4sT8wY3zA1bC5dE6fG0hI"
-BASE_URL = "https://api.flowdeck.com"
+BASE_URL = "https://flowdeck.biz"
 
 headers = {
     "Authorization": f"Bearer {API_KEY}"
@@ -116,25 +116,25 @@ print(response.json())
 
 ```bash
 # Get stock quote (public endpoint - no auth needed)
-curl "https://api.flowdeck.com/api/data/quote/AAPL"
+curl "https://flowdeck.biz/api/data/quote/AAPL"
 
 # Get AI reports (requires auth)
 curl -H "Authorization: Bearer fd_live_xK9mP2nQ7vR4sT8wY3zA1bC5dE6fG0hI" \
-  "https://api.flowdeck.com/api/data/reports/AAPL"
+  "https://flowdeck.biz/api/data/reports/AAPL"
 
 # Chat with AI (requires auth, costs tokens)
 curl -X POST \
   -H "Authorization: Bearer fd_live_xK9mP2nQ7vR4sT8wY3zA1bC5dE6fG0hI" \
   -H "Content-Type: application/json" \
   -d '{"messages":[{"role":"user","content":"What is the outlook for TSLA?"}]}' \
-  "https://api.flowdeck.com/api/chat"
+  "https://flowdeck.biz/api/chat"
 ```
 
 ### Example: JavaScript/Node.js
 
 ```javascript
 const API_KEY = "fd_live_xK9mP2nQ7vR4sT8wY3zA1bC5dE6fG0hI";
-const BASE_URL = "https://api.flowdeck.com";
+const BASE_URL = "https://flowdeck.biz";
 
 async function getAIReports(ticker) {
   const response = await fetch(`${BASE_URL}/api/data/reports/${ticker}`, {
