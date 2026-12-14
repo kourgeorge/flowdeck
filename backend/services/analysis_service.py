@@ -8,6 +8,8 @@ import sys
 import datetime
 import functools
 import threading
+import time
+import weakref
 from typing import Dict, Optional, Callable, Any, List
 from pathlib import Path
 from dotenv import load_dotenv
@@ -107,6 +109,13 @@ NO_ANALYSTS_APPLY_ERROR = (
     "Choose other analysts. Any charge is refunded."
 )
 
+# Set on a run whose job row still held the ticker+date but had no worker left in this
+# (single) backend process, e.g. because its failure could not be saved.
+STALE_RUN_ERROR = "Analysis stopped unexpectedly. Any charge is refunded."
+
+# Pauses between retries of the "failed" status write in _fail_analysis.
+_FAIL_WRITE_RETRY_DELAYS = (0.2, 0.5, 1.0)
+
 # Messages the server writes itself and that are safe to show any signed-in user.
 # Anything else stored in Execution.error_message is a raw exception (it has carried
 # text like "HTTPConnectionPool(host='info-service.internal', port=8000)"), which stays
@@ -118,6 +127,7 @@ _USER_SAFE_ERRORS = frozenset({
     "Unable to start analysis",
     "Server restarted before this operation completed. Any charge is refunded.",
     NO_ANALYSTS_APPLY_ERROR,
+    STALE_RUN_ERROR,
 })
 _GENERIC_FAILURE_MESSAGE = "Analysis failed. Any charge is refunded."
 
@@ -161,6 +171,17 @@ class AnalysisService:
         self.running_analyses: Dict[int, Dict] = {}
         self._lock = threading.RLock()
         self._executor = executor
+        AnalysisService._instances.add(self)
+
+    # Every service in this process. Several instances share one executor, so a run queued
+    # by one is still live when another sees its job row (test_durable_deduplication...).
+    _instances: "weakref.WeakSet[AnalysisService]" = weakref.WeakSet()
+
+    @classmethod
+    def _has_live_worker_in_process(cls, analysis_run_id: int) -> bool:
+        # Reads other instances' dicts without their locks: taking two services' locks in
+        # opposite orders could deadlock, and a membership test on a dict is atomic.
+        return any(analysis_run_id in service.running_analyses for service in list(cls._instances))
 
     def _append_live_activity(
         self,
@@ -500,8 +521,19 @@ class AnalysisService:
                 shallow_thinker=shallow_thinker, deep_thinker=deep_thinker)
             with SessionLocal() as job_db:
                 existing = job_db.query(AnalysisJob).filter_by(active_key=active_key).first()
-                if existing:
+                if existing and self._has_live_worker_in_process(existing.execution_id):
                     return existing.execution_id, True
+                if existing:
+                    # The backend is one process, so a job with no worker in it is dead: its
+                    # failure write was lost (e.g. "database is locked"). Without this it
+                    # blocks the ticker+date and keeps its charge until a restart.
+                    stale_id = existing.execution_id
+                    try:
+                        self._fail_stale_job(job_db, existing)
+                    except Exception:
+                        logger.exception("Failed to clear stale analysis job analysis_run_id=%s", stale_id)
+                        job_db.rollback()
+                        return stale_id, True
                 execution = job_db.get(Execution, analysis_run_id)
                 if execution is None:
                     raise ValueError("Execution does not exist")
@@ -559,6 +591,26 @@ class AnalysisService:
                     self.running_analyses.pop(analysis_run_id, None)
                 raise
         return (analysis_run_id, False)
+
+    @staticmethod
+    def _fail_stale_job(job_db, job) -> None:
+        """Mark a dead run failed and free its ticker+date on the caller's session, then refund."""
+        from models.db_models import Execution
+        from services.token_service import refund_for_failed_execution
+        stale_id = job.execution_id
+        execution = job_db.get(Execution, stale_id)
+        if execution is not None and execution.status != "completed":
+            execution.status = "failed"
+            execution.error_message = STALE_RUN_ERROR
+            execution.completed_at = datetime.datetime.utcnow()
+        job.active_key = None
+        job_db.commit()
+        logger.warning("Cleared stale analysis job with no live worker analysis_run_id=%s", stale_id)
+        try:
+            refund_for_failed_execution(stale_id, job_db)
+        except Exception:
+            logger.exception("Failed to refund stale analysis analysis_run_id=%s", stale_id)
+            job_db.rollback()
 
     def _discard_cancelled_job(self, analysis_run_id: int) -> None:
         try:
@@ -723,19 +775,39 @@ class AnalysisService:
 
     def _fail_analysis(self, analysis_run_id: int, error: str, *, cancelled: bool = False) -> None:
         """Persist failure and refund only an actual charge, including setup failures."""
+        from database import SessionLocal
+        from models.db_models import Execution
         try:
-            from database import SessionLocal
-            from models.db_models import Execution
             with SessionLocal() as db:
                 execution = db.get(Execution, analysis_run_id)
                 if execution and execution.status == "completed":
                     return
-            update_execution_status(analysis_run_id, "failed", error_message=error)
-            from services.token_service import refund_for_failed_execution
-            with SessionLocal() as db:
-                refund_for_failed_execution(analysis_run_id, db)
         except Exception:
-            logger.exception("Failed to persist/refund analysis failure analysis_run_id=%s", analysis_run_id)
+            # A failed read must not skip the status write: that write is what frees the ticker.
+            logger.exception("Failed to read analysis before failing it analysis_run_id=%s", analysis_run_id)
+        # update_execution_status is the only thing that clears AnalysisJob.active_key. One
+        # transient SQLite "database is locked" here used to leave the run "running",
+        # unrefunded, and blocking every re-run of the ticker+date until a restart.
+        status_saved = False
+        for attempt, delay in enumerate((0.0,) + _FAIL_WRITE_RETRY_DELAYS):
+            if delay:
+                time.sleep(delay)
+            try:
+                update_execution_status(analysis_run_id, "failed", error_message=error)
+                status_saved = True
+                break
+            except Exception:
+                logger.exception(
+                    "Failed to persist analysis failure analysis_run_id=%s attempt=%s",
+                    analysis_run_id, attempt + 1,
+                )
+        if status_saved:
+            try:
+                from services.token_service import refund_for_failed_execution
+                with SessionLocal() as db:
+                    refund_for_failed_execution(analysis_run_id, db)
+            except Exception:
+                logger.exception("Failed to refund analysis failure analysis_run_id=%s", analysis_run_id)
         try:
             info = self.running_analyses.get(analysis_run_id)
             if info is not None:

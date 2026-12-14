@@ -103,9 +103,11 @@ def test_date_with_only_failed_run_finds_nothing(sessions):
     assert report_service.ReportService().get_analysis_run_for_date("MSFT", "2026-12-10") is None
 
 
-def test_numeric_run_id_still_opens_failed_run(sessions):
+def test_numeric_run_id_opens_failed_run_only_when_asked(sessions):
     _add_run(sessions, 7, "failed", datetime(2026, 12, 10, 9, 0))
-    assert report_service.ReportService().get_analysis_run_for_date("MSFT", "7")[0] == 7
+    svc = report_service.ReportService()
+    assert svc.get_analysis_run_for_date("MSFT", "7") is None
+    assert svc.get_analysis_run_for_date("MSFT", "7", include_unfinished=True)[0] == 7
 
 
 def test_has_report_for_date_ignores_failed_but_counts_running(sessions):

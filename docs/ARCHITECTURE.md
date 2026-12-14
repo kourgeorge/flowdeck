@@ -94,7 +94,7 @@ flowchart TB
             T7["InsiderTransactions"]
             T8["Events"]
             T9["PlatformReports\nHistoricalReportDates"]
-            T10["WebSearch\nExecutePython"]
+            T10["WebSearch"]
         end
 
         subgraph TradingAgents["TradingAgents Graph\n(ai_engine/tradingagents/)"]
@@ -195,7 +195,7 @@ The primary conversational agent that serves the `/api/chat/*` endpoints. Implem
 | Node | Role |
 |------|------|
 | `planning` | Classifies the request as `simple`, `complex`, or `long-horizon` using an LLM call. Long-horizon tasks produce a todo-list plan. |
-| `plan_approval` | (long-horizon only) Presents the plan to the user and waits for approval before continuing. |
+| `plan_approval` | (long-horizon only) Shows the plan to the user, then carries on straight away in the same turn. It does not pause to ask. The old yes/no check cancelled requests that merely contained "no" (as in "economy"), so it was removed. |
 | `skill_router` | LLM reads available skill descriptions (from `SKILL.md` frontmatter) and decides which skill — if any — matches the user's intent; extracts arguments. |
 | `skill_node` | Runs the matched skill's deterministic multi-tool workflow; injects the result into the system prompt context. |
 | `llm_synthesize` | After a skill runs, calls the LLM once more to produce a polished final answer. |
@@ -204,7 +204,7 @@ The primary conversational agent that serves the `/api/chat/*` endpoints. Implem
 
 **Routing:** `START → planning → [plan_approval →] skill_router → [skill_node → llm_synthesize | call_model ↔ tool_node] → END`
 
-**State:** [`AgentState`](../ai_engine/agent/state.py) carries messages, user_id, db session, skill context, task type, planning phase, todo list, approval status, and discoveries.
+**State:** [`AgentState`](../ai_engine/agent/state.py) carries messages, user_id, db session, skill context, task type, planning phase, todo list, and discoveries.
 
 **Skills** (`ai_engine/agent/skills/`) — each is a `BaseSkill` subclass with a `SKILL.md` file following the agentskills.io standard:
 
@@ -214,11 +214,11 @@ The primary conversational agent that serves the `/api/chat/*` endpoints. Implem
 | `portfolio_health` | Portfolio allocation and health check |
 | `portfolio_performance` | Portfolio return and performance metrics |
 | `compare_stocks` | Side-by-side multi-stock comparison |
-| `chart_creation` | Chart generation via `ExecutePython` |
+| `chart_creation` | Gets prices with `get_multi_historical_prices`, then writes a `CHART_JSON` line that the app turns into a chart |
 
 **Tools** (`ai_engine/agent/tools/`) available to the ReAct loop and skills:
 
-`StockQuote`, `StockData`, `HistoricalPrices`, `MultiHistoricalPrices`, `Indicators`, `Fundamentals`, `BalanceSheet`, `Cashflow`, `IncomeStatement`, `AnalystRecommendations`, `News`, `GlobalNews`, `RedditCompanySocial`, `InsiderTransactions`, `Events`, `PlatformReports`, `HistoricalReportDates`, `WebSearch`, `ExecutePython`
+`StockQuote`, `StockData`, `HistoricalPrices`, `MultiHistoricalPrices`, `Indicators`, `Fundamentals`, `BalanceSheet`, `Cashflow`, `IncomeStatement`, `AnalystRecommendations`, `News`, `GlobalNews`, `RedditCompanySocial`, `InsiderTransactions`, `Events`, `PlatformReports`, `HistoricalReportDates`, `WebSearch`
 
 ---
 
@@ -329,7 +329,7 @@ Supports `daily` and `weekly` span types; any other value is rejected with 422.
 | **UI** | Backend | Raw market data via `/api/data/*`; UI views via `/api/tickers/*`; analysis via `/api/analyses/*`; chat via `/api/chat/*`; brief via `/api/digest/*` |
 | **Backend** | Yahoo (yfinance) | All market data via `InfoFetcher`: quotes, news, company info, historical OHLCV, financial statements, charts, fundamentals, analyst recommendations |
 | **Backend** | SEC EDGAR | EDGAR service: company tickers → CIK, 10-K/10-Q filings, filing HTML; LLM extraction of risk factors, MD&A, competition |
-| **Chat Agent** | Agent Tools | ReAct loop or skill calls tools (StockQuote, Financials, News, Reddit, Insider, WebSearch, ExecutePython, …) |
+| **Chat Agent** | Agent Tools | ReAct loop or skill calls tools (StockQuote, Financials, News, Reddit, Insider, WebSearch, …) |
 | **TradingAgents** | data_layer / InfoFetcher | Analysts fetch data internally (no separate tool node); data resolved via `data_layer` which routes through backend or vendors depending on `INFO_SERVICE_URL` |
 | **Backend (analysis)** | TradingAgents | `AnalysisService` invokes `TradingAgentsGraph`; each report is saved as a `Report` row in the database via `save_report` |
 | **DigestService** | Briefing Agent | `run_digest()` builds context, runs LLM pipeline, persists to SQLite DB |
