@@ -72,6 +72,27 @@ def test_ticker_data_bad_end_date_is_named(monkeypatch):
     assert fake.calls == []
 
 
+def test_ticker_data_start_after_end_is_422(monkeypatch):
+    fake = _FakeYahoo()
+    resp = _client(monkeypatch, fake).get(
+        "/api/data/ticker-data/AAPL", params={"start_date": "2026-08-31", "end_date": "2026-08-01"}
+    )
+    assert resp.status_code == 422, resp.text
+    detail = resp.json()["detail"]
+    assert "start_date must be on or before end_date" in detail
+    assert "2026-08-31" in detail and "2026-08-01" in detail
+    assert fake.calls == []
+
+
+def test_ticker_data_equal_dates_reach_gateway(monkeypatch):
+    fake = _FakeYahoo()
+    resp = _client(monkeypatch, fake).get(
+        "/api/data/ticker-data/AAPL", params={"start_date": "2026-08-03", "end_date": "2026-08-03"}
+    )
+    assert resp.status_code == 200, resp.text
+    assert fake.calls == [("ticker_data", "AAPL", "2026-08-03", "2026-08-03")]
+
+
 def test_indicators_bad_curr_date_is_422(monkeypatch):
     fake = _FakeYahoo()
     resp = _client(monkeypatch, fake).get(

@@ -219,7 +219,7 @@ temporary failure, not a filing with no risk factors or no content; retry later.
 | GET | `/api/data/financial-statements/{ticker}?statement_type=all&freq=quarterly` | Balance sheet, cashflow, income statement. `statement_type`: `all`, `balance_sheet`, `cashflow`, `income_statement`. `freq`: `annual` (only `annualReports`), `quarterly` (only `quarterlyReports`) or `both` (both lists). Any other value answers 422 |
 | GET | `/api/data/financial-charts/{ticker}?freq=annual` | Chart-ready fundamental time series. `freq`: `annual` or `quarterly` (anything else answers 422) |
 | GET | `/api/data/historical/{ticker}?period=6mo&interval=1d` | OHLCV history (`period`: 1d, 5d, 1mo, 3mo, 6mo, 1y, 2y, 5y, 10y, ytd, max) |
-| GET | `/api/data/ticker-data/{ticker}?start_date=2026-01-01&end_date=2026-06-30` | OHLCV as CSV-like text for agents. 422 `"start_date must be YYYY-MM-DD"` (or `end_date`, or both) for a malformed date; 503 with `Retry-After` when Yahoo is down |
+| GET | `/api/data/ticker-data/{ticker}?start_date=2026-01-01&end_date=2026-06-30` | OHLCV as CSV-like text for agents. 422 `"start_date must be YYYY-MM-DD"` (or `end_date`, or both) for a malformed date; 422 `"start_date must be on or before end_date (got ... > ...)"` when `start_date` is after `end_date` (equal dates are fine); 503 with `Retry-After` when Yahoo is down |
 | GET | `/api/data/indicators/{ticker}?indicator=rsi&curr_date=2026-08-19&look_back_days=30` | Technical indicator series (**`indicator` and `curr_date` required**, `YYYY-MM-DD`). 422 `"curr_date must be YYYY-MM-DD"` for a malformed date, or `"indicator 'sma' is not supported; use one of: close_50_sma, close_200_sma, close_10_ema, macd, macds, macdh, rsi, boll, boll_ub, boll_lb, atr, vwma, mfi"` for an unknown name; 503 with `Retry-After` when no prices can be loaded |
 | GET | `/api/data/analyst-recommendations/{ticker}` | Analyst recommendations (Yahoo) |
 | GET | `/api/data/events/{ticker}?lookback_days=10` | Deterministic event signals + score |
@@ -1134,7 +1134,7 @@ API keys do **not** work on the analysis WebSocket — its `?token=` parameter i
 | GET | `/api/data/insider-transactions/{ticker}`, `/insider-sentiment/{ticker}` | No | Insider activity (`insider-sentiment` is unavailable and returns 503) |
 | GET | `/api/data/reddit-company-social/{ticker}` | No | Reddit chatter (`search_terms` required; 422 for a malformed date, 503 when Reddit cannot be read) |
 | GET | `/api/data/financial-statements|financial-charts/{ticker}` | No | Statements and time series |
-| GET | `/api/data/historical/{ticker}`, `/ticker-data/{ticker}` | No | OHLCV (JSON, CSV-like text; `/ticker-data` answers 422 for a malformed date) |
+| GET | `/api/data/historical/{ticker}`, `/ticker-data/{ticker}` | No | OHLCV (JSON, CSV-like text; `/ticker-data` answers 422 for a malformed date or `start_date` after `end_date`) |
 | GET | `/api/data/indicators/{ticker}` | No | Technical indicator series (422 for a malformed `curr_date` or unknown `indicator`) |
 | GET | `/api/data/analyst-recommendations/{ticker}` | No | Analyst recommendations |
 | GET | `/api/data/events/{ticker}` | No | Deterministic event signals + score |

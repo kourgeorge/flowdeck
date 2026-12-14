@@ -516,6 +516,7 @@ def _bad_date_detail(**dates: str) -> Optional[str]:
 
 
 TICKER_DATA_BAD_DATE_EXAMPLE = "start_date must be YYYY-MM-DD"
+TICKER_DATA_REVERSED_DATES_EXAMPLE = "start_date must be on or before end_date (got 2026-08-31 > 2026-08-01)"
 INDICATORS_BAD_INDICATOR_EXAMPLE = (
     f"indicator 'sma' is not supported; use one of: {', '.join(SUPPORTED_INDICATORS)}"
 )
@@ -527,7 +528,24 @@ INDICATORS_BAD_INDICATOR_EXAMPLE = (
     response_description="OHLCV time series as a CSV-like string, for agents.",
     responses=data_responses(
         "ticker_data",
-        extra={422: {"content": {"application/json": {"example": {"detail": TICKER_DATA_BAD_DATE_EXAMPLE}}}}},
+        extra={
+            422: {
+                "content": {
+                    "application/json": {
+                        "examples": {
+                            "bad_date": {
+                                "summary": "Malformed date",
+                                "value": {"detail": TICKER_DATA_BAD_DATE_EXAMPLE},
+                            },
+                            "reversed_dates": {
+                                "summary": "start_date after end_date",
+                                "value": {"detail": TICKER_DATA_REVERSED_DATES_EXAMPLE},
+                            },
+                        }
+                    }
+                }
+            }
+        },
     ),
 )
 async def data_ticker_data(
@@ -537,13 +555,22 @@ async def data_ticker_data(
 ):
     """Get OHLCV time series as text (for agents). Returns CSV-like string.
 
-    Answers 422 when start_date or end_date is not `YYYY-MM-DD`.
+    Answers 422 when start_date or end_date is not `YYYY-MM-DD`, or when start_date is
+    after end_date (equal dates are allowed).
     """
     # A malformed date failed in the vendor's strptime and came back as a bare 500, which
     # the agents read as a provider outage (T-392).
     bad = _bad_date_detail(start_date=start_date, end_date=end_date)
     if bad:
         raise HTTPException(status_code=422, detail=bad)
+    # Reversed dates reached yfinance, whose YFPricesMissingError ("start date cannot be
+    # after end date") _history_or_empty reports as a provider outage, so callers got a
+    # retryable 503 that no retry could fix (T-398). Strict YYYY-MM-DD strings sort as dates.
+    if start_date > end_date:
+        raise HTTPException(
+            status_code=422,
+            detail=f"start_date must be on or before end_date (got {start_date} > {end_date})",
+        )
     await _ensure_ticker_exists(ticker)
     # Yahoo failing mid-history raises (T-272); before, it came back as "No data found"
     # with a 200 and agents read the outage as "this stock has no price history".
