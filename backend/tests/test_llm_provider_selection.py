@@ -106,3 +106,23 @@ def test_major_ticker_sync_uses_configured_provider(monkeypatch):
     )
 
     assert service.calls[0]["llm_provider"] == "openai"
+
+
+def test_empty_llm_provider_with_only_openai_key_resolves_to_openai(monkeypatch):
+    # docker/compose.yml passes LLM_PROVIDER through as "" when the user leaves it out.
+    _set_env(monkeypatch, LLM_PROVIDER="", OPENAI_API_KEY="sk-test")
+    assert configured_provider() == "openai"
+    assert get_config_from_env()["llm_provider"] == "openai"
+
+
+def test_docker_compose_does_not_default_llm_provider_to_azure():
+    # compose.yml once set LLM_PROVIDER=${LLM_PROVIDER:-azure}, so OpenAI-only Docker
+    # setups failed every analysis and chat turn on missing AZURE_OPENAI_* credentials.
+    compose = Path(__file__).resolve().parents[2] / "docker" / "compose.yml"
+    lines = [
+        line.strip() for line in compose.read_text().splitlines()
+        if "LLM_PROVIDER=" in line and not line.strip().startswith("#")
+    ]
+    assert lines, "compose.yml no longer passes LLM_PROVIDER through"
+    for line in lines:
+        assert "azure" not in line.lower(), line
