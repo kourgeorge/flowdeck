@@ -291,11 +291,18 @@ data:
   # Required in production: public website address for login, PayPal, share and email links.
   # If unset it defaults to http://localhost:3003.
   FRONTEND_URL: "https://your-domain.com"
-  ENABLE_DAILY_SYNC: "true"
+  ENABLE_DAILY_SYNC: "false"
   ENABLE_MARKET_OVERVIEW_CACHE_REFRESH: "true"
-  ENABLE_DIGEST_SCHEDULER: "true"
+  # Set to "true" to turn on scheduled briefs.
+  ENABLE_DIGEST_SCHEDULER: "false"
+  DATABASE_URL: "sqlite:////app/data/flowdeck.db"
   PAYPAL_MODE: "live"  # or "sandbox" for testing
 ```
+
+Replace `your-domain.com` with your real domain. Scheduled briefs are off by
+default; set `ENABLE_DIGEST_SCHEDULER` to `"true"` to turn them on. The backend
+container reads each ConfigMap key by name, so if you add a new key here, also
+add a matching `configMapKeyRef` entry under the backend container's `env`.
 
 ### Scaling Configuration
 
