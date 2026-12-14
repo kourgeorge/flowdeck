@@ -137,7 +137,13 @@ def _build_system_prompt(
 17. Call `get_portfolio_overview` to get live quotes AND AI recommendations for ALL of the user's subscribed stocks at once — use this when the user asks about their portfolio or how their stocks are doing.
 18. Call `update_user_memory` to save information to the user's persistent AI memory when they explicitly ask you to remember something (e.g., "remember that I love tech sector", "save this preference", "keep in mind that...") or when they share important context about their investment style, preferences, constraints, or goals that should be remembered long-term. This memory persists across all future conversations.""" if has_user_ctx else ""
 
-    watchlist_tickers: List[str] = (context or {}).get("tickers", [])
+    # routers/chat.py already checks tickers against the ticker rule; this is a
+    # backstop for other callers, so a bare string isn't joined letter by letter
+    # and a stray int doesn't crash the turn with a TypeError.
+    raw_tickers = (context or {}).get("tickers") or []
+    watchlist_tickers: List[str] = (
+        [t for t in raw_tickers if isinstance(t, str)] if isinstance(raw_tickers, list) else []
+    )
     watchlist_section = ""
     if watchlist_tickers:
         tickers_str = ", ".join(watchlist_tickers)
