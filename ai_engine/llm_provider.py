@@ -32,15 +32,39 @@ CONFIG_BACKEND_URL = "backend_url"
 CEREBRAS_BASE_URL = "https://api.cerebras.ai/v1/"
 
 
+def _resolve_provider(overrides: Dict[str, Any]) -> str:
+    """
+    Explicit LLM_PROVIDER wins; otherwise azure when both Azure endpoint and key are set,
+    else openai. Shared by configured_provider() and get_config_from_env() because the two
+    once used different defaults: with only OPENAI_API_KEY set (as the README asks), chat
+    resolved to openai but every analysis resolved to azure and failed on missing
+    AZURE_OPENAI_* credentials.
+    """
+    provider = (
+        overrides.get("llm_provider")
+        or os.environ.get("LLM_PROVIDER")
+        or ""
+    ).strip().lower()
+    if provider:
+        return provider
+    azure_endpoint = (
+        overrides.get("backend_url")
+        or os.environ.get("AZURE_OPENAI_ENDPOINT")
+        or ""
+    ).strip()
+    azure_key = (os.environ.get("AZURE_OPENAI_API_KEY") or "").strip()
+    return "azure" if azure_endpoint and azure_key else "openai"
+
+
 def configured_provider() -> str:
     """
-    The provider the server is configured to use, from LLM_PROVIDER (default azure).
+    The provider the server is configured to use (same rule as get_config_from_env).
     Every entry point that starts an analysis must resolve the provider through here:
     event-monitor re-runs and the major-ticker sync once hardcoded "azure", so on a
     deployment configured for another provider they failed on missing AZURE_OPENAI_*
     credentials while user-started runs worked.
     """
-    return (os.environ.get("LLM_PROVIDER") or "").strip().lower() or "azure"
+    return _resolve_provider({})
 
 
 def get_config_from_env(overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -51,20 +75,10 @@ def get_config_from_env(overrides: Optional[Dict[str, Any]] = None) -> Dict[str,
     """
     overrides = overrides or {}
     cfg: Dict[str, Any] = {}
-    provider = (
-        overrides.get("llm_provider")
-        or os.environ.get("LLM_PROVIDER")
-        or ""
-    ).strip().lower()
-    azure_endpoint = (
-        overrides.get("backend_url")
-        or os.environ.get("AZURE_OPENAI_ENDPOINT")
-        or ""
-    ).strip()
-    azure_key = (os.environ.get("AZURE_OPENAI_API_KEY") or "").strip()
-    deep_default = "gpt-4o" if provider != "cerebras" else "gpt-oss-120b"
-    quick_default = "gpt-4o-mini" if provider != "cerebras" else "gpt-oss-120b"
-    if provider == "azure" or (not provider and azure_endpoint and azure_key):
+    provider = _resolve_provider(overrides)
+    deep_default = "gpt-4o"
+    quick_default = "gpt-4o-mini"
+    if provider == "azure":
         cfg["llm_provider"] = "azure"
         cfg["deep_think_llm"] = (
             overrides.get("deep_think_llm")

@@ -10,8 +10,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import pytest
+from dotenv import dotenv_values
+
 import sync_major_stocks
-from ai_engine.llm_provider import configured_provider
+from ai_engine.llm_provider import configured_provider, get_config_from_env
 from services import event_monitor_service as ems
 
 
@@ -29,11 +32,58 @@ def test_configured_provider_reads_env(monkeypatch):
     assert configured_provider() == "openai"
 
 
-def test_configured_provider_defaults_to_azure_when_unset_or_blank(monkeypatch):
-    monkeypatch.delenv("LLM_PROVIDER", raising=False)
-    assert configured_provider() == "azure"
+_PROVIDER_ENV = (
+    "LLM_PROVIDER",
+    "AZURE_OPENAI_ENDPOINT",
+    "AZURE_OPENAI_API_KEY",
+    "OPENAI_API_KEY",
+    "CEREBRAS_API_KEY",
+)
+
+
+def _set_env(monkeypatch, **env):
+    for name in _PROVIDER_ENV:
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+
+def test_configured_provider_defaults_to_openai_when_unset_or_blank(monkeypatch):
+    # Azure is only the default when its credentials are actually there.
+    _set_env(monkeypatch)
+    assert configured_provider() == "openai"
     monkeypatch.setenv("LLM_PROVIDER", "   ")
-    assert configured_provider() == "azure"
+    assert configured_provider() == "openai"
+
+
+@pytest.mark.parametrize(
+    "env, expected",
+    [
+        ({"OPENAI_API_KEY": "sk-test"}, "openai"),
+        ({"AZURE_OPENAI_ENDPOINT": "https://x.openai.azure.com", "AZURE_OPENAI_API_KEY": "k"}, "azure"),
+        ({"LLM_PROVIDER": "cerebras", "AZURE_OPENAI_ENDPOINT": "https://x", "AZURE_OPENAI_API_KEY": "k"}, "cerebras"),
+        ({"LLM_PROVIDER": "azure"}, "azure"),
+    ],
+)
+def test_analyses_and_chat_resolve_the_same_provider(monkeypatch, env, expected):
+    # Analyses go through configured_provider(), chat through get_config_from_env();
+    # with only OPENAI_API_KEY set they once disagreed (azure vs openai).
+    _set_env(monkeypatch, **env)
+    assert configured_provider() == expected
+    assert get_config_from_env()["llm_provider"] == expected
+
+
+def test_env_example_sets_llm_provider_at_most_once():
+    # dotenv keeps only the last value for a repeated key, so count active lines too:
+    # two active LLM_PROVIDER lines once sent a copied file to Cerebras with a placeholder key.
+    path = Path(__file__).resolve().parents[1] / ".env.example"
+    values = dotenv_values(path)
+    active = [
+        line for line in path.read_text().splitlines()
+        if line.strip().startswith("LLM_PROVIDER=")
+    ]
+    assert len(active) <= 1
+    assert "LLM_PROVIDER" not in values or len(active) == 1
 
 
 def test_event_monitor_rerun_uses_configured_provider(monkeypatch):
