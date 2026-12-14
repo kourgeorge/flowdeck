@@ -927,10 +927,12 @@ Authorization: Bearer YOUR_ACCESS_TOKEN
 | `user_note` | Free-text steer for this brief (max 2000 chars) |
 | `narrative_style` | Style hint, e.g. `concise`, `professional`, `technical`, `story-like` |
 | `user_focus_tickers` | Symbols the brief should focus on (repeatable query param) |
-| `timezone` | IANA name, e.g. `Asia/Jerusalem`, used to resolve "today" |
+| `timezone` | IANA name, e.g. `Asia/Jerusalem`, used to resolve "today". A bad name is rejected with **400**, not treated as UTC |
 
 The response carries `narrative`, `what_to_watch`, `priority_tickers`, `important_events`, `span_type` /
 `span_label`, `references`, `resources`, `agent_steps`, `focus_snapshot`, and a `share_url` for the brief.
+Returns **400** (nothing charged) for a bad `date`: `Invalid date, expected a real date as YYYY-MM-DD`. A bad
+`timezone` also returns **400** (nothing charged): `Choose a valid IANA timezone, such as America/New_York.`
 Returns **402** when the balance is under 20 tokens, **503** if the digest engine is unavailable.
 
 ### Digest history
@@ -942,7 +944,7 @@ DELETE /api/digest/briefs/{execution_id}
 POST   /api/digest/briefs/{execution_id}/send-email
 ```
 
-Weekly slots are `w:` plus the date the weekly brief was made for, which is the last day of its 7 days (not the first). Use `/api/digest/history/dates` to get the exact keys. Reading history is free.
+Weekly slots are `w:` plus the date the weekly brief was made for, which is the last day of its 7 days (not the first). Use `/api/digest/history/dates` to get the exact keys. Reading history is free. A bad slot returns **400**: `Invalid slot format, expected YYYY-MM-DD or w:YYYY-MM-DD`.
 
 ### Digest schedules
 
