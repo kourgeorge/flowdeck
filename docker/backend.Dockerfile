@@ -59,5 +59,7 @@ EXPOSE 8002
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD curl -f http://localhost:8002/health || exit 1
 
-# Run the application from backend directory
-CMD ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8002"]
+# Run the application from backend directory. --log-config makes uvicorn use
+# the redacting log setup: its default access log writes the full query string,
+# which for /ws/analyses/{id}?token=<JWT> is a 7-day login token.
+CMD ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8002", "--log-config", "uvicorn_logging.json"]
