@@ -163,6 +163,13 @@ async def data_market_movers(
     return await _fundamentals_or_503(_gateway().get_daily_market_movers, count)
 
 
+# Typed so FastAPI answers 422 naming the allowed values (T-402). range used to be
+# swapped for "1d" in the data layer, so range=1y came back as one-day moves in a
+# normal 200, and an unknown section raised a ValueError that surfaced as a bare 500.
+OverviewRange = Literal["1d", "1w", "1mo", "3mo", "6mo", "ytd"]
+OverviewSection = Literal["indices", "sectors", "regions", "commodities"]
+
+
 @market_data_router.get(
     "/market-overview",
     summary="Market overview",
@@ -178,7 +185,7 @@ async def data_market_overview(
     offset_regions: int = Query(0, ge=0),
     limit_commodities: int = Query(12, ge=1, le=100),
     offset_commodities: int = Query(0, ge=0),
-    range_: str = Query("1d", alias="range", description="1d, 1w, 1mo, 3mo, 6mo, ytd"),
+    range_: OverviewRange = Query("1d", alias="range", description="1d, 1w, 1mo, 3mo, 6mo, ytd"),
 ) -> Dict[str, Any]:
     """Get market overview: US indices, sectors, regional ETFs, and commodities with price and change. Pagination per group. range: 1d, 1w, 1mo, 3mo, 6mo, ytd."""
     gw = _gateway()
@@ -212,13 +219,13 @@ MARKET_OVERVIEW_SECTION_TIMEOUT_SEC = 90
     ),
 )
 async def data_market_overview_section(
-    section: str = Query(
+    section: OverviewSection = Query(
         ...,
         description="Section to fetch: indices | sectors | regions | commodities",
     ),
     limit: int = Query(6, ge=1, le=100),
     offset: int = Query(0, ge=0),
-    range_: str = Query("1d", alias="range", description="1d, 1w, 1mo, 3mo, ytd"),
+    range_: OverviewRange = Query("1d", alias="range", description="1d, 1w, 1mo, 3mo, 6mo, ytd"),
 ):
     """
     Get a single section of the market overview (indices, sectors, regions, commodities).

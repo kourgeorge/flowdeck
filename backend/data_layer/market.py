@@ -67,6 +67,13 @@ T = TypeVar("T")
 _valid_ranges = ("1d", "1w", "1mo", "3mo", "6mo", "ytd")
 
 
+def _check_range(range_: str) -> None:
+    # Backstop for the router's Literal type (T-402): an unknown range used to be
+    # swapped for "1d", so range=1y answered one-day moves that read as yearly ones.
+    if range_ not in _valid_ranges:
+        raise ValueError(f"Invalid range '{range_}'. Expected: {', '.join(_valid_ranges)}.")
+
+
 def _valid_price(val: Any) -> bool:
     return to_positive_price(val) is not None
 
@@ -458,7 +465,7 @@ class MarketDataLayer:
         offset_commodities: int,
         range_: str,
     ) -> Dict[str, Any]:
-        range_ = range_ if range_ in _valid_ranges else "1d"
+        _check_range(range_)
         use_overview_regions = limit_regions <= 18
         by_group: Dict[str, List[tuple]] = {"indices": [], "sectors": [], "international": [], "commodities": []}
         for gk, t, n in MARKET_OVERVIEW_TICKERS:
@@ -500,7 +507,7 @@ class MarketDataLayer:
         }
 
     def get_market_overview_section(self, section: str, limit: int = 50, offset: int = 0, range_: str = "1d") -> Dict[str, Any]:
-        range_ = range_ if range_ in _valid_ranges else "1d"
+        _check_range(range_)
         group_key = _section_group_key(section)
         key = f"market_overview_section:{section}:{range_}:{limit}:{offset}"
         value, from_cache = get_cached_with_origin(key, DATA_CACHE_TTL_MARKET_OVERVIEW,

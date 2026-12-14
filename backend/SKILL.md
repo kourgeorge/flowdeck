@@ -251,7 +251,8 @@ GET /api/data/market-overview/section?section=sectors&limit=10&offset=0&range=1w
 ```
 
 `range` accepts `1d`, `1w`, `1mo`, `3mo`, `6mo`, `ytd`. `section` accepts `indices`, `sectors`, `regions`,
-`commodities` and returns `{section, items, total}`. A section that takes too long upstream returns **504** —
+`commodities` and returns `{section, items, total}`. Any other `range` or `section` returns **422** naming the
+allowed values. A section that takes too long upstream returns **504** —
 retry with a smaller `limit` or a shorter `range`.
 
 #### Batch news
