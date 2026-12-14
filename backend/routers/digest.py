@@ -21,6 +21,7 @@ from services.digest_service import (
     get_digests_for_date as svc_get_digests_for_date,
 )
 from services.report_service import save_report
+from services.schedule_service import validate_timezone_name
 from services.share_service import get_share_url
 from services.email_service import send_daily_digest_email_to_user
 from models.db_models import Execution
@@ -82,12 +83,14 @@ class DigestListForDateResponse(BaseModel):
 
 
 def _today_for_timezone(timezone_name: Optional[str]) -> str:
-    """Return today's date in the user's timezone, falling back to UTC."""
+    """Return today's date in the user's timezone, or UTC when none is given.
+
+    The name must already have passed validate_timezone_name. A silent UTC
+    fallback here used to bill 20 tokens for a brief of the wrong day when the
+    client sent a typo like "Asia/Jerusalm".
+    """
     if timezone_name:
-        try:
-            return datetime.now(ZoneInfo(timezone_name)).date().isoformat()
-        except Exception:
-            pass
+        return datetime.now(ZoneInfo(timezone_name)).date().isoformat()
     return datetime.now(timezone.utc).date().isoformat()
 
 
@@ -147,6 +150,13 @@ async def get_digest(
         # would be stored under a slot that history lookups never match.
         if not is_strict_iso_date(date):
             raise HTTPException(status_code=400, detail="Invalid date, expected a real date as YYYY-MM-DD")
+    if timezone_name is not None:
+        # Same check the schedule routes use, and before the charge for the
+        # same reason as the date check above.
+        try:
+            validate_timezone_name(timezone_name)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
     digest_date = date or _today_for_timezone(timezone_name)
     span_type = span
     logger.info(

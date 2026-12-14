@@ -65,6 +65,53 @@ def test_bad_date_is_400_without_charge(client, bad):
     assert runs == []
 
 
+def _patch_store(monkeypatch):
+    calls: list[dict] = []
+
+    async def _fake_store(db, user_id, **kwargs):
+        calls.append(kwargs)
+        result = SimpleNamespace(
+            narrative="n",
+            what_to_watch="w",
+            digest_date=kwargs["digest_date"],
+            priority_tickers=[],
+        )
+        return result, {}, None, kwargs["digest_date"]
+
+    monkeypatch.setattr(digest_router, "run_and_store_digest", _fake_store)
+    return calls
+
+
+@pytest.mark.parametrize("bad", ["Not/AZone", "America", "", "x" * 64])
+def test_digest_bad_timezone_is_400_and_not_charged(client, monkeypatch, bad):
+    # A typo used to fall back to UTC and bill 20 tokens for the wrong day.
+    c, _charges, _runs = client
+    calls = _patch_store(monkeypatch)
+    r = c.get("/api/digest", params={"timezone": bad})
+    assert r.status_code == 400
+    assert "IANA timezone" in r.json()["detail"]
+    assert calls == []
+
+
+def test_digest_valid_timezone_uses_that_zones_today(client, monkeypatch):
+    from zoneinfo import ZoneInfo
+
+    c, _charges, _runs = client
+    calls = _patch_store(monkeypatch)
+    r = c.get("/api/digest", params={"timezone": "Pacific/Kiritimati"})
+    assert r.status_code == 200
+    assert len(calls) == 1
+    # Kiritimati is UTC+14, so its "today" is often not UTC's; compare to the zone.
+    expected = datetime.now(ZoneInfo("Pacific/Kiritimati")).date().isoformat()
+    assert calls[0]["digest_date"] == expected
+
+
+def test_skill_md_weekly_slot_is_end_date_not_start():
+    text = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text()
+    assert "week's start date" not in text
+    assert "/api/digest/history/dates" in text
+
+
 @pytest.fixture
 def db():
     engine = create_engine("sqlite:///:memory:")
