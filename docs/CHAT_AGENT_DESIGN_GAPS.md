@@ -1,6 +1,6 @@
 # Chat Agent Design Gaps vs Claude Code–Style Behavior
 
-This doc compares the current FlowDeck chat agent to a “Claude Code”–style experience (transparent tool use, streaming, plan approval, code actions) and lists **design issues you have today** that can be fixed.
+This doc compares the current FlowDeck chat agent to a “Claude Code”–style experience (transparent tool use, streaming, plan display, code actions) and lists **design issues you have today** that can be fixed.
 
 ---
 
@@ -30,18 +30,16 @@ Then the frontend will receive many small `token` chunks and can render them inc
 
 ## 3. Planning / long-horizon events not surfaced in the UI
 
-**Current behavior:** The graph has `planning_node` and `plan_approval_node`, and the stream emits:
-- `plan_created` (with `todos`, `task_type`)
-- `awaiting_approval` (“Plan ready for your review”)
+**Current behavior:** The graph has `planning_node` and `plan_approval_node`. The stream emits `plan_created` (with `todos`, `task_type`). The plan is shown and then run straight away in the same turn; the agent never pauses to ask. Each chat turn starts with fresh state, and the old yes/no check cancelled requests that merely contained "no" (as in "economy"), so it was removed.
 
-The frontend **does not** handle these: no `plan_created` or `awaiting_approval` in the API client, so the user never sees a plan or “Proceed / Cancel” step.
+The frontend **does not** handle `plan_created` in the API client, so the user never sees the plan as a card.
 
-**Claude Code behavior:** For multi-step tasks, the assistant can show a plan and wait for confirmation before executing.
+**Claude Code behavior:** For multi-step tasks, the assistant can show a plan and wait for confirmation before executing. FlowDeck does not do this today.
 
 **Fix:**
-- In `api.ts`, handle `plan_created` and `awaiting_approval` in the SSE parser and expose them (e.g. `onPlanCreated`, `onAwaitingApproval`).
-- In `ChatView` / `useChatState`, store “current plan” and “awaiting approval” state; render a plan card with “Proceed” / “Cancel” (or “Modify”).
-- Backend: plan approval currently assumes the *next* user message is the approval. For a dedicated “Proceed” button you may need a separate endpoint or a special message (e.g. `{"approve_plan": true}`) so the graph routes to execution instead of treating it as a new user query.
+- In `api.ts`, handle `plan_created` in the SSE parser and expose it (e.g. `onPlanCreated`).
+- In `ChatView` / `useChatState`, store the “current plan” and render it as a plan card.
+- Only if a real pause is wanted later: the plan must be kept between turns (for example with a separate endpoint or a special message such as `{"approve_plan": true}`), because each turn starts from fresh state.
 
 ---
 
@@ -73,8 +71,8 @@ The frontend **does not** handle these: no `plan_created` or `awaiting_approval`
 
 **Claude Code behavior:** Code blocks often have “Copy”, “Run”, “Apply” (or “Insert into file”).
 
-**Fix:** For blocks that look like executable code (e.g. from `execute_python` or markdown ```python):
-- Add a “Run” button that sends the code to a safe execution endpoint (or reuses `execute_python` semantics) and shows output below the block.
+**Fix:** For blocks that look like executable code (e.g. markdown ```python blocks):
+- Add a “Run” button that sends the code to a safe execution endpoint and shows output below the block.
 - “Apply” only makes sense if you have an editor or file context; otherwise skip or defer.
 
 ---
@@ -124,11 +122,11 @@ The frontend **does not** handle these: no `plan_created` or `awaiting_approval`
 | Priority | Issue | Effort | Impact |
 |----------|--------|--------|--------|
 | High | True token streaming (§1) | Medium | Feels responsive, “live” |
-| High | Plan approval in UI (§3) | Medium | Long-horizon tasks become usable |
+| High | Plan card in UI (§3) | Medium | Long-horizon tasks become usable |
 | Medium | Short status / “I’m doing X” (§2, §8) | Low | More transparent, conversational |
 | Medium | Stop agent on cancel (§7) | Medium | Clear semantics, no wasted work |
 | Low | Code block Run (§6) | Medium | Power users |
 | Low | Richer errors (§9) | Low | Better UX on failure |
 | Low | Thinking block / phases (§4, §5) | Low–Medium | Clearer structure |
 
-Implementing **§1 (token streaming)** and **§3 (plan approval UI)** will bring the design closest to Claude Code–style behavior; the rest can follow incrementally.
+Implementing **§1 (token streaming)** and **§3 (plan card UI)** will bring the design closest to Claude Code–style behavior; the rest can follow incrementally.
