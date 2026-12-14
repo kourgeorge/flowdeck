@@ -3,7 +3,9 @@ from __future__ import annotations
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
+import sqlite3
 import sys
+import tempfile
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -15,7 +17,9 @@ from backend.processing import (
     extract_price_technical_events,
     get_ticker_event_summary,
 )
-from services.data_cache import clear_cache, init_cache
+import config
+from services import data_cache
+from services.data_cache import clear_cache
 
 
 def _bars_from_closes(
@@ -211,8 +215,17 @@ class TestDeterministicPriceEvents(unittest.TestCase):
 
 class TestTickerEventProcessingService(unittest.TestCase):
     def setUp(self) -> None:
-        init_cache(maxsize=1024)
+        # An in-memory store, never the shared on-disk one: clearing the
+        # on-disk store here used to wipe the developer's backend/data_cache.sqlite
+        # and leave fake AAPL rows in it on every suite run.
+        original = data_cache._store
+        data_cache._store = data_cache._TTLStore(maxsize=1024)
         clear_cache()
+
+        def restore() -> None:
+            data_cache._store = original
+
+        self.addCleanup(restore)
 
     def test_get_ticker_event_summary_uses_processing_cache(self) -> None:
         closes = [100.0 + 0.05 * i for i in range(259)] + [125.0]
@@ -235,6 +248,36 @@ class TestTickerEventProcessingService(unittest.TestCase):
         self.assertEqual(fetcher.calls["indicators"], 1)
         self.assertEqual(first.model_dump(), second.model_dump())
         self.assertGreater(first.event_score, 0.0)
+
+
+class TestTickerEventProcessingLeavesDiskCacheAlone(unittest.TestCase):
+    def test_processing_tests_keep_sentinel_row_in_on_disk_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_path = str(Path(tmp) / "data_cache.sqlite")
+            data_cache._SQLiteTTLStore(path=cache_path, maxsize=16).set(
+                "sentinel", {"keep": True}, ttl_seconds=3600
+            )
+
+            # _store=None means any lazy open, or a revived init_cache, would
+            # land on cache_path, so a wipe of the "real" cache shows up here.
+            original_store = data_cache._store
+            data_cache._store = None
+            try:
+                with patch.object(config, "DATA_CACHE_PATH", cache_path):
+                    suite = unittest.defaultTestLoader.loadTestsFromTestCase(
+                        TestTickerEventProcessingService
+                    )
+                    result = unittest.TestResult()
+                    suite.run(result)
+                store_after = data_cache._store
+            finally:
+                data_cache._store = original_store
+
+            self.assertTrue(result.wasSuccessful(), result.errors + result.failures)
+            self.assertIsNone(store_after)
+            with sqlite3.connect(cache_path) as conn:
+                keys = [row[0] for row in conn.execute("SELECT key FROM data_cache")]
+            self.assertEqual(keys, ["sentinel"])
 
 
 class TestDeterministicFundamentalEvents(unittest.TestCase):
