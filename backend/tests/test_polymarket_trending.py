@@ -5,6 +5,7 @@ fetched the newest events, so every category (and any made-up one) got the
 same list.
 """
 import asyncio
+import inspect
 
 import httpx
 import pytest
@@ -115,3 +116,11 @@ def test_vendor_refuses_unknown_category_and_window(monkeypatch):
     with pytest.raises(ValueError):
         polymarket_vendor.get_trending_markets(category="crypto", time_window="1y")
     assert calls == []
+
+
+def test_keyword_search_has_no_category_parameter():
+    # T-409: fetch_markets never sent category to Polymarket, so keyword search
+    # only looked filterable. Only get_trending_markets filters (via tag_slug).
+    for fn in (polymarket_vendor.fetch_markets, polymarket_vendor.search_markets_by_keywords):
+        assert "category" not in inspect.signature(fn).parameters
+    assert "category" in inspect.signature(polymarket_vendor.get_trending_markets).parameters

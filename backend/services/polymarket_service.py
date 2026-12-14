@@ -174,7 +174,6 @@ class PolymarketService:
         try:
             return self.vendor.search_markets_by_keywords(
                 keywords=narratives,
-                category=None,  # Don't filter by category - too restrictive
                 active=True,
                 limit_per_keyword=max_per_narrative,
             )

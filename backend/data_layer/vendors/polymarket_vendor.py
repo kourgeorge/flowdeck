@@ -246,7 +246,6 @@ def _is_market_open(market: Dict) -> bool:
 
 def fetch_markets(
     query: Optional[str] = None,
-    category: Optional[str] = None,
     active: bool = True,
     limit: int = 100,
     offset: int = 0,
@@ -265,7 +264,6 @@ def fetch_markets(
 
     Args:
         query: Search query string
-        category: Not sent to Polymarket; trending uses tag_slug instead
         active: If True, only return active (unresolved) markets
         limit: Maximum number of markets to return
         offset: Pagination offset
@@ -417,7 +415,6 @@ def get_market_details(market_id: str) -> Dict:
 
 def search_markets_by_keywords(
     keywords: List[str],
-    category: Optional[str] = None,
     active: bool = True,
     limit_per_keyword: int = 20,
 ) -> Tuple[List[Dict], Optional[PolymarketUnavailableError]]:
@@ -426,7 +423,6 @@ def search_markets_by_keywords(
     
     Args:
         keywords: List of search terms
-        category: Optional category filter
         active: Only return active markets
         limit_per_keyword: Max results per keyword
         
@@ -447,7 +443,6 @@ def search_markets_by_keywords(
         try:
             markets = fetch_markets(
                 query=keyword,
-                category=category,
                 active=active,
                 limit=limit_per_keyword
             )
