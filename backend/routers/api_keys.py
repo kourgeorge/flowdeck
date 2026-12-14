@@ -41,15 +41,26 @@ class CreateApiKeyResponse(BaseModel):
     warning: str = "Save this key now - it won't be shown again!"
 
 
+def _utc_iso(value: Optional[datetime]) -> Optional[str]:
+    # Columns hold UTC with the tzinfo dropped (see create_api_key). Sent bare,
+    # browsers read them as local time, so New York users saw a Dec 31 expiry
+    # as "1/1/2027". Mark them UTC with a "Z", the form SKILL.md documents.
+    if value is None:
+        return None
+    if value.tzinfo is not None:
+        value = value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value.isoformat(timespec="seconds") + "Z"
+
+
 def _api_key_to_response(key) -> ApiKeyResponse:
     return ApiKeyResponse(
         id=key.id,
         name=key.name,
         key_prefix=key.key_prefix,
         is_active=key.is_active,
-        created_at=key.created_at.isoformat(),
-        last_used_at=key.last_used_at.isoformat() if key.last_used_at else None,
-        expires_at=key.expires_at.isoformat() if key.expires_at else None,
+        created_at=_utc_iso(key.created_at),
+        last_used_at=_utc_iso(key.last_used_at),
+        expires_at=_utc_iso(key.expires_at),
     )
 
 
@@ -118,8 +129,8 @@ def create_api_key(
         key=full_key,
         key_prefix=api_key.key_prefix,
         is_active=api_key.is_active,
-        created_at=api_key.created_at.isoformat(),
-        expires_at=api_key.expires_at.isoformat() if api_key.expires_at else None,
+        created_at=_utc_iso(api_key.created_at),
+        expires_at=_utc_iso(api_key.expires_at),
     )
 
 

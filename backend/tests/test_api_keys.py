@@ -90,6 +90,27 @@ def test_overflowing_expires_at_is_400(tmp_path):
     assert resp.json()["detail"] == "Expiration date is too far in the future"
 
 
+def test_times_are_sent_as_utc_with_z(tmp_path):
+    # Without the "Z" the web page read these as local time, so a Dec 31
+    # expiry picked in New York showed as "Expires: 1/1/2027".
+    client, headers, _ = _setup(tmp_path)
+    resp = _create(client, headers, "2027-01-01T04:59:59Z")
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["expires_at"] == "2027-01-01T04:59:59Z"
+    assert body["created_at"].endswith("Z")
+
+    listed = client.get("/api/api-keys", headers=headers).json()
+    assert listed[0]["expires_at"] == "2027-01-01T04:59:59Z"
+    assert listed[0]["created_at"].endswith("Z")
+    assert listed[0]["last_used_at"] is None
+
+    assert client.get("/api/api-keys", headers=_bearer(body["key"])).status_code == 200
+    used = client.get("/api/api-keys", headers=headers).json()[0]
+    assert used["last_used_at"].endswith("Z")
+    datetime.fromisoformat(used["last_used_at"].replace("Z", "+00:00"))
+
+
 def _bearer(key):
     return {"Authorization": f"Bearer {key}"}
 
