@@ -14,6 +14,7 @@ from auth import get_current_user
 from routers._dates import is_strict_iso_date
 from database import get_db
 from services.digest_service import (
+    DateOutOfRangeError,
     InsufficientDigestBalance,
     run_and_store_digest,
     delete_brief as svc_delete_brief,
@@ -301,7 +302,10 @@ def get_digests_for_date(
     except ValueError:
         raise HTTPException(status_code=400, detail="Invalid slot format, expected YYYY-MM-DD or w:YYYY-MM-DD")
 
-    brief_objs = svc_get_digests_for_date(db, current_user.id, date, timezone_name=timezone_name)
+    try:
+        brief_objs = svc_get_digests_for_date(db, current_user.id, date, timezone_name=timezone_name)
+    except DateOutOfRangeError:
+        raise HTTPException(status_code=400, detail="Date is out of range")
     briefs = [_brief_item_to_response(b) for b in brief_objs]
     return DigestListForDateResponse(date=date, briefs=briefs)
 

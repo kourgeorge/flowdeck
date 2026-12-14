@@ -82,6 +82,14 @@ def test_z_expires_at_is_accepted(tmp_path):
     assert _create(client, headers, "2099-12-31T23:59:59Z").status_code == 201
 
 
+def test_overflowing_expires_at_is_400(tmp_path):
+    # Later than now, but past year 9999 once moved to UTC.
+    client, headers, _ = _setup(tmp_path)
+    resp = _create(client, headers, "9999-12-31T23:59:59-05:00")
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "Expiration date is too far in the future"
+
+
 def _bearer(key):
     return {"Authorization": f"Bearer {key}"}
 

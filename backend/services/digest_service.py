@@ -115,6 +115,10 @@ def _local_day_for_execution(subject_id: str, created_at: Optional[datetime], ti
     return slot
 
 
+class DateOutOfRangeError(ValueError):
+    """The local day cannot be turned into UTC bounds within datetime's range."""
+
+
 def _utc_bounds_for_local_day(slot: str, timezone_name: Optional[str]) -> Optional[tuple[datetime, datetime]]:
     """Return naive UTC DB bounds for a local calendar day."""
     tz = _get_zone(timezone_name)
@@ -122,9 +126,14 @@ def _utc_bounds_for_local_day(slot: str, timezone_name: Optional[str]) -> Option
         return None
 
     local_start = datetime.strptime(slot, "%Y-%m-%d").replace(tzinfo=tz)
-    local_end = local_start + timedelta(days=1)
-    start_utc = local_start.astimezone(timezone.utc).replace(tzinfo=None)
-    end_utc = local_end.astimezone(timezone.utc).replace(tzinfo=None)
+    # 9999-12-31 has no next day, and 0001-01-01 midnight east of UTC falls
+    # before year 1 in UTC; datetime raises OverflowError for both.
+    try:
+        local_end = local_start + timedelta(days=1)
+        start_utc = local_start.astimezone(timezone.utc).replace(tzinfo=None)
+        end_utc = local_end.astimezone(timezone.utc).replace(tzinfo=None)
+    except (OverflowError, ValueError) as e:
+        raise DateOutOfRangeError(slot) from e
     return start_utc, end_utc
 
 

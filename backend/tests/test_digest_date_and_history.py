@@ -168,3 +168,54 @@ def test_day_with_only_failed_run_is_not_listed(db):
     assert dates == []
     assert counts == {}
     assert digest_service.get_digests_for_date(db, 1, today) == []
+
+
+@pytest.fixture
+def route_db():
+    # Sync routes run in a worker thread, so the shared in-memory database
+    # needs one pooled connection that any thread may use.
+    from sqlalchemy.pool import StaticPool
+
+    engine = create_engine(
+        "sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    Base.metadata.create_all(bind=engine)
+    session = sessionmaker(bind=engine)()
+    session.add(User(id=1, email="b@example.com", hashed_password="x"))
+    session.commit()
+    yield session
+    session.close()
+    engine.dispose()
+
+
+def _history_client(db):
+    app = FastAPI()
+    app.include_router(digest_router.router)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=1, email=None)
+    app.dependency_overrides[database.get_db] = lambda: db
+    return TestClient(app)
+
+
+@pytest.mark.parametrize(
+    "day, tz",
+    [
+        # No next day exists after 9999-12-31.
+        ("9999-12-31", "America/New_York"),
+        # Local midnight east of UTC is before year 1 in UTC.
+        ("0001-01-01", "Asia/Tokyo"),
+    ],
+)
+def test_history_at_calendar_edge_is_400(route_db, day, tz):
+    resp = _history_client(route_db).get(f"/api/digest/history/{day}", params={"timezone": tz})
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "Date is out of range"
+
+
+def test_history_normal_date_with_timezone_still_works(route_db):
+    created = datetime(2026, 11, 16, 15, 0)  # 10:00 in New York
+    _add_run(route_db, 1, "2026-11-16", created, "completed", True)
+    resp = _history_client(route_db).get(
+        "/api/digest/history/2026-11-16", params={"timezone": "America/New_York"}
+    )
+    assert resp.status_code == 200
+    assert len(resp.json()["briefs"]) == 1

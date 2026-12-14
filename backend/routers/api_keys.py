@@ -100,7 +100,15 @@ def create_api_key(
         # The column is a naive DateTime and auth.py compares it with naive
         # utcnow(), so store UTC with the tzinfo dropped. Saving the original
         # offset's wall-clock time made -05:00 keys expire at once.
-        expires_at = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+        # "9999-12-31T23:59:59-05:00" is later than now but lands past year
+        # 9999 in UTC, which datetime cannot represent.
+        try:
+            expires_at = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+        except (OverflowError, ValueError):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Expiration date is too far in the future"
+            )
     api_key, full_key = api_key_service.create(
         db, current_user.id, req.name.strip(), expires_at=expires_at
     )
