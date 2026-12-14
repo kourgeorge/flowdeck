@@ -6,6 +6,22 @@ import { clearStoredAuth, getStoredToken } from './authApi';
 const AUTH_REJECTED_CLOSE_CODE = 4001;
 export const SESSION_EXPIRED_MESSAGE = 'Your session has expired. Please sign in again.';
 
+let signingOut = false;
+
+// AuthContext signs the user out when a stored token fails validation by clearing the
+// stored login and resetting its in-memory user. This module cannot reach that React
+// state, and the analysis panel (the only user of this client) has no handler for an
+// auth failure, so tell the user and reload: on reload AuthContext finds no stored
+// token and shows the signed-out app, the same end state as its own expired-login path.
+// The flag stops several sockets that are refused at once from alerting more than once.
+function signOutExpiredSession(): void {
+  if (signingOut) return;
+  signingOut = true;
+  clearStoredAuth();
+  window.alert(SESSION_EXPIRED_MESSAGE);
+  window.location.reload();
+}
+
 export class WebSocketClient {
   private ws: WebSocket | null = null;
   private url: string;
@@ -58,11 +74,9 @@ export class WebSocketClient {
         if (event.code === AUTH_REJECTED_CLOSE_CODE) {
           console.warn('WebSocket auth rejected:', event.reason);
           this.manuallyClosed = true;
-          // Same as AuthContext does when a stored token fails validation.
-          clearStoredAuth();
           this.emit('auth_expired', { message: SESSION_EXPIRED_MESSAGE, reason: event.reason });
-          this.emit('error', { message: SESSION_EXPIRED_MESSAGE });
           this.emit('close', { code: event.code, reason: event.reason });
+          signOutExpiredSession();
           return;
         }
         this.emit('close', { code: event.code, reason: event.reason });
