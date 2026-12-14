@@ -216,9 +216,11 @@ class DataGateway:
         return self._reports.get_latest_widget_data_for_tickers(tickers)
 
     def get_analysis_run_for_date(
-        self, ticker: str, date_str: str
+        self, ticker: str, date_str: str, *, include_unfinished: bool = False
     ) -> Optional[tuple[int, str]]:
-        return self._reports.get_analysis_run_for_date(ticker, date_str)
+        return self._reports.get_analysis_run_for_date(
+            ticker, date_str, include_unfinished=include_unfinished
+        )
 
     def get_reports_with_scores(
         self, execution_id: int, *, execution_type: str
