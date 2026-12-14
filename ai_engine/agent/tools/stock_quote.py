@@ -30,10 +30,23 @@ class StockQuoteTool(BaseTool):
     spec = _SPEC
 
     def execute(self, ctx: ExecutionContext, *, symbol: str, **_) -> ToolResult:
+        from ai_engine.tradingagents.agents.utils.core_stock_tools import (
+            QUOTE_OUTAGE_TEXT,
+            fetch_ticker_quote,
+        )
+        from ai_engine.tradingagents.datasources.info_service_client import (
+            QuoteUnavailable,
+            require_info_service,
+        )
+
         try:
-            from ai_engine.tradingagents.agents.utils.core_stock_tools import get_ticker_quote
-            data = get_ticker_quote.invoke({"symbol": symbol.upper()})
+            require_info_service()
+            data = fetch_ticker_quote(symbol.upper())
             return ToolResult(ok=True, data=data)
+        except QuoteUnavailable:
+            # A quote outage reported as ok=True made chat say the ticker has no quote,
+            # and the skills' "unavailable" branches never ran.
+            return ToolResult(ok=False, error={"code": "DATA_UNAVAILABLE", "message": QUOTE_OUTAGE_TEXT})
         except Exception as exc:
             return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
 

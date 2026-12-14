@@ -3,6 +3,7 @@ from typing import Annotated
 import json
 
 from ...datasources.info_service_client import (
+    QuoteUnavailable,
     _is_outage,
     get_ticker_data as get_ticker_data_via_service,
     get_quote,
@@ -13,6 +14,12 @@ PRICE_HISTORY_OUTAGE_TEXT = (
     "Price history could not be loaded right now (data provider unavailable). "
     "This does not mean the stock has no price data; do not read it as no data or "
     "draw conclusions about price movement from this."
+)
+
+
+QUOTE_OUTAGE_TEXT = (
+    "The quote service is unavailable right now, so there is no quote. "
+    "This is not a missing ticker; do not say the stock has no quote data."
 )
 
 
@@ -67,8 +74,19 @@ def get_ticker_quote(
         str: JSON string with quote fields including current_price and last_update_time.
     """
     require_info_service()
+    try:
+        return fetch_ticker_quote(symbol)
+    except QuoteUnavailable:
+        return json.dumps({"ticker": symbol.upper(), "error": QUOTE_OUTAGE_TEXT})
+
+
+def fetch_ticker_quote(symbol: str) -> str:
+    """Quote JSON from the backend; raises QuoteUnavailable on an outage.
+
+    During a Yahoo outage the backend answers 503; get_quote used to swallow it as None
+    and chat told the user the ticker "has no quote". A 404 is still "no quote data"."""
     ticker = symbol.upper()
-    quote = get_quote(ticker)
+    quote = get_quote(ticker, raise_on_outage=True)
     if quote:
         return json.dumps(quote, default=str)
     return json.dumps({"ticker": ticker, "error": "No quote data available from info service"})

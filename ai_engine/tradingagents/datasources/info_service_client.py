@@ -71,14 +71,29 @@ def _get(session: Optional[requests.Session], base_url: str, path: str, params: 
     return r.text
 
 
-def get_quote(ticker: str, base_url: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    """Fetch quote from info service. Returns dict or None if not found."""
+class QuoteUnavailable(RuntimeError):
+    """The data service could not be reached or answered 5xx for a quote."""
+
+
+def get_quote(
+    ticker: str,
+    base_url: Optional[str] = None,
+    raise_on_outage: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """Fetch quote from info service. Returns dict or None if not found.
+
+    With raise_on_outage=True, a timeout, connection error or HTTP 5xx (the
+    backend's 503 for a Yahoo outage) raises QuoteUnavailable, so chat does not
+    tell the user a ticker "has no quote" during an outage (404 still returns None).
+    """
     base_url = base_url or _get_info_service_base_url()
     if not base_url:
         return None
     try:
         return _get(None, base_url, f"/api/data/quote/{ticker.upper()}")
-    except Exception:
+    except Exception as exc:
+        if raise_on_outage and _is_outage(exc):
+            raise QuoteUnavailable(f"quote for {ticker.upper()}: {exc}") from exc
         return None
 
 
