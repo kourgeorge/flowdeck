@@ -269,9 +269,9 @@ docker scan flowdeck-backend:latest
 
 ```bash
 # Minimum required for basic operation
-# LLM settings. If LLM_PROVIDER is unset it defaults to azure, and analysis
-# fails unless the AZURE_OPENAI_* values are set.
-LLM_PROVIDER=azure  # or openai
+# LLM settings. If LLM_PROVIDER is unset (or empty) the backend uses azure when
+# both AZURE_OPENAI_API_KEY and AZURE_OPENAI_ENDPOINT are set, else openai.
+LLM_PROVIDER=azure  # or openai, or leave unset
 AZURE_OPENAI_API_KEY=...
 AZURE_OPENAI_ENDPOINT=https://your-resource.openai.azure.com
 DEEP_THINK_MODEL=...

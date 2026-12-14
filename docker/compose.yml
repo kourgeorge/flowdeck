@@ -21,8 +21,10 @@ services:
       - RESULTS_DIR=/app/data/results
       - FLOWDECK_ENV=production
       
-      # LLM settings (without LLM_PROVIDER the code falls back to azure)
-      - LLM_PROVIDER=${LLM_PROVIDER:-azure}
+      # LLM settings. Left empty, LLM_PROVIDER counts as unset: the backend picks
+      # azure when both AZURE_OPENAI_* values are set, else openai. A hardcoded
+      # azure default here once broke every analysis on OpenAI-only setups.
+      - LLM_PROVIDER=${LLM_PROVIDER:-}
       - AZURE_OPENAI_API_KEY=${AZURE_OPENAI_API_KEY:-}
       - AZURE_OPENAI_ENDPOINT=${AZURE_OPENAI_ENDPOINT:-}
       - DEEP_THINK_MODEL=${DEEP_THINK_MODEL:-}

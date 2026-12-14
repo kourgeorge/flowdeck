@@ -61,7 +61,7 @@ START_ANALYSIS_REQUEST_BODY = {
                     },
                     "llm_provider": {
                         "type": "string",
-                        "description": "Server-configured provider. If supplied, must match LLM_PROVIDER (default azure).",
+                        "description": "Server-configured provider. If supplied, must match the server's configured provider; usually leave it out.",
                     },
                 },
             },

@@ -40,7 +40,7 @@ try:
 except ImportError:
     pass
 
-from ai_engine.llm_provider import get_config_from_env
+from ai_engine.llm_provider import configured_provider, get_config_from_env
 from ai_engine.tradingagents.graph.trading_graph import TradingAgentsGraph
 from ai_engine.tradingagents.default_config import DEFAULT_CONFIG
 
@@ -269,8 +269,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--llm-provider",
-        default="azure",
-        help="LLM provider (default: azure)",
+        default="",
+        help="LLM provider (default: LLM_PROVIDER from the environment)",
     )
     parser.add_argument(
         "--output",
@@ -300,7 +300,7 @@ def main() -> None:
     config = DEFAULT_CONFIG.copy()
     config["max_debate_rounds"] = args.research_depth
     config["max_risk_discuss_rounds"] = args.research_depth
-    config.update(get_config_from_env(overrides={"llm_provider": args.llm_provider.lower()}))
+    config.update(get_config_from_env(overrides={"llm_provider": args.llm_provider.strip().lower() or configured_provider()}))
 
     analysis_date = args.date.strip()
     n_runs = max(1, args.runs)
