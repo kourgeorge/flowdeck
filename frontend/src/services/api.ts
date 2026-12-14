@@ -1242,6 +1242,8 @@ export interface DigestSchedule {
   schedule_type: DigestScheduleType;
   enabled: boolean;
   timezone: string | null;
+  // Zone the scheduler really runs this schedule in (saved value or the server default).
+  effective_timezone: string;
   hour: number;
   minute: number;
   day_of_week?: number | null;

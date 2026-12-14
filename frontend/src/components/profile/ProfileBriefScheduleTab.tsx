@@ -1,5 +1,5 @@
 import type { ChangeEvent, ReactNode } from 'react';
-import CustomSelect from '../CustomSelect';
+import CustomSelect, { type SelectOptionGroup } from '../CustomSelect';
 import type { Subscription } from '../../services/subscriptionApi';
 import {
   BRIEF_STYLE_OPTIONS,
@@ -18,6 +18,34 @@ import {
   PROFILE_TEXTAREA_CLASS,
 } from './profileStyles';
 import type { DigestNarrativeStyle, ScheduleEditorType } from './profileTypes';
+
+// The shared list starts with a '' "Use browser timezone" entry, but '' saved
+// as null runs in the server default (UTC), not the browser's zone. Swap it for
+// the real browser zone name, and add the schedule's current zone when the list
+// lacks it (e.g. UTC from DIGEST_DEFAULT_TIMEZONE) so the picker can show it.
+function scheduleTimezoneOptions(current: string, browserTimezone: string): SelectOptionGroup[] {
+  const seen = new Set<string>();
+  const groups = getTimezoneOptions(browserTimezone).map((group) => ({
+    ...group,
+    options: group.options
+      .map((option) =>
+        option.value === ''
+          ? { ...option, value: browserTimezone, label: `Browser timezone (${browserTimezone})` }
+          : option,
+      )
+      .filter((option) => {
+        if (seen.has(option.value)) return false;
+        seen.add(option.value);
+        return true;
+      }),
+  }));
+  if (current && !seen.has(current)) {
+    const extra = { value: current, label: current };
+    if (groups[0]?.group === '') groups[0].options.unshift(extra);
+    else groups.unshift({ group: '', options: [extra] });
+  }
+  return groups;
+}
 
 type BaseScheduleState = {
   enabled: boolean;
@@ -465,7 +493,7 @@ export default function ProfileBriefScheduleTab({
                       <CustomSelect
                         value={daily.timezone}
                         onChange={onSetDailyTimezone}
-                        groupedOptions={getTimezoneOptions(browserTimezone)}
+                        groupedOptions={scheduleTimezoneOptions(daily.timezone, browserTimezone)}
                       />
                     </div>
                   </div>
@@ -526,7 +554,7 @@ export default function ProfileBriefScheduleTab({
                       <CustomSelect
                         value={weekly.timezone}
                         onChange={onSetWeeklyTimezone}
-                        groupedOptions={getTimezoneOptions(browserTimezone)}
+                        groupedOptions={scheduleTimezoneOptions(weekly.timezone, browserTimezone)}
                       />
                     </div>
                   </div>
