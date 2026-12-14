@@ -166,28 +166,9 @@ docker run -d \
 
 ## Production Considerations
 
-### 1. Use Production-Grade Database
+### 1. Database
 
-Replace SQLite with PostgreSQL:
-
-```yaml
-services:
-  postgres:
-    image: postgres:15-alpine
-    environment:
-      POSTGRES_DB: flowdeck
-      POSTGRES_USER: flowdeck
-      POSTGRES_PASSWORD: secure-password
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
-    restart: unless-stopped
-
-  backend:
-    environment:
-      - DATABASE_URL=postgresql://flowdeck:secure-password@postgres:5432/flowdeck
-    depends_on:
-      - postgres
-```
+SQLite is the only supported database. FlowDeck has no PostgreSQL driver, and its schema upgrade code works with SQLite only. Run one backend process (see [DEPLOYMENT.md](DEPLOYMENT.md)), and keep the database file on a volume so it survives restarts.
 
 ### 2. Enable HTTPS
 

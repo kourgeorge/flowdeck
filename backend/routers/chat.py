@@ -17,6 +17,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
+from api_docs import is_valid_ticker
 from auth import get_current_user
 from database import get_db
 from models.db_models import ChatMessage
@@ -48,6 +49,11 @@ router = APIRouter(prefix="/api", tags=["Chat"])
 # the handler runs, so a rejected request is never charged chat_reserve.
 CHAT_MAX_MESSAGES = 200
 CHAT_MAX_CONTENT_CHARS = 20_000
+# The Copilot page sends the user's whole watchlist as context.tickers, and
+# subscriptions have no count limit, so refusing at the prompt's 50-symbol cap
+# would stop chat for big watchlists. This outer cap only bounds the request
+# size; chat_service.CHAT_PROMPT_MAX_TICKERS decides how many reach the prompt.
+CHAT_MAX_CONTEXT_TICKERS = 500
 
 
 class ChatMessageIn(BaseModel):
@@ -67,10 +73,55 @@ class ChatMessageIn(BaseModel):
         return content
 
 
+def _clean_context_tickers(raw: Any) -> List[str]:
+    """Check context.tickers and return them upper-cased, stripped and de-duplicated.
+
+    These are pasted into the agent's system prompt, so a free-form string here
+    would let a client add its own instructions there (the same thing the
+    "system" role refusal above is meant to stop), and an unbounded list would
+    bloat every turn's prompt.
+    """
+    if not isinstance(raw, list):
+        raise ValueError("context.tickers must be a list of ticker symbols, for example [\"AAPL\", \"MSFT\"]")
+    if len(raw) > CHAT_MAX_CONTEXT_TICKERS:
+        raise ValueError(f"context.tickers has too many tickers (max {CHAT_MAX_CONTEXT_TICKERS})")
+    cleaned: List[str] = []
+    seen = set()
+    for item in raw:
+        if not isinstance(item, str):
+            raise ValueError("Each ticker in context.tickers must be a text symbol, for example \"AAPL\"")
+        ticker = item.strip().upper()
+        if not is_valid_ticker(ticker):
+            raise ValueError(
+                "context.tickers contains an invalid ticker symbol "
+                "(use letters, digits and . ^ = - only, up to 32 characters)"
+            )
+        if ticker not in seen:
+            seen.add(ticker)
+            cleaned.append(ticker)
+    return cleaned
+
+
 class ChatRequest(BaseModel):
     messages: List[ChatMessageIn] = Field(min_length=1, max_length=CHAT_MAX_MESSAGES)
-    context: Optional[Dict] = None  # optional context (e.g. {"tickers": ["AAPL", "MSFT"]})
+    # Optional context, e.g. {"tickers": ["AAPL", "MSFT"]}. Only "tickers" is read
+    # by the analyst; other keys are accepted (older clients may send them) but ignored.
+    context: Optional[Dict[str, Any]] = None
     session_id: Optional[int] = None  # when set, load history and persist new messages
+
+    # A field validator runs while FastAPI parses the body, so a bad value is a
+    # 422 before prepare_turn and no chat_reserve hold is taken.
+    @field_validator("context")
+    @classmethod
+    def _check_context_tickers(cls, context: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        if context is None or "tickers" not in context:
+            return context
+        context = dict(context)
+        if context["tickers"] is None:
+            context.pop("tickers")
+        else:
+            context["tickers"] = _clean_context_tickers(context["tickers"])
+        return context
 
     @field_validator("messages", mode="before")
     @classmethod
