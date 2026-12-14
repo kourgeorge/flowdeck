@@ -4,26 +4,7 @@ from typing import Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
-from .event import DetectedEvent, EventStrength, TickerEventSummary
-
-_EVENT_WEIGHT = {
-    "price_spike_up": 2.0,
-    "price_spike_down": 2.0,
-    "price_gap_up": 2.0,
-    "price_gap_down": 2.0,
-    "volatility_expansion": 1.25,
-    "volatility_compression": 1.0,
-    "moving_average_cross": 1.5,
-    "new_52w_high": 2.5,
-    "new_52w_low": 2.5,
-    "volume_spike": 1.5,
-    "earnings_upcoming": 1.25,
-    "insider_buying": 1.75,
-    "insider_selling": 1.75,
-    "rsi_bullish_divergence": 2.0,
-    "rsi_bearish_divergence": 2.0,
-}
-_STRENGTH_MULTIPLIER: Dict[EventStrength, float] = {"low": 1.0, "medium": 1.5, "high": 2.0}
+from .event import DetectedEvent, TickerEventSummary, event_contribution
 
 
 class ImportantEvent(BaseModel):
@@ -35,10 +16,7 @@ class ImportantEvent(BaseModel):
 
 
 def _event_importance_score(event: DetectedEvent) -> float:
-    return round(
-        _EVENT_WEIGHT.get(event.event_type, 1.0) * _STRENGTH_MULTIPLIER.get(event.strength, 1.0),
-        4,
-    )
+    return round(event_contribution(event), 4)
 
 
 def build_important_events(

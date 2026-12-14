@@ -139,11 +139,20 @@ def _strength_from_ratio(ratio: Optional[float]) -> EventStrength:
     return "low"
 
 
+def event_contribution(event: DetectedEvent) -> float:
+    """One event's unrounded share of event_score.
+
+    The digest's important-events ranking calls this too, so both stay on the
+    same weights when the table above is retuned.
+    """
+    return _EVENT_WEIGHT.get(event.event_type, 1.0) * _STRENGTH_MULTIPLIER.get(event.strength, 1.0)
+
+
 def _score_events(events: List[DetectedEvent]) -> tuple[float, List[str]]:
     weighted: Dict[str, float] = {}
     total = 0.0
     for event in events:
-        contribution = _EVENT_WEIGHT.get(event.event_type, 1.0) * _STRENGTH_MULTIPLIER.get(event.strength, 1.0)
+        contribution = event_contribution(event)
         total += contribution
         weighted[event.event_type] = weighted.get(event.event_type, 0.0) + contribution
     dominant = [

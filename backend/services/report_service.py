@@ -587,7 +587,7 @@ class ReportService:
         return self.get_reports_for_execution(execution_id, execution_type=execution_type)
 
     def get_analysis_run_for_date(
-        self, ticker: str, date_str: str
+        self, ticker: str, date_str: str, *, include_unfinished: bool = False
     ) -> Optional[tuple[int, str]]:
         """Return (execution_id, date_display) for a run of this ticker, or None.
 
@@ -598,7 +598,10 @@ class ReportService:
 
         A date only matches completed runs, newest first: a completed morning
         run plus a failed retry later that day must open the completed one.
-        A run id opens a run of any status, so admins can inspect a failed run.
+        A run id also only matches a completed run unless ``include_unfinished``
+        is set. Routes set it for admins only: a failed, cancelled or running
+        run has half-written sections and no decision, may already be refunded,
+        and run ids are easy to step through, so everyone else gets "not found".
         """
         date_str = (date_str or "").strip()
         db = SessionLocal()
@@ -617,6 +620,8 @@ class ReportService:
                 if run_id > 2**63 - 1:
                     return None
                 query = query.filter(Execution.id == run_id)
+                if not include_unfinished:
+                    query = query.filter(Execution.status == "completed")
             else:
                 # Loose spellings like "2026-1-5" never equal func.date(...), so the
                 # route would answer 404 "No report found" instead of 400.

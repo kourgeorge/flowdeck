@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document describes the planning and todo list management system added to the FlowDeck chat agent, enabling it to handle long-horizon tasks with structured planning, user approval, and progress tracking.
+This document describes the planning and todo list management system added to the FlowDeck chat agent, enabling it to handle long-horizon tasks with structured planning (the plan is shown, then run straight away) and progress tracking.
 
 ## Architecture
 
@@ -13,10 +13,10 @@ The `AgentState` TypedDict has been extended with the following fields:
 ```python
 # Planning & Todo Management
 task_type: Optional[str]           # "simple" | "complex" | "long-horizon"
-planning_phase: Optional[str]      # "analyzing" | "planning" | "awaiting_approval" | "executing" | "completed"
+planning_phase: Optional[str]      # "analyzing" | "planning" | "executing" | "completed"
 todo_list: Optional[List[Dict]]    # List of todo items with status and metadata
 current_step: Optional[int]        # Index of current step (0-based)
-plan_approved: bool                # Whether user approved the plan
+plan_approved: bool                # Set to True when the plan starts running (no user question is asked)
 discoveries: Optional[List[str]]   # New findings during execution
 ```
 
@@ -44,7 +44,7 @@ The updated graph flow is:
 ```
 START → planning → (plan_approval if long-horizon | skill_router otherwise)
                 ↓
-        plan_approval → (skill_router if approved | END if cancelled)
+        plan_approval → skill_router (always, same turn)
                 ↓
         skill_router → (skill_node if matched | call_model for ReAct)
                 ↓
@@ -69,23 +69,18 @@ START → planning → (plan_approval if long-horizon | skill_router otherwise)
 
 **Task Classification**:
 - **Simple**: Single-step queries (e.g., "What's AAPL's price?")
-- **Complex**: Multi-step analysis without approval needed (e.g., "Compare AAPL and MSFT")
+- **Complex**: Multi-step analysis, no plan shown (e.g., "Compare AAPL and MSFT")
 - **Long-horizon**: Multi-phase tasks requiring planning (e.g., "Create comprehensive investment strategy")
 
 ### 2. `plan_approval_node`
 
-**Purpose**: Presents the plan to the user and waits for approval.
+**Purpose**: Shows the plan to the user, then runs it straight away in the same turn. It never waits for an answer. Each chat turn starts with fresh state, so a plan could not survive until the user replied. The old check also cancelled requests that merely contained "no" (such as "economy").
 
 **Process**:
 1. Formats todo list for user display
 2. Emits AIMessage with formatted plan
-3. Sets planning_phase to "awaiting_approval"
-4. User responds with approval, modifications, or cancellation
-
-**User Options**:
-- Approve: "yes", "proceed", "go ahead", "start"
-- Cancel: "no", "cancel", "stop"
-- Modify: Request specific changes to the plan
+3. Sets planning_phase to "executing" and plan_approved to True
+4. The graph moves on to `skill_router` in the same turn
 
 ## SSE Event Types
 
@@ -97,12 +92,6 @@ New Server-Sent Events for planning:
   "type": "plan_created",
   "todos": TodoItem[],
   "task_type": "long-horizon"
-}
-
-// Awaiting user approval
-{
-  "type": "awaiting_approval",
-  "content": "Plan ready for your review"
 }
 
 // Task complexity analysis
@@ -118,7 +107,6 @@ New Server-Sent Events for planning:
 
 Uses LLM to classify task complexity based on:
 - Number of distinct steps required
-- Need for user approval checkpoints
 - Multiple data sources needed
 - Iterative refinement requirements
 
@@ -173,7 +161,7 @@ Formats todo list as readable markdown for user display:
 
 **Flow**:
 1. `planning_node` → classifies as "simple"
-2. Skips plan approval
+2. Skips the plan step
 3. Routes directly to `skill_router` → `call_model`
 4. Returns answer immediately
 
@@ -184,10 +172,9 @@ Formats todo list as readable markdown for user display:
 **Flow**:
 1. `planning_node` → classifies as "long-horizon"
 2. Creates plan with 5-7 steps
-3. `plan_approval_node` → presents plan to user
-4. User approves
-5. Executes steps sequentially
-6. Returns comprehensive analysis
+3. `plan_approval_node` → shows the plan to the user
+4. Runs straight on, in the same turn
+5. Returns comprehensive analysis
 
 ## Integration Points
 
@@ -206,10 +193,6 @@ if (event.type === 'plan_created') {
   displayTodoList(event.todos);
 }
 
-if (event.type === 'awaiting_approval') {
-  // Show approval buttons
-  showApprovalUI();
-}
 ```
 
 ## Testing
@@ -239,7 +222,7 @@ Tests verify:
 ### Frontend Components
 
 1. **TodoListPanel**: Visual todo list with status indicators
-2. **PlanApprovalDialog**: Modal for plan review and approval
+2. **PlanCard**: Shows the plan in the chat
 3. **ProgressTracker**: Real-time progress visualization
 4. **DiscoveryFeed**: Stream of new findings during execution
 
@@ -262,12 +245,11 @@ No additional configuration required. The planning system uses the existing LLM 
 2. User message is sufficiently complex
 3. Check logs for `planning_node` output
 
-### Issue: Approval not working
+### Issue: Plan is shown but not run
 
 **Check**:
-1. User response contains approval keywords
-2. `route_after_plan_approval` logic is correct
-3. Frontend is handling `awaiting_approval` event
+1. `plan_approval` has an edge to `skill_router` in `ai_engine/agent/graph.py`
+2. Logs show the "Plan ready, starting execution..." thinking event
 
 ## References
 
@@ -279,4 +261,4 @@ No additional configuration required. The planning system uses the existing LLM 
 
 **Implementation Date**: 2026-03-02  
 **Author**: Bob (AI Assistant)  
-**Status**: Phase 1 Complete (Planning & Approval)
+**Status**: Phase 1 Complete (Planning)
