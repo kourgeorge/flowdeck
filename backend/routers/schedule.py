@@ -25,6 +25,7 @@ from services.schedule_service import (
     upsert_user_schedule,
     validate_timezone_name,
 )
+from services.scheduler import _get_default_timezone
 
 
 router = APIRouter(prefix="/api", tags=["Digests"])
@@ -85,6 +86,11 @@ class DigestScheduleOut(BaseModel):
     schedule_type: Literal["daily_digest", "weekly_digest"]
     enabled: bool
     timezone: Optional[str]
+    # The zone the scheduler really runs this schedule in. A schedule saved
+    # with timezone null runs in DIGEST_DEFAULT_TIMEZONE, so a client that
+    # guessed (e.g. the browser's zone) would show "08:00 Athens" for a brief
+    # that actually arrives at 08:00 UTC.
+    effective_timezone: str
     hour: int = Field(ge=0, le=23)
     minute: int = Field(ge=0, le=59)
     # Python weekday, Monday=0..Sunday=6. Only used for weekly schedules.
@@ -163,6 +169,7 @@ def _to_digest_schedule_out(
         schedule_type=schedule_type,
         enabled=bool(schedule.enabled),
         timezone=schedule.timezone,
+        effective_timezone=schedule.timezone or _get_default_timezone(),
         hour=hour,
         minute=minute,
         day_of_week=day_of_week,

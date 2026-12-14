@@ -3,7 +3,7 @@
 import io
 import json
 import zipfile
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -458,56 +458,45 @@ def get_view_runs(db: Session, limit: int, offset: int = 0) -> tuple[list[dict],
     return runs, total_runs_with_views
 
 
-def get_views_daily(db: Session, days: int) -> list[dict]:
-    """Count of report views per day for the last N days. Returns list of {date, count}."""
-    since = datetime.now(timezone.utc) - timedelta(days=days)
+def _utcnow() -> datetime:
+    # Separate hook so tests can pin the clock without patching the datetime class.
+    return datetime.now(timezone.utc)
+
+
+def _daily_counts(db: Session, id_col, time_col, days: int) -> list[dict]:
+    """Rows per UTC day for the last `days` days (today included), zero-filled.
+
+    SQLite's date() groups the stored naive-UTC timestamps by UTC date, so both
+    ends of the range must be UTC too. Using the server's local date.today() for
+    the end added a trailing empty day on non-UTC hosts just after local midnight.
+    """
+    if days <= 0:
+        return []
+    today = _utcnow().date()
+    start = today - timedelta(days=days - 1)
+    # Stored timestamps are naive UTC (datetime.utcnow), so filter with a naive bound.
+    since = datetime(start.year, start.month, start.day)
     rows = (
-        db.query(
-            func.date(ReportView.viewed_at).label("day"),
-            func.count(ReportView.id).label("count"),
-        )
-        .filter(ReportView.viewed_at >= since)
+        db.query(func.date(time_col).label("day"), func.count(id_col).label("count"))
+        .filter(time_col >= since)
         .group_by("day")
-        .order_by("day")
         .all()
     )
-    today = date.today()
-    start = (datetime.now(timezone.utc) - timedelta(days=days - 1)).date()
-    count_by_day = {r.day: r.count for r in rows}  # type: ignore
-    result = []
-    current = start
-    while current <= today:
-        date_str = str(current)
-        count_val = count_by_day.get(date_str, 0)  # type: ignore[arg-type]
-        result.append({"date": date_str, "count": count_val})
-        current += timedelta(days=1)
-    return result
+    count_by_day = {str(r.day): int(r.count) for r in rows}
+    return [
+        {"date": str(d), "count": count_by_day.get(str(d), 0)}
+        for d in (start + timedelta(days=i) for i in range(days))
+    ]
+
+
+def get_views_daily(db: Session, days: int) -> list[dict]:
+    """Count of report views per UTC day for the last N days. Returns list of {date, count}."""
+    return _daily_counts(db, ReportView.id, ReportView.viewed_at, days)
 
 
 def get_analyses_daily(db: Session, days: int) -> list[dict]:
-    """Count of analysis runs per day for the last N days. Returns list of {date, count}."""
-    since = datetime.now(timezone.utc) - timedelta(days=days)
-    rows = (
-        db.query(
-            func.date(Execution.created_at).label("day"),
-            func.count(Execution.id).label("count"),
-        )
-        .filter(Execution.created_at >= since)
-        .group_by("day")
-        .order_by("day")
-        .all()
-    )
-    today = date.today()
-    start = (datetime.now(timezone.utc) - timedelta(days=days - 1)).date()
-    count_by_day = {r.day: r.count for r in rows}  # type: ignore
-    result = []
-    current = start
-    while current <= today:
-        date_str = str(current)
-        count_val = count_by_day.get(date_str, 0)  # type: ignore[arg-type]
-        result.append({"date": date_str, "count": count_val})
-        current += timedelta(days=1)
-    return result
+    """Count of analysis runs per UTC day for the last N days. Returns list of {date, count}."""
+    return _daily_counts(db, Execution.id, Execution.created_at, days)
 
 
 def _parse_report_metadata(raw: Optional[str]) -> dict[str, Any]:
