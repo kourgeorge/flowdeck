@@ -455,6 +455,11 @@ async def get_analysis_status(
 @ws_router.websocket("/ws/analyses/{analysis_run_id}")
 async def websocket_endpoint(websocket: WebSocket, analysis_run_id: str, token: Optional[str] = Query(None)):
     """WebSocket endpoint for real-time analysis updates. Requires a valid Bearer token via ?token= query param."""
+    # Accept before checking the token: closing a socket that was never accepted
+    # makes uvicorn answer the handshake with a bare HTTP 403, so the documented
+    # 4001 code and reason never reach the browser and the client keeps retrying
+    # a dead token. Nothing is sent until the checks below pass.
+    await websocket.accept()
     if not token:
         await websocket.close(code=4001, reason="Missing authentication token")
         return
@@ -477,7 +482,6 @@ async def websocket_endpoint(websocket: WebSocket, analysis_run_id: str, token: 
     finally:
         db.close()
 
-    await websocket.accept()
     remember_main_loop()
     add_connection(analysis_run_id, websocket, is_admin=is_admin)
 

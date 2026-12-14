@@ -122,3 +122,97 @@ def test_connection_is_registered_while_open_and_removed_after_disconnect(client
         ws.receive_json()
         assert len(analyses.active_connections.get("7", ())) == 1
     assert "7" not in analyses.active_connections
+
+
+class RecordingWebSocket:
+    """Stands in for starlette's WebSocket and logs every call in order."""
+
+    def __init__(self):
+        self.calls = []
+
+    async def accept(self, *args, **kwargs):
+        self.calls.append(("accept",))
+
+    async def close(self, code=1000, reason=None):
+        self.calls.append(("close", code, reason))
+
+    async def send_json(self, data, *args, **kwargs):
+        self.calls.append(("send_json", data))
+
+    async def send_text(self, data):
+        self.calls.append(("send_text", data))
+
+    async def receive_text(self):
+        raise AssertionError("a refused socket must not be read from")
+
+
+@pytest.mark.parametrize(
+    "token, user, fresh, reason",
+    [
+        (None, object(), True, "Missing authentication token"),
+        ("garbage", object(), True, "Invalid or expired token"),
+        ("good", None, True, "User not found"),
+        ("good", object(), False, "Invalid or expired token"),
+    ],
+    ids=["missing", "bad", "user-gone", "before-password-change"],
+)
+def test_refusal_accepts_first_then_closes_4001_with_no_frame(monkeypatch, token, user, fresh, reason):
+    # Closing before accept() becomes an HTTP 403 on uvicorn and the 4001 code is lost,
+    # which TestClient does not show; so check the call order on a fake socket.
+    import asyncio
+
+    monkeypatch.setattr(analyses, "active_connections", {})
+    monkeypatch.setattr(analyses, "decode_token", lambda t: "sub-1" if t == "good" else None)
+    monkeypatch.setattr(analyses, "SessionLocal", lambda: FakeDb(user))
+    monkeypatch.setattr(analyses, "token_issued_after_password_change", lambda u, t: fresh)
+    monkeypatch.setattr(
+        analyses.app_services, "get_analysis_service",
+        lambda: FakeService({"status": "running", "ticker": "AAPL"}),
+    )
+    ws = RecordingWebSocket()
+    asyncio.run(analyses.websocket_endpoint(ws, "7", token=token))
+    assert ws.calls == [("accept",), ("close", 4001, reason)]
+    assert analyses.active_connections == {}
+
+
+def test_real_server_delivers_close_code_4001(monkeypatch):
+    # Runs the app under uvicorn so the real handshake is used, not TestClient's.
+    import socket
+    import threading
+    import time
+
+    uvicorn = pytest.importorskip("uvicorn")
+    ws_client = pytest.importorskip("websockets.sync.client")
+    from websockets.exceptions import ConnectionClosed
+
+    monkeypatch.setattr(analyses, "decode_token", lambda t: None)
+    app = FastAPI()
+    app.include_router(analyses.ws_router)
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.bind(("127.0.0.1", 0))
+    except OSError as exc:
+        sock.close()
+        pytest.skip(f"cannot bind a local port: {exc}")
+    port = sock.getsockname()[1]
+
+    server = uvicorn.Server(uvicorn.Config(app, log_level="warning", lifespan="off"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread.start()
+    try:
+        deadline = time.time() + 10
+        while not server.started:
+            if time.time() > deadline or not thread.is_alive():
+                pytest.skip("uvicorn did not start")
+            time.sleep(0.05)
+        with ws_client.connect(f"ws://127.0.0.1:{port}/ws/analyses/7?token=garbage", open_timeout=5) as conn:
+            with pytest.raises(ConnectionClosed) as exc:
+                conn.recv(timeout=5)
+        assert exc.value.rcvd is not None
+        assert exc.value.rcvd.code == 4001
+        assert exc.value.rcvd.reason == "Invalid or expired token"
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+        sock.close()

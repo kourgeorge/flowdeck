@@ -1,4 +1,10 @@
-import { getStoredToken } from './authApi';
+import { clearStoredAuth, getStoredToken } from './authApi';
+
+// The backend closes with 4001 when the ?token= is missing, invalid, expired, for a
+// deleted user, or older than a password change. Retrying with the same token can
+// never succeed, so treat it like any other expired login.
+const AUTH_REJECTED_CLOSE_CODE = 4001;
+export const SESSION_EXPIRED_MESSAGE = 'Your session has expired. Please sign in again.';
 
 export class WebSocketClient {
   private ws: WebSocket | null = null;
@@ -47,9 +53,19 @@ export class WebSocketClient {
         this.emit('error', { error });
       };
 
-      this.ws.onclose = () => {
+      this.ws.onclose = (event: CloseEvent) => {
         console.log('WebSocket closed');
-        this.emit('close', {});
+        if (event.code === AUTH_REJECTED_CLOSE_CODE) {
+          console.warn('WebSocket auth rejected:', event.reason);
+          this.manuallyClosed = true;
+          // Same as AuthContext does when a stored token fails validation.
+          clearStoredAuth();
+          this.emit('auth_expired', { message: SESSION_EXPIRED_MESSAGE, reason: event.reason });
+          this.emit('error', { message: SESSION_EXPIRED_MESSAGE });
+          this.emit('close', { code: event.code, reason: event.reason });
+          return;
+        }
+        this.emit('close', { code: event.code, reason: event.reason });
         if (!this.manuallyClosed) {
           this.reconnect();
         }
