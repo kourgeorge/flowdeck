@@ -986,7 +986,9 @@ GET /api/polymarket/market/{market_id}
 GET /api/polymarket/market/{market_id}/history?days=30
 ```
 
-`category` accepts `finance`, `crypto`, `politics`, `economics`. The ticker endpoint returns the
+`category` accepts `finance`, `crypto`, `politics`, `economics`; any other value is a **422**. Each one
+asks Polymarket for its own tag (`economics` uses Polymarket's `economy` tag), and `/markets/trending`
+returns the active markets with the highest trading volume over the last 24 hours, highest first. The ticker endpoint returns the
 list of relevant markets with their probabilities and volume. It deliberately computes **no** overall sentiment,
 confidence or trend: `overall_sentiment` and `confidence` are `null` and the trend is `"unknown"`, because an
 event probability has no stock-return direction. Read each market on its own. Ticker lookup scans up to 100 markets and

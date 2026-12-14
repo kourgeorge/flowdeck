@@ -249,7 +249,9 @@ def fetch_markets(
     category: Optional[str] = None,
     active: bool = True,
     limit: int = 100,
-    offset: int = 0
+    offset: int = 0,
+    tag_slug: Optional[str] = None,
+    order: str = "startDate",
 ) -> List[Dict]:
     """
     Fetch markets from Polymarket API.
@@ -263,10 +265,12 @@ def fetch_markets(
 
     Args:
         query: Search query string
-        category: Filter by category (not used)
+        category: Not sent to Polymarket; trending uses tag_slug instead
         active: If True, only return active (unresolved) markets
         limit: Maximum number of markets to return
         offset: Pagination offset
+        tag_slug: Gamma tag to restrict /events to (browse only, no query)
+        order: Gamma event field to sort /events by, newest-first by default
 
     Returns:
         List of market dictionaries extracted from events
@@ -285,14 +289,16 @@ def fetch_markets(
         if active:
             params["events_status"] = "active"
     else:
-        # No query → browse newest active events.
+        # No query → browse active events, newest first unless asked otherwise.
         url = f"{POLYMARKET_API_BASE_URL}/events"
         params["limit"] = limit
         params["offset"] = offset
+        if tag_slug:
+            params["tag_slug"] = tag_slug
         if active:
             params["active"] = "true"
             params["closed"] = "false"
-            params["order"] = "startDate"
+            params["order"] = order
             params["ascending"] = "false"
 
     try:
@@ -551,36 +557,76 @@ def get_market_history(
         raise PolymarketAPIError(f"Failed to fetch market history: {e}")
 
 
+# Our trending categories mapped to Polymarket Gamma tag slugs. Before T-406
+# the category was never sent, so every category got the same newest-events
+# list. "economics" has no tag of that name: Polymarket files these markets
+# under its "Economy" section, slug "economy".
+TRENDING_CATEGORY_TAGS: Dict[str, str] = {
+    "finance": "finance",
+    "crypto": "crypto",
+    "politics": "politics",
+    "economics": "economy",
+}
+
+# Gamma event/market fields holding volume over each window; ordering by the
+# all-time "volume" would rank old long-running events, not trending ones.
+TRENDING_VOLUME_FIELDS: Dict[str, str] = {
+    "24h": "volume24hr",
+    "7d": "volume1wk",
+    "30d": "volume1mo",
+}
+
+
+def _window_volume(market: Dict, field: str) -> float:
+    try:
+        return float(market.get(field) or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def get_trending_markets(
     category: Optional[str] = None,
     limit: int = 20,
     time_window: str = "24h"
 ) -> List[Dict]:
     """
-    Get trending markets by volume.
-    
+    Get trending markets by recent trading volume.
+
+    Gamma ranks the events itself (order=<window volume field>), so this is
+    the top of all active events in the category, not just the newest few
+    re-sorted.
+
     Args:
-        category: Optional category filter
+        category: One of TRENDING_CATEGORY_TAGS, or None for every category
         limit: Number of markets to return
-        time_window: Time window for volume calculation ('24h', '7d', '30d')
-        
+        time_window: '24h', '7d' or '30d'; picks the volume field to rank by
+
     Returns:
-        List of markets sorted by recent volume
+        List of markets sorted by volume over time_window, highest first
+
+    Raises:
+        ValueError: On an unknown category or time_window (refuse rather than
+            silently answer for a different one)
     """
+    if category is not None and category not in TRENDING_CATEGORY_TAGS:
+        raise ValueError(f"Unknown Polymarket category: {category!r}")
+    if time_window not in TRENDING_VOLUME_FIELDS:
+        raise ValueError(f"Unknown time window: {time_window!r}")
+    volume_field = TRENDING_VOLUME_FIELDS[time_window]
+
     try:
-        # Fetch active markets
         markets = fetch_markets(
-            category=category,
             active=True,
-            limit=limit * 2  # Fetch more to account for filtering
+            limit=limit * 2,  # Fetch more to account for filtering
+            tag_slug=TRENDING_CATEGORY_TAGS.get(category) if category else None,
+            order=volume_field,
         )
-        
-        # Sort by volume (descending)
-        markets.sort(key=lambda m: m.get('volume', 0), reverse=True)
-        
-        # Return top N
+
+        # Events arrive ranked by volume; rank the markets inside them the
+        # same way (a market without its own window figure sorts last).
+        markets.sort(key=lambda m: _window_volume(m, volume_field), reverse=True)
         return markets[:limit]
-        
+
     except PolymarketAPIError:
         raise
     except Exception as e:

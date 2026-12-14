@@ -6,7 +6,7 @@ REST API endpoints for accessing Polymarket prediction market data.
 
 import asyncio
 import logging
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Literal, Optional
 from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel, Field
 
@@ -254,18 +254,23 @@ async def get_relevant_markets(
     responses=POLYMARKET_UNAVAILABLE_RESPONSES,
 )
 async def get_trending_markets(
-    category: str = Query(default="finance", description="Market category"),
+    # A Literal so an unknown category is a 422: before T-406 any text was
+    # accepted and silently answered with the same unfiltered list.
+    category: Literal["finance", "crypto", "politics", "economics"] = Query(
+        default="finance", description="Market category"
+    ),
     limit: int = Query(default=20, ge=1, le=100),
     current_user: Optional[User] = Depends(get_current_user_optional)
 ):
     """
-    Get trending prediction markets by trading volume.
-    
-    Categories:
-    - finance: Financial markets (stocks, earnings, etc.)
-    - crypto: Cryptocurrency markets
-    - politics: Political prediction markets
-    - economics: Economic indicators
+    Get the active prediction markets with the most trading volume in the
+    last 24 hours, within one category.
+
+    Categories (any other value is a 422):
+    - finance: Polymarket's "finance" tag (stocks, earnings, etc.)
+    - crypto: Polymarket's "crypto" tag
+    - politics: Polymarket's "politics" tag
+    - economics: Polymarket's "economy" tag (economic indicators, Fed, etc.)
     """
     try:
         service = get_polymarket_service()
