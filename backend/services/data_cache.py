@@ -570,14 +570,6 @@ def get_cached_batch(
     return result
 
 
-def init_cache(maxsize: int) -> Union[_TTLStore, _SQLiteTTLStore]:
-    """Initialize the module-level cache. Called at startup or for tests."""
-    global _store
-    from config import DATA_CACHE_PATH
-    _store = _SQLiteTTLStore(path=DATA_CACHE_PATH, maxsize=maxsize)
-    return _store
-
-
 def clear_cache() -> None:
     """Clear all TTL cache entries. Useful for testing. Does not clear analysis_status."""
     global _store

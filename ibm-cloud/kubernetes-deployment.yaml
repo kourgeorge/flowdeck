@@ -16,8 +16,12 @@ metadata:
   namespace: flowdeck
 data:
   CORS_ORIGINS: "https://your-domain.com"
+  # Public site address. Without it the backend falls back to
+  # http://localhost:3003, so sign-in, PayPal, share and email links break.
+  FRONTEND_URL: "https://your-domain.com"
   ENABLE_DAILY_SYNC: "false"
   ENABLE_MARKET_OVERVIEW_CACHE_REFRESH: "true"
+  # Set to "true" to turn on scheduled briefs.
   ENABLE_DIGEST_SCHEDULER: "false"
   DATABASE_URL: "sqlite:////app/data/flowdeck.db"
   PAYPAL_MODE: "live"
@@ -88,6 +92,16 @@ spec:
             configMapKeyRef:
               name: flowdeck-config
               key: CORS_ORIGINS
+        - name: FRONTEND_URL
+          valueFrom:
+            configMapKeyRef:
+              name: flowdeck-config
+              key: FRONTEND_URL
+        - name: ENABLE_DIGEST_SCHEDULER
+          valueFrom:
+            configMapKeyRef:
+              name: flowdeck-config
+              key: ENABLE_DIGEST_SCHEDULER
         - name: ENABLE_DAILY_SYNC
           valueFrom:
             configMapKeyRef:

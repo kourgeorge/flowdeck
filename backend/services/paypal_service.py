@@ -22,8 +22,36 @@ PAYPAL_CLIENT_SECRET = os.environ.get("PAYPAL_CLIENT_SECRET")
 if not PAYPAL_CLIENT_ID or not PAYPAL_CLIENT_SECRET:
     print("WARNING: PayPal credentials not configured. Set PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET in .env")
 
-# Configure PayPal
-paypalrestsdk.configure({
+def _read_timeout_seconds() -> float:
+    raw = os.environ.get("PAYPAL_TIMEOUT_SECONDS")
+    try:
+        value = float(raw) if raw else 30.0
+    except ValueError:
+        value = 30.0
+    return value if value > 0 else 30.0
+
+
+PAYPAL_TIMEOUT = (10.0, _read_timeout_seconds())  # (connect, read) seconds
+
+
+class _TimeoutApi(paypalrestsdk.Api):
+    """paypalrestsdk 1.13.1 calls requests.request with no timeout at all.
+
+    A PayPal that accepts the connection but never answers would then hang
+    checkout forever, and since reconcile_payments runs with max_instances=1
+    one stuck lookup blocks every later reconcile run until a restart. Every
+    SDK request (token fetch included) goes through http_call, so this is the
+    one place that covers them all. A timeout here raises requests' Timeout,
+    which _capture_outcome_unknown already treats as "outcome unknown".
+    """
+
+    def http_call(self, url, method, **kwargs):
+        kwargs.setdefault("timeout", PAYPAL_TIMEOUT)
+        return super().http_call(url, method, **kwargs)
+
+
+# Make it the SDK default so Payment.find / create / execute all use it.
+paypalrestsdk.api.__api__ = _TimeoutApi({
     "mode": PAYPAL_MODE,
     "client_id": PAYPAL_CLIENT_ID,
     "client_secret": PAYPAL_CLIENT_SECRET
