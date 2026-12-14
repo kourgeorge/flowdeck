@@ -179,8 +179,8 @@ spec:
               name: flowdeck-secrets
               key: AGENTMAIL_SMTP_PASSWORD
               optional: true
-        # LLM settings. Without LLM_PROVIDER the code falls back to azure and
-        # then fails if the AZURE_OPENAI_* values are missing.
+        # LLM settings. LLM_PROVIDER is optional. If unset, the backend picks
+        # azure when both AZURE_OPENAI_* values are set, else openai.
         - name: LLM_PROVIDER
           valueFrom:
             secretKeyRef:

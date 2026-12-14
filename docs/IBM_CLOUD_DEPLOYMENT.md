@@ -187,7 +187,8 @@ ibmcloud cr image-list --restrict flowdeck
 
 ### Step 4: Create Kubernetes Secrets
 
-Create a file `secrets.yaml` with your actual values:
+Create a file `secrets.yaml` with your actual values. The `LLM_PROVIDER` line
+is optional (see the note after the example):
 
 ```bash
 kubectl create secret generic flowdeck-secrets -n flowdeck \
@@ -209,9 +210,10 @@ kubectl create secret generic flowdeck-secrets -n flowdeck \
   --from-literal=AGENTMAIL_SMTP_USER='your-inbox@agentmail.to'
 ```
 
-If you use OpenAI instead of Azure, set `LLM_PROVIDER='openai'` and add
-`OPENAI_API_KEY`. Without `LLM_PROVIDER` the code falls back to azure and
-analysis fails when the `AZURE_OPENAI_*` values are missing.
+`LLM_PROVIDER` is optional. If you set it, that value wins. If you leave it
+out, the backend uses azure when both `AZURE_OPENAI_API_KEY` and
+`AZURE_OPENAI_ENDPOINT` are set, and openai otherwise. If you use OpenAI only,
+leave `LLM_PROVIDER` out and add `OPENAI_API_KEY`.
 
 Email uses the `AGENTMAIL_*` names only. The backend does not read `SMTP_*`.
 Email needs `AGENTMAIL_INBOX_ID` plus `AGENTMAIL_API_KEY` or
