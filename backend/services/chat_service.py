@@ -29,6 +29,11 @@ logger = logging.getLogger(__name__)
 # here so importing it does not pull in the LangGraph agent.
 CHAT_ERROR_MESSAGE = "Sorry, something went wrong answering that. Please try again."
 
+# context.tickers is pasted into the system prompt twice, so only this many
+# reach it. The router accepts more (up to 500) because the Copilot page sends
+# the whole watchlist and subscriptions have no count limit.
+CHAT_PROMPT_MAX_TICKERS = 50
+
 # Load env from backend/.env and repo root .env
 _backend_dir = Path(__file__).parent.parent
 load_dotenv(dotenv_path=_backend_dir / ".env")
@@ -144,13 +149,22 @@ def _build_system_prompt(
     watchlist_tickers: List[str] = (
         [t for t in raw_tickers if isinstance(t, str)] if isinstance(raw_tickers, list) else []
     )
+    left_out = max(0, len(watchlist_tickers) - CHAT_PROMPT_MAX_TICKERS)
+    watchlist_tickers = watchlist_tickers[:CHAT_PROMPT_MAX_TICKERS]
     watchlist_section = ""
     if watchlist_tickers:
         tickers_str = ", ".join(watchlist_tickers)
+        # Say the list was cut so the analyst doesn't claim it covered the
+        # user's whole watchlist.
+        left_out_note = (
+            f"\n- The list has {left_out} more tickers not shown here; if the user asks about all of them, "
+            "say that only these were included."
+            if left_out else ""
+        )
         watchlist_section = f"""
 
 ## User's Current Watchlist
-The user is currently viewing the Vibe Trading page with the following tickers in their list: **{tickers_str}**
+The user is currently viewing the Vibe Trading page with the following tickers in their list: **{tickers_str}**{left_out_note}
 - When the user says "my stocks", "my list", "these stocks", or asks about their watchlist without specifying tickers, they are referring to these tickers.
 - When asked for a comparison, overview, or analysis of their portfolio/watchlist, cover ALL of these tickers: {tickers_str}
 - You may proactively mention relevant insights across all watchlist tickers when appropriate."""

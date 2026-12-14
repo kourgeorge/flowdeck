@@ -49,9 +49,11 @@ router = APIRouter(prefix="/api", tags=["Chat"])
 # the handler runs, so a rejected request is never charged chat_reserve.
 CHAT_MAX_MESSAGES = 200
 CHAT_MAX_CONTENT_CHARS = 20_000
-# context.tickers goes into the system prompt twice; the cap keeps one request
-# from stuffing it. The Vibe Trading watchlist plus @mentions stays well below it.
-CHAT_MAX_CONTEXT_TICKERS = 50
+# The Copilot page sends the user's whole watchlist as context.tickers, and
+# subscriptions have no count limit, so refusing at the prompt's 50-symbol cap
+# would stop chat for big watchlists. This outer cap only bounds the request
+# size; chat_service.CHAT_PROMPT_MAX_TICKERS decides how many reach the prompt.
+CHAT_MAX_CONTEXT_TICKERS = 500
 
 
 class ChatMessageIn(BaseModel):

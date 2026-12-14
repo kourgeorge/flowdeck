@@ -635,11 +635,12 @@ Stored messages (`GET /api/chat/sessions/{id}`) include `tool_call_events`, `ski
 **Token cost:** variable, derived from the LLM tokens the turn consumed. Minimum **1** platform token per
 message. Returns **402** if the balance is insufficient.
 
-**Context:** the optional `context` object can include `tickers`, a list of at most **50** ticker symbols
+**Context:** the optional `context` object can include `tickers`, a list of at most **500** ticker symbols
 (same symbol rule as `/api/subscriptions`: letters, digits and `. ^ = -`, up to 32 characters). Symbols are
 trimmed and upper-cased and duplicates are dropped, so `["aapl", "AAPL", "msft"]` becomes `AAPL, MSFT`.
-Anything else (a plain string, numbers, a symbol with spaces or line breaks, more than 50 symbols) gets a
-**422** before the turn starts, and nothing is charged. `tickers` is the only `context` key the analyst
+Only the first **50** distinct symbols are shown to the analyst; the rest are left out and the analyst is
+told the list was cut. Anything else (a plain string, numbers, a symbol with spaces or line breaks, more
+than 500 symbols) gets a **422** before the turn starts, and nothing is charged. `tickers` is the only `context` key the analyst
 reads; other keys are accepted but ignored.
 
 ---
