@@ -95,6 +95,8 @@ export default function ProfilePage() {
   const [subscriptionsLoading, setSubscriptionsLoading] = useState(false);
   const [togglingTicker, setTogglingTicker] = useState<string | null>(null);
 
+  const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
   const [schedulesLoading, setSchedulesLoading] = useState(false);
   const [schedulesError, setSchedulesError] = useState<string | null>(null);
 
@@ -103,7 +105,7 @@ export default function ProfilePage() {
   const [dailyNarrativeStyle, setDailyNarrativeStyle] = useState<DigestNarrativeStyle>('default');
   const [dailyUserNote, setDailyUserNote] = useState('');
   const [dailyFocusTickers, setDailyFocusTickers] = useState<string[]>([]);
-  const [dailyTimezone, setDailyTimezone] = useState('');
+  const [dailyTimezone, setDailyTimezone] = useState(browserTimezone);
   const [dailySaving, setDailySaving] = useState(false);
   const [dailySaveMessage, setDailySaveMessage] = useState<string | null>(null);
   const [dailyLastExecutedAt, setDailyLastExecutedAt] = useState<string | null>(null);
@@ -114,13 +116,11 @@ export default function ProfilePage() {
   const [weeklyNarrativeStyle, setWeeklyNarrativeStyle] = useState<DigestNarrativeStyle>('default');
   const [weeklyUserNote, setWeeklyUserNote] = useState('');
   const [weeklyFocusTickers, setWeeklyFocusTickers] = useState<string[]>([]);
-  const [weeklyTimezone, setWeeklyTimezone] = useState('');
+  const [weeklyTimezone, setWeeklyTimezone] = useState(browserTimezone);
   const [weeklySaving, setWeeklySaving] = useState(false);
   const [weeklySaveMessage, setWeeklySaveMessage] = useState<string | null>(null);
   const [weeklyLastExecutedAt, setWeeklyLastExecutedAt] = useState<string | null>(null);
   const [scheduleEditor, setScheduleEditor] = useState<ScheduleEditorType>(null);
-
-  const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
   const handleTabChange = useCallback((tab: ProfileTabType) => {
     setActiveTab(tab);
@@ -177,7 +177,9 @@ export default function ProfilePage() {
   const applyScheduleToState = useCallback((schedule: DigestSchedule, which: 'daily' | 'weekly') => {
     const hour = String(schedule.hour).padStart(2, '0');
     const minute = String(schedule.minute).padStart(2, '0');
-    const timezone = schedule.timezone || '';
+    // A schedule saved without a zone runs in the server default (UTC unless
+    // DIGEST_DEFAULT_TIMEZONE is set), not the browser's zone, so show that.
+    const timezone = schedule.effective_timezone || schedule.timezone || 'UTC';
     const metadata = schedule.metadata || {};
     const narrativeStyle =
       (metadata.narrative_style as DigestNarrativeStyle | null) ?? 'default';
@@ -506,7 +508,9 @@ export default function ProfilePage() {
   const saveSchedule = async (type: DigestScheduleType) => {
     const isDaily = type === 'daily_digest';
     const { hour, minute } = parseTime(isDaily ? dailyTime : weeklyTime);
-    const timezone = (isDaily ? dailyTimezone : weeklyTimezone) || null;
+    // Always send a real zone: null would make the server fall back to its
+    // default, which is not what the picker showed.
+    const timezone = (isDaily ? dailyTimezone : weeklyTimezone) || browserTimezone;
     const enabled = isDaily ? dailyEnabled : weeklyEnabled;
     const narrativeStyle = (isDaily ? dailyNarrativeStyle : weeklyNarrativeStyle) ?? 'default';
     const userNote = (isDaily ? dailyUserNote : weeklyUserNote) || null;

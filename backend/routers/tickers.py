@@ -31,7 +31,7 @@ from data_layer import get_data_gateway
 from data_layer.vendors.quote import QuoteProviderUnavailable
 from services import token_service
 from services.share_service import get_share_url
-from routers._public_report import FAILED_STEP_PREVIEW, public_resources, public_step
+from routers._public_report import FAILED_STEP_PREVIEW, public_resources, public_step, viewer_is_admin
 from processing import (
     get_cached_ticker_event_summary,
     get_ticker_event_summary,
@@ -661,7 +661,7 @@ async def get_ticker_reports_for_run(
     """Get reports_with_scores for a specific historical run by analysis_run_id. Experimental."""
     ticker = ticker.upper()
     gw = get_data_gateway()
-    include_cost = _is_admin(current_user)
+    is_admin = viewer_is_admin(current_user)
 
     def _fetch():
         # Execution ids are a shared counter across every execution type, so a bare
@@ -669,13 +669,17 @@ async def get_ticker_reports_for_run(
         # other users' daily_digest briefs, or an MSFT run under the AAPL URL.
         # get_analysis_run_for_date only matches a ticker-analysis execution whose
         # subject is this ticker; anything else is treated as "not found".
-        if not gw.get_analysis_run_for_date(ticker, str(analysis_run_id)):
+        # Unfinished runs (half-written, no decision, maybe refunded) open for
+        # admins only; this route allows logged-out callers.
+        if not gw.get_analysis_run_for_date(
+            ticker, str(analysis_run_id), include_unfinished=is_admin
+        ):
             return None
         scores_raw = gw.get_reports_with_scores(analysis_run_id, execution_type="ticker")
         if not scores_raw:
             return None
         return {
-            k: _report_data(v, include_cost)
+            k: _report_data(v, is_admin)
             for k, v in scores_raw.items()
         }
 
