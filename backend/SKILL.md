@@ -937,12 +937,12 @@ Returns **402** when the balance is under 20 tokens, **503** if the digest engin
 
 ```bash
 GET    /api/digest/history/dates?days=90&timezone=America/New_York
-GET    /api/digest/history/{slot}                 # slot = "2026-08-19" or "w:2026-08-17"
+GET    /api/digest/history/{slot}                 # slot = "2026-08-19" or "w:2026-08-23"
 DELETE /api/digest/briefs/{execution_id}
 POST   /api/digest/briefs/{execution_id}/send-email
 ```
 
-Weekly slots are prefixed `w:` and keyed by the week's start date. Reading history is free.
+Weekly slots are `w:` plus the date the weekly brief was made for, which is the last day of its 7 days (not the first). Use `/api/digest/history/dates` to get the exact keys. Reading history is free.
 
 ### Digest schedules
 
