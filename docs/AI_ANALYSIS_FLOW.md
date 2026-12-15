@@ -139,7 +139,7 @@ State written per turn: `investment_debate_state` (`bull_history`, `bear_history
 
 ### Trader — Model step
 
-- **Inputs**: `investment_plan`, all analyst reports, `recommendation` from Research Manager, `events_report`, live quote (fetched inside node).
+- **Inputs** (what goes into its prompt): the live price (fetched inside the node; if it fails, the prompt says the price is unavailable), `events_report`, and the text of the Research Manager's `investment_plan`. It does not get the analyst reports, the Research Manager's `recommendation` field, or the valuation fair values.
 - **Outputs** (structured `TraderOutput`):
   - `trader_investment_plan` — detailed narrative with execution rationale.
   - `trader_recommendation` — **BUY / SELL / HOLD**.
