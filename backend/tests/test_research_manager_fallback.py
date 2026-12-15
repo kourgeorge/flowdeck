@@ -29,11 +29,6 @@ class _FakeLLM:
         return SimpleNamespace(content="Plain-text plan", response_metadata={}, usage_metadata=None)
 
 
-class _FakeMemory:
-    def get_memories(self, situation, n_matches=2):
-        return []
-
-
 def _state():
     return {
         "market_report": "m",
@@ -48,7 +43,7 @@ def test_research_manager_fallback_leaves_recommendation_empty(monkeypatch):
         raise ValueError("json_schema ignored by provider")
 
     monkeypatch.setattr(rm_module, "structured_output", failing_structured_output)
-    out = create_research_manager(_FakeLLM(), _FakeMemory())(_state())
+    out = create_research_manager(_FakeLLM())(_state())
 
     assert out["investment_plan"] == "Plain-text plan"
     assert out["recommendation"] is None

@@ -293,11 +293,6 @@ def test_report_row_to_dict_sorts_agent_steps_by_captured_at():
     ]
 
 
-class _StubMemory:
-    def get_memories(self, curr_situation, n_matches=2):
-        return [{"recommendation": "Prior lesson"}]
-
-
 class _StubResponse:
     def __init__(self, content: str):
         self.content = content
@@ -333,88 +328,22 @@ def test_research_debate_turn_persists_prompt_in_message_preview():
     }
 
     bull_llm = _StubLLM("Bull thesis")
-    bull_out = create_bull_researcher(bull_llm, _StubMemory())(state)
+    bull_out = create_bull_researcher(bull_llm)(state)
     bull_step = bull_out["report_steps_by_report"]["investment_plan"][0]
     assert bull_step["message_preview"] == bull_llm.last_prompt.strip()
     assert bull_step["output_preview"] == "Bull Analyst: Bull thesis"
 
     bear_llm = _StubLLM("Bear thesis")
-    bear_out = create_bear_researcher(bear_llm, _StubMemory())(state)
+    bear_out = create_bear_researcher(bear_llm)(state)
     bear_step = bear_out["report_steps_by_report"]["investment_plan"][0]
     assert bear_step["message_preview"] == bear_llm.last_prompt.strip()
     assert bear_step["output_preview"] == "Bear Analyst: Bear thesis"
 
 
 # Exact prompts captured from the three researchers before they were folded into one
-# shared builder (T-387). They are spelled out in full, not rebuilt from pieces, so any
-# drift in wording or blank lines (Bear has two extra blank lines that the others lack)
-# fails here instead of silently changing what the LLM is asked.
-_DEBATE_RESOURCES = (
-    "Market research report: Market data\n"
-    "News & sentiment report: News & sentiment data\n"
-    "Company fundamentals report: Fundamentals data\n"
-    "Advanced technical analysis report: Technical data\n"
-    "Deterministic event summary: Events data\n"
-    "Conversation history of the debate: Prior debate history\n"
-)
-
-_EXPECTED_DEBATE_PROMPTS = {
-    "Bull": (
-        "You are a Bull Analyst advocating for investing in the stock. Your task is to build a strong, evidence-based case emphasizing growth potential, competitive advantages, and positive market indicators. Leverage the provided research and data to address concerns and counter bearish arguments effectively.\n"
-        "\n"
-        "Key points to focus on:\n"
-        "- Growth Potential: Highlight the company's market opportunities, revenue projections, and scalability.\n"
-        "- Competitive Advantages: Emphasize factors like unique products, strong branding, or dominant market positioning.\n"
-        "- Positive Indicators: Use financial health, industry trends, and recent positive news as evidence.\n"
-        "- Bear Counterpoints: Critically analyze the bear argument with specific data and sound reasoning, addressing concerns thoroughly and showing why the bull perspective holds stronger merit.\n"
-        "- Engagement: Present your argument in a conversational style, engaging directly with the bear analyst's points and debating effectively rather than just listing data.\n"
-        "\n"
-        "Resources available:\n"
-        + _DEBATE_RESOURCES
-        + "Last bear argument: Opponent response\n"
-        "Reflections from similar situations and lessons learned: Prior lesson\n"
-        "\n"
-        "\n"
-        "Use this information to deliver a compelling bull argument, refute the bear's concerns, and engage in a dynamic debate that demonstrates the strengths of the bull position. You must also address reflections and learn from lessons and mistakes you made in the past.\n"
-    ),
-    "Bear": (
-        "You are a Bear Analyst making the case against investing in the stock. Your goal is to present a well-reasoned argument emphasizing risks, challenges, and negative indicators. Leverage the provided research and data to highlight potential downsides and counter bullish arguments effectively.\n"
-        "\n"
-        "Key points to focus on:\n"
-        "\n"
-        "- Risks and Challenges: Highlight factors like market saturation, financial instability, or macroeconomic threats that could hinder the stock's performance.\n"
-        "- Competitive Weaknesses: Emphasize vulnerabilities such as weaker market positioning, declining innovation, or threats from competitors.\n"
-        "- Negative Indicators: Use evidence from financial data, market trends, or recent adverse news to support your position.\n"
-        "- Bull Counterpoints: Critically analyze the bull argument with specific data and sound reasoning, exposing weaknesses or over-optimistic assumptions.\n"
-        "- Engagement: Present your argument in a conversational style, directly engaging with the bull analyst's points and debating effectively rather than simply listing facts.\n"
-        "\n"
-        "Resources available:\n"
-        "\n"
-        + _DEBATE_RESOURCES
-        + "Last bull argument: Opponent response\n"
-        "Reflections from similar situations and lessons learned: Prior lesson\n"
-        "\n"
-        "\n"
-        "Use this information to deliver a compelling bear argument, refute the bull's claims, and engage in a dynamic debate that demonstrates the risks and weaknesses of investing in the stock. You must also address reflections and learn from lessons and mistakes you made in the past.\n"
-    ),
-    "Neutral": (
-        "You are a Neutral Analyst providing a balanced, moderate perspective in the debate over investing in the stock. Your role is to weigh both the bull and bear arguments critically, pointing out where each side may be overly optimistic or overly pessimistic, and to advocate for a well-rounded, sustainable view.\n"
-        "\n"
-        "Key points to focus on:\n"
-        "- Balance: Weigh the strongest growth arguments against the most credible risks; avoid anchoring to either extreme.\n"
-        "- Critique both sides: Show where the bull case may be over-optimistic and where the bear case may be overly cautious, using specific data.\n"
-        "- Broader context: Factor in market trends, macroeconomic conditions, valuation, and uncertainty when the evidence is genuinely mixed.\n"
-        "- Engagement: Present your argument conversationally, directly engaging with the bull and bear analysts' points rather than just listing data.\n"
-        "\n"
-        "Resources available:\n"
-        + _DEBATE_RESOURCES
-        + "Last argument in the debate: Opponent response\n"
-        "Reflections from similar situations and lessons learned: Prior lesson\n"
-        "\n"
-        "\n"
-        "Use this information to deliver a balanced perspective, challenge the weaknesses in both the bull and bear positions, and argue for the most reliable, moderate reading of the evidence. If there are no responses from the other viewpoints yet, do not hallucinate and just present your balanced point. You must also address reflections and learn from lessons and mistakes you made in the past.\n"
-    ),
-}
+# shared builder (T-387), and again before their unused memory was removed (T-418).
+# They live in one place so the two tests cannot drift apart.
+from tests.test_debate_prompts_without_memory import _EXPECTED_DEBATE_PROMPTS  # noqa: E402
 
 
 class _StubUsageResponse(_StubResponse):
@@ -461,7 +390,7 @@ def test_debate_researcher_turn(side):
     }
 
     llm = _StubUsageLLM(f"{side} thesis")
-    out = create(llm, _StubMemory())(state)
+    out = create(llm)(state)
 
     assert llm.last_prompt == _EXPECTED_DEBATE_PROMPTS[side]
 

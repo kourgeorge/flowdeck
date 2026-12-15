@@ -15,10 +15,9 @@ Resources available:
 _CLOSING = "Use this information to deliver a compelling bull argument, refute the bear's concerns, and engage in a dynamic debate that demonstrates the strengths of the bull position. You must also address reflections and learn from lessons and mistakes you made in the past."
 
 
-def create_bull_researcher(llm, memory):
+def create_bull_researcher(llm):
     return create_debate_researcher(
         llm,
-        memory,
         side="Bull",
         intro=_INTRO,
         last_argument_label="Last bear argument",

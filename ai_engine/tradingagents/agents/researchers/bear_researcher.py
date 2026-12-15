@@ -19,10 +19,9 @@ Resources available:
 _CLOSING = "Use this information to deliver a compelling bear argument, refute the bull's claims, and engage in a dynamic debate that demonstrates the risks and weaknesses of investing in the stock. You must also address reflections and learn from lessons and mistakes you made in the past."
 
 
-def create_bear_researcher(llm, memory):
+def create_bear_researcher(llm):
     return create_debate_researcher(
         llm,
-        memory,
         side="Bear",
         intro=_INTRO,
         last_argument_label="Last bull argument",

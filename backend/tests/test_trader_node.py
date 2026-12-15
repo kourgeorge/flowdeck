@@ -43,11 +43,6 @@ class _FakeLLM:
         raise AssertionError("structured output path should have been used")
 
 
-class _FakeMemory:
-    def get_memories(self, situation, n_matches=2):
-        return []
-
-
 def _output(entry=150.0, stop=140.0, tp1="165 sell 50%", side="long", rec="BUY"):
     return TraderOutput(
         trader_investment_plan="Buy on strength with a tight stop.",
@@ -74,7 +69,7 @@ def _run(monkeypatch, output, quote=None, quote_error=None):
 
     monkeypatch.setattr(trader_mod, "get_quote", fake_get_quote)
     llm = _FakeLLM(output)
-    node = create_trader(llm, _FakeMemory())
+    node = create_trader(llm)
     state = {
         "company_of_interest": "ACME",
         "investment_plan": "The team favours a long position.",

@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 from ai_engine.llm_provider import structured_output
 
 from ..analysts.helpers import _UsageCaptureCallback, _capture_usage
+from ..researchers._debate import NO_PAST_MEMORIES
 from ..utils.trace_utils import make_agent_step
 
 
@@ -49,35 +50,16 @@ class ResearchManagerOutput(BaseModel):
     )
 
 
-def create_research_manager(llm, memory):
+def create_research_manager(llm):
     def research_manager_node(state) -> dict:
         history = state["investment_debate_state"].get("history", "")
-        market_research_report = state["market_report"]
-        sentiment_report = state["sentiment_report"]
-        fundamentals_report = state["fundamentals_report"]
-        sec_report = state.get("sec_report", "")
-        technical_report = state.get("technical_report", "")
-        valuation_report = state.get("valuation_report", "")
+        # The analyst reports were only read to look up past memories and are not put in
+        # this prompt. The three required ones are still read so a state missing them fails
+        # with the same KeyError as before.
+        state["market_report"], state["sentiment_report"], state["fundamentals_report"]
         events_report = state.get("events_report", "")
 
         investment_debate_state = state["investment_debate_state"]
-
-        curr_situation = f"{market_research_report}\n\n{sentiment_report}\n\n{fundamentals_report}"
-        if sec_report:
-            curr_situation += f"\n\n{sec_report}"
-        if technical_report:
-            curr_situation += f"\n\n{technical_report}"
-        if valuation_report:
-            curr_situation += f"\n\n{valuation_report}"
-        if events_report:
-            curr_situation += f"\n\n{events_report}"
-        past_memories = memory.get_memories(curr_situation, n_matches=2)
-
-        past_memory_str = ""
-        for i, rec in enumerate(past_memories, 1):
-            past_memory_str += rec["recommendation"] + "\n\n"
-        if not past_memories:
-            past_memory_str = "No past memories found."
 
         # Build on the prior investment plan for this ticker (cumulative continuity).
         # The prior plan is seeded into state["prior_reports"] alongside the analyst reports;
@@ -137,7 +119,7 @@ Use the debate, analyst reports (especially the Valuation Analyst's fair value s
 **CRITICAL: You MUST provide key_takeaways as a list of 3-5 one-sentence trader-facing takeaways summarizing the plan and thesis.**
 
 Here are your past reflections on mistakes:
-\"{past_memory_str}\"
+\"{NO_PAST_MEMORIES}\"
 
 Deterministic event context:
 {events_report if events_report else "No deterministic event summary available."}

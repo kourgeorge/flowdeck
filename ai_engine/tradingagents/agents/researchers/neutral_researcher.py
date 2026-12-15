@@ -14,10 +14,9 @@ Resources available:
 _CLOSING = "Use this information to deliver a balanced perspective, challenge the weaknesses in both the bull and bear positions, and argue for the most reliable, moderate reading of the evidence. If there are no responses from the other viewpoints yet, do not hallucinate and just present your balanced point. You must also address reflections and learn from lessons and mistakes you made in the past."
 
 
-def create_neutral_researcher(llm, memory):
+def create_neutral_researcher(llm):
     return create_debate_researcher(
         llm,
-        memory,
         side="Neutral",
         intro=_INTRO,
         last_argument_label="Last argument in the debate",

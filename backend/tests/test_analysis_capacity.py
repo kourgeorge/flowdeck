@@ -344,18 +344,35 @@ def test_mission_control_batch_runs_automatically_with_bounded_concurrency(runti
     assert rt.service.running_analyses == {}
 
 
-def test_graph_close_closes_owned_clients_once_without_resetting_shared_chroma():
+def test_graph_close_closes_owned_http_client_once():
     from ai_engine.tradingagents.graph.trading_graph import TradingAgentsGraph
     graph = TradingAgentsGraph.__new__(TradingAgentsGraph)
     owned_http = Mock()
-    memory_client = Mock()
     graph._http_client = owned_http
-    for attr in ("bull_memory", "bear_memory", "neutral_memory", "trader_memory", "invest_judge_memory"):
-        setattr(graph, attr, SimpleNamespace(client=memory_client, chroma_client=Mock()))
     graph.close()
     owned_http.close.assert_called_once()
-    memory_client.close.assert_called_once()
-    graph.bull_memory.chroma_client.reset.assert_not_called()
+
+
+def test_graph_builds_without_any_embedding_config(monkeypatch):
+    # The graph used to build five trading memories, each needing OPENAI_API_KEY, the
+    # Azure endpoint/key, or a local SentenceTransformer. A Cerebras-only setup without
+    # sentence-transformers failed before any analyst ran, for a memory nothing read.
+    import sys
+    import ai_engine.tradingagents.graph.trading_graph as trading_graph
+    from ai_engine.tradingagents.default_config import DEFAULT_CONFIG
+
+    monkeypatch.setattr(trading_graph, "require_info_service", lambda: None)
+    for var in ("OPENAI_API_KEY", "AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY", "AZURE_EMBEDDING_DEPLOYMENT"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("CEREBRAS_API_KEY", "csk-test")
+    monkeypatch.setitem(sys.modules, "sentence_transformers", None)
+    cfg = {**DEFAULT_CONFIG, "llm_provider": "cerebras", "info_service_url": "http://info.invalid"}
+
+    graph = trading_graph.TradingAgentsGraph(config=cfg)
+    try:
+        assert graph.graph is not None
+    finally:
+        graph.close()
 
 
 @pytest.mark.parametrize("provider", ["openai", "azure"])

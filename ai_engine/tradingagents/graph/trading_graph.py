@@ -14,7 +14,6 @@ from ..agents import *
 from ..default_config import DEFAULT_CONFIG
 from ai_engine import LLMProvider
 from ai_engine.llm_usage import sum_usage, LLMUsageRecord, add_cost, set_cost
-from ..agents.utils.memory import FinancialSituationMemory
 from ..agents.utils.agent_states import (
     AgentState,
     InvestDebateState,
@@ -43,7 +42,6 @@ from ..agents.utils.edgar_tools import get_edgar_filing_content
 from .conditional_logic import ConditionalLogic
 from .setup import GraphSetup
 from .propagation import Propagator
-from .reflection import Reflector
 from .signal_processing import resolve_trade_signal_from_state
 # tool_node_with_resources no longer needed - analysts are self-contained
 
@@ -92,13 +90,6 @@ class TradingAgentsGraph:
             request_timeout=120, http_client=self._http_client
         )
         
-        # Initialize memories
-        self.bull_memory = FinancialSituationMemory("bull_memory", self.config)
-        self.bear_memory = FinancialSituationMemory("bear_memory", self.config)
-        self.neutral_memory = FinancialSituationMemory("neutral_memory", self.config)
-        self.trader_memory = FinancialSituationMemory("trader_memory", self.config)
-        self.invest_judge_memory = FinancialSituationMemory("invest_judge_memory", self.config)
-
         # Create tool nodes
         # Initialize conditional logic for the Bull/Bear/Neutral debate loop
         self.conditional_logic = ConditionalLogic(
@@ -109,16 +100,10 @@ class TradingAgentsGraph:
         self.graph_setup = GraphSetup(
             self.quick_thinking_llm,
             self.deep_thinking_llm,
-            self.bull_memory,
-            self.bear_memory,
-            self.neutral_memory,
-            self.trader_memory,
-            self.invest_judge_memory,
             self.conditional_logic,
         )
 
         self.propagator = Propagator()
-        self.reflector = Reflector(self.quick_thinking_llm)
         # State tracking
         self.curr_state = None
         self.ticker = None
@@ -133,19 +118,12 @@ class TradingAgentsGraph:
     def close(self) -> None:
         """Close the network clients this run created, after the graph has stopped.
 
-        Only clients the run owns are closed: its own httpx pool (used by the
-        synchronous invoke() calls of both LLMs) and the per-memory embedding
-        clients. The LLMs' root_client is deliberately not closed, since for some
-        providers it wraps a client shared across the process. Chroma's shared
-        collections belong to the process and must not be reset either.
+        Only the client the run owns is closed: its own httpx pool (used by the
+        synchronous invoke() calls of both LLMs). The LLMs' root_client is
+        deliberately not closed, since for some providers it wraps a client shared
+        across the process.
         """
         clients = [getattr(self, "_http_client", None)]
-        clients.extend(
-            memory.client for memory in (
-                self.bull_memory, self.bear_memory, self.neutral_memory,
-                self.trader_memory, self.invest_judge_memory,
-            )
-        )
         closed = set()
         for client in clients:
             if client is None or id(client) in closed:
@@ -236,7 +214,6 @@ class TradingAgentsGraph:
             # Standard mode without tracing
             final_state = self.graph.invoke(init_agent_state, **args)
 
-        # Store current state for reflection
         self.curr_state = final_state
 
         # Aggregate LLM usage from all agents
@@ -301,21 +278,3 @@ class TradingAgentsGraph:
             "w",
         ) as f:
             json.dump(self.log_states_dict, f, indent=4)
-
-    def reflect_and_remember(self, returns_losses):
-        """Reflect on decisions and update memory based on returns."""
-        self.reflector.reflect_bull_researcher(
-            self.curr_state, returns_losses, self.bull_memory
-        )
-        self.reflector.reflect_bear_researcher(
-            self.curr_state, returns_losses, self.bear_memory
-        )
-        self.reflector.reflect_neutral_researcher(
-            self.curr_state, returns_losses, self.neutral_memory
-        )
-        self.reflector.reflect_trader(
-            self.curr_state, returns_losses, self.trader_memory
-        )
-        self.reflector.reflect_invest_judge(
-            self.curr_state, returns_losses, self.invest_judge_memory
-        )

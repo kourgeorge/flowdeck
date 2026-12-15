@@ -10,10 +10,15 @@ from ..utils.trace_utils import make_agent_step
 
 _HISTORY_KEYS = ("bull_history", "bear_history", "neutral_history")
 
+# The prompts were written for a per-agent vector memory of past trades. Nothing ever
+# stored a lesson in it, so in production every prompt said this; the memory was removed
+# (it built a Chroma and embeddings client per agent and could fail an analysis) and the
+# text kept word for word so the LLM is asked exactly what it was asked before.
+NO_PAST_MEMORIES = "No past memories found."
+
 
 def create_debate_researcher(
     llm,
-    memory,
     *,
     side: str,
     intro: str,
@@ -42,19 +47,6 @@ def create_debate_researcher(
         technical_report = state.get("technical_report", "")
         events_report = state.get("events_report", "")
 
-        curr_situation = f"{market_research_report}\n\n{sentiment_report}\n\n{fundamentals_report}"
-        if technical_report:
-            curr_situation += f"\n\n{technical_report}"
-        if events_report:
-            curr_situation += f"\n\n{events_report}"
-        past_memories = memory.get_memories(curr_situation, n_matches=2)
-
-        past_memory_str = ""
-        for rec in past_memories:
-            past_memory_str += rec["recommendation"] + "\n\n"
-        if not past_memories:
-            past_memory_str = "No past memories found."
-
         prompt = f"""{intro}Market research report: {market_research_report}
 News & sentiment report: {sentiment_report}
 Company fundamentals report: {fundamentals_report}
@@ -62,7 +54,7 @@ Company fundamentals report: {fundamentals_report}
 {f"Deterministic event summary: {events_report}" if events_report else ""}
 Conversation history of the debate: {history}
 {last_argument_label}: {current_response}
-Reflections from similar situations and lessons learned: {past_memory_str}
+Reflections from similar situations and lessons learned: {NO_PAST_MEMORIES}
 {closing}
 """
 

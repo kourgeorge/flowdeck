@@ -11,6 +11,7 @@ from ai_engine.llm_provider import structured_output
 from ai_engine.processing.numbers import to_positive_price
 
 from ..analysts.helpers import _UsageCaptureCallback, _capture_usage
+from ..researchers._debate import NO_PAST_MEMORIES
 from ..utils.trace_utils import make_agent_step
 from ...datasources.info_service_client import get_quote, require_info_service
 
@@ -215,7 +216,7 @@ def _tps_sanity_warnings(plan: "TpsPlan", current_price: Optional[float]) -> Lis
     return warnings
 
 
-def create_trader(llm, memory):
+def create_trader(llm):
     def trader_node(state, name):
         company_name = state["company_of_interest"]
         investment_plan = state["investment_plan"]
@@ -244,17 +245,6 @@ def create_trader(llm, memory):
                 )
         except Exception as e:
             logger.warning(f"[Trader] Could not fetch current quote for {company_name}: {e}")
-
-        # Build memory similarity key from all available reports (not re-fed to LLM — already synthesized in investment_plan)
-        curr_situation = investment_plan
-        past_memories = memory.get_memories(curr_situation, n_matches=2)
-
-        past_memory_str = ""
-        if past_memories:
-            for i, rec in enumerate(past_memories, 1):
-                past_memory_str += rec["recommendation"] + "\n\n"
-        else:
-            past_memory_str = "No past memories found."
 
         context = {
             "role": "user",
@@ -293,7 +283,7 @@ def create_trader(llm, memory):
                     f"4) key_takeaways: 3-5 one-sentence trader takeaways.\n\n"
                     f"Do not forget to utilize lessons from past decisions to learn from your mistakes. "
                     f"Here are some reflections from similar situations you traded in and the lessons learned: "
-                    f"{past_memory_str}"
+                    f"{NO_PAST_MEMORIES}"
                 ),
             },
             context,

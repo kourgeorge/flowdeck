@@ -127,7 +127,7 @@ State written per turn: `investment_debate_state` (`bull_history`, `bear_history
 
 ### Research Manager — Model step
 
-- **Inputs**: all analyst reports (`market_report`, `sentiment_report`, `fundamentals_report`, optional `sec_report`, `technical_report`, `valuation_report`, `events_report`), full debate `history`, judge memory.
+- **Inputs**: all analyst reports (`market_report`, `sentiment_report`, `fundamentals_report`, optional `sec_report`, `technical_report`, `valuation_report`, `events_report`), full debate `history`.
 - **Outputs** (structured `ResearchManagerOutput`):
   - `investment_plan` — comprehensive narrative for the Trader.
   - `recommendation` — **BUY / SELL / HOLD** (issued directly by the Research Manager).
@@ -139,7 +139,7 @@ State written per turn: `investment_debate_state` (`bull_history`, `bear_history
 
 ### Trader — Model step
 
-- **Inputs**: `investment_plan`, all analyst reports, `recommendation` from Research Manager, `events_report`, trader memory, live quote (fetched inside node).
+- **Inputs**: `investment_plan`, all analyst reports, `recommendation` from Research Manager, `events_report`, live quote (fetched inside node).
 - **Outputs** (structured `TraderOutput`):
   - `trader_investment_plan` — detailed narrative with execution rationale.
   - `trader_recommendation` — **BUY / SELL / HOLD**.
@@ -181,8 +181,7 @@ Each node **reads** from this state and **returns** a dict of keys to **update**
   - Logs state to `eval_results/{ticker}/TradingAgentsStrategy_logs/full_states_log_{date}.json`.
   - Returns `(final_state, resolve_trade_signal_from_state(final_state))`.
 
-- **Reflection (optional)**
-  `reflect_and_remember(returns_losses)` updates bull/bear/neutral/trader/research-manager memories based on outcomes.
+- **No memory of past runs.** The researchers, Research Manager and Trader prompts still contain a "past reflections / lessons learned" slot, but it always reads `No past memories found.`. A per-agent vector memory and a step to fill it from trade outcomes used to exist; nothing ever wrote to the memory, so it was removed and the slot text kept unchanged.
 
 ---
 

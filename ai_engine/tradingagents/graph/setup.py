@@ -22,21 +22,11 @@ class GraphSetup:
         self,
         quick_thinking_llm: BaseChatModel,
         deep_thinking_llm: BaseChatModel,
-        bull_memory,
-        bear_memory,
-        neutral_memory,
-        trader_memory,
-        invest_judge_memory,
         conditional_logic: Any,
     ):
         """Initialize with required components."""
         self.quick_thinking_llm = quick_thinking_llm
         self.deep_thinking_llm = deep_thinking_llm
-        self.bull_memory = bull_memory
-        self.bear_memory = bear_memory
-        self.neutral_memory = neutral_memory
-        self.trader_memory = trader_memory
-        self.invest_judge_memory = invest_judge_memory
         self.conditional_logic = conditional_logic
 
     def setup_graph(
@@ -84,18 +74,18 @@ class GraphSetup:
 
         # Create researcher and manager nodes
         bull_researcher_node = create_bull_researcher(
-            self.quick_thinking_llm, self.bull_memory
+            self.quick_thinking_llm
         )
         bear_researcher_node = create_bear_researcher(
-            self.quick_thinking_llm, self.bear_memory
+            self.quick_thinking_llm
         )
         neutral_researcher_node = create_neutral_researcher(
-            self.quick_thinking_llm, self.neutral_memory
+            self.quick_thinking_llm
         )
         research_manager_node = create_research_manager(
-            self.deep_thinking_llm, self.invest_judge_memory
+            self.deep_thinking_llm
         )
-        trader_node = create_trader(self.quick_thinking_llm, self.trader_memory)
+        trader_node = create_trader(self.quick_thinking_llm)
 
         # Create workflow
         workflow = StateGraph(AgentState)
