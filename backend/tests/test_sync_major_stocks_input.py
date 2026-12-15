@@ -80,7 +80,7 @@ def test_broken_json_returns_400_and_starts_nothing(ctx):
 def test_empty_body_or_empty_object_means_today(ctx, body):
     # The daily cron sends -d '{}'; that must keep running today's sync.
     client, headers, calls = ctx
-    today = datetime.now().strftime('%Y-%m-%d')
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
     response = client.post(SYNC, headers=headers, content=body)
     assert response.status_code == 200, response.text
     assert response.json()['date'] == today
