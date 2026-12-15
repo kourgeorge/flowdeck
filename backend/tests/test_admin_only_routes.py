@@ -4,6 +4,7 @@ test_admin_regressions only walks admin.router.routes, so the two money routes
 elsewhere (top-up adds any amount to the caller's balance; major-stocks sync
 starts paid analyses) had no guard against a dropped get_current_admin_user.
 """
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
@@ -127,7 +128,9 @@ def test_admin_top_up_of_zero_returns_400_and_keeps_balance(ctx):
 
 def test_admin_sync_returns_200_using_the_patched_background_work(ctx):
     _, client, admin_headers, _, sync_calls = ctx
-    response = client.post(SYNC, headers=admin_headers, json={'analysis_date': '2026-01-02'})
+    # A fixed date would answer 422: analysis_date must be today in UTC.
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    response = client.post(SYNC, headers=admin_headers, json={'analysis_date': today})
     assert response.status_code == 200, response.text
-    assert response.json() == {'date': '2026-01-02', 'triggered': ['AAPL'], 'skipped': []}
+    assert response.json() == {'date': today, 'triggered': ['AAPL'], 'skipped': []}
     assert [call[0] for call in sync_calls] == ['lookup', 'background']

@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from datetime import datetime
+from datetime import date, datetime, timezone
 from typing import Any, Dict, Optional, Union
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect, Query
@@ -42,7 +42,11 @@ START_ANALYSIS_REQUEST_BODY = {
                     "analysis_date": {
                         "type": "string",
                         "format": "date",
-                        "description": "YYYY-MM-DD. Defaults to today.",
+                        "description": (
+                            "YYYY-MM-DD. Defaults to today. Must be today (UTC, one day either "
+                            "side allowed for time zones); other dates answer 422, because the "
+                            "analysis always uses today's data."
+                        ),
                     },
                     "analysts": {
                         "type": "array",
@@ -71,7 +75,7 @@ START_ANALYSIS_REQUEST_BODY = {
                     "summary": "All fields set",
                     "value": {
                         "ticker": "AAPL",
-                        "analysis_date": "2026-08-28",
+                        "analysis_date": "2026-12-15",
                         "analysts": list(ALL_ANALYSTS),
                         "research_depth": 2,
                     },
@@ -315,6 +319,9 @@ def run_sync_major_tickers_background(analysis_date: str, analysis_service: Anal
         db.close()
 
 
+ANALYSIS_DATE_NOT_TODAY = "analysis_date must be today; past or future dates are not supported"
+
+
 def _validated_analysis_date(body: dict) -> str:
     """Return body's analysis_date (default today) or raise 422.
 
@@ -324,6 +331,14 @@ def _validated_analysis_date(body: dict) -> str:
     analysis_date = body.get("analysis_date") or datetime.now().strftime("%Y-%m-%d")
     if not is_strict_iso_date(analysis_date):
         raise HTTPException(422, "analysis_date must be YYYY-MM-DD")
+    # The fundamentals and valuation tools ignore curr_date and read today's live
+    # data, and the "prior report" is picked by created_at, so a past date would
+    # give a report labelled e.g. February but built on today's prices (and it
+    # would then become the ticker's latest). Refuse rather than mislabel. One day
+    # either side of the UTC date covers callers in other time zones.
+    today_utc = datetime.now(timezone.utc).date()
+    if abs((date.fromisoformat(analysis_date) - today_utc).days) > 1:
+        raise HTTPException(422, ANALYSIS_DATE_NOT_TODAY)
     return analysis_date
 
 

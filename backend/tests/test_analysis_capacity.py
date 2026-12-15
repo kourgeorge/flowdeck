@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+from datetime import datetime, timezone
 import sys
 import threading
 import weakref
@@ -531,7 +532,8 @@ def test_start_while_same_run_is_going_returns_it_and_charges_once(runtime, monk
     entered, release = rt.block("DUP")
     client = make_api(rt, monkeypatch)
     before = _balance(rt)
-    body = {"ticker": "DUP", "analysis_date": "2026-10-05"}
+    # A fixed date would now answer 422 (analysis_date must be today).
+    body = {"ticker": "DUP", "analysis_date": datetime.now(timezone.utc).date().isoformat()}
     try:
         first = client.post("/api/analyses/start", json=body)
         assert first.status_code == 200, first.text

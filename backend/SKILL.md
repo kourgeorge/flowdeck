@@ -834,7 +834,7 @@ Content-Type: application/json
 
 {
   "ticker": "AAPL",
-  "analysis_date": "2026-02-14",
+  "analysis_date": "2026-12-15",
   "analysts": ["market", "social", "fundamentals", "technical", "sec", "valuation"],
   "research_depth": 2
 }
@@ -843,7 +843,7 @@ Content-Type: application/json
 | Field | Required | Description |
 |-------|----------|-------------|
 | `ticker` | ✅ | Ticker symbol (e.g. AAPL) |
-| `analysis_date` | No | YYYY-MM-DD (default: today) |
+| `analysis_date` | No | YYYY-MM-DD (default: today). Must be today's date in UTC; one day either side is accepted for time zones. Past and future dates answer 422, because the analysis always uses today's prices and fundamentals. Leave it out to mean today. |
 | `analysts` | No | Default **all six**: `["market", "social", "fundamentals", "technical", "sec", "valuation"]` |
 | `research_depth` | No | Debate rounds, a whole number from 1 to 5; default 2 |
 | `llm_provider` | No | Leave it out. The server picks its own provider and models. If you send it, it must match the server's provider, or the API returns 422. |
@@ -857,7 +857,7 @@ If an analysis for that ticker+date is already running, the API returns its `ana
 
 Response (200):
 ```json
-{"analysis_run_id": 123, "ticker": "AAPL", "date": "2026-02-14", "existing": false}
+{"analysis_run_id": 123, "ticker": "AAPL", "date": "2026-12-15", "existing": false}
 ```
 
 Errors:
@@ -866,6 +866,7 @@ Errors:
   - `"Request body must contain a ticker string"`
   - `"Invalid ticker symbol"`
   - `"analysis_date must be YYYY-MM-DD"`
+  - `"analysis_date must be today; past or future dates are not supported"` (more than one day from today in UTC; nothing is charged)
   - `"research_depth must be an integer between 1 and 5"`
   - `"Select at least one supported analyst"` (also returned for an unknown name such as `news`)
   - `"Provider endpoints and models are configured by the server"`
