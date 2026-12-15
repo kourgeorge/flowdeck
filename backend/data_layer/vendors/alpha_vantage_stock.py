@@ -33,6 +33,10 @@ def get_stock(
         "datatype": "csv",
     }
 
+    # Kept on the paid-only ADJUSTED series instead of the free TIME_SERIES_DAILY: yfinance's
+    # Close is split/dividend adjusted and the agent tools label it "Close (adjusted)", so the
+    # free series' raw close would look right but be wrong across a split. Without a premium
+    # key this answers an "Information" message, which _make_api_request raises on (T-438).
     response = _make_api_request("TIME_SERIES_DAILY_ADJUSTED", params)
 
     return _filter_csv_by_date_range(response, start_date, end_date)

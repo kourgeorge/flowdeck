@@ -44,9 +44,22 @@ def format_datetime_for_api(date_input) -> str:
     else:
         raise ValueError(f"Date must be string or datetime object, got {type(date_input)}")
 
-class AlphaVantageRateLimitError(Exception):
+class AlphaVantageError(Exception):
+    """Alpha Vantage answered with a JSON message instead of data.
+
+    It answers a paid-only endpoint ("premium endpoint"), a throttled call ("Note"), a bad
+    symbol or key ("Error Message") with HTTP 200 and a small JSON body. _route treats any
+    exception as "this vendor failed", so raising keeps the outage 503 and nothing is cached.
+    """
+
+
+class AlphaVantageRateLimitError(AlphaVantageError):
     """Exception raised when Alpha Vantage API rate limit is exceeded."""
     pass
+
+
+# Keys Alpha Vantage uses for its "no data for you" replies.
+_MESSAGE_KEYS = ("Information", "Note", "Error Message")
 
 def _make_api_request(function_name: str, params: dict) -> Union[dict, str]:
     """Helper function to make API requests and handle responses.
@@ -80,14 +93,21 @@ def _make_api_request(function_name: str, params: dict) -> Union[dict, str]:
     # Check if response is JSON (error responses are typically JSON)
     try:
         response_json = json.loads(response_text)
-        # Check for rate limit error
-        if "Information" in response_json:
-            info_message = response_json["Information"]
-            if "rate limit" in info_message.lower() or "api key" in info_message.lower():
-                raise AlphaVantageRateLimitError(f"Alpha Vantage rate limit exceeded: {info_message}")
     except json.JSONDecodeError:
         # Response is not JSON (likely CSV data), which is normal
-        pass
+        return response_text
+
+    # Only "rate limit"/"api key" Information texts used to raise; TIME_SERIES_DAILY_ADJUSTED's
+    # "This is a premium endpoint" Information came back as if it were CSV, and price history
+    # served and cached it for 15 min during a Yahoo outage (T-438).
+    if isinstance(response_json, dict):
+        for key in _MESSAGE_KEYS:
+            if key in response_json:
+                message = str(response_json[key])
+                lowered = message.lower()
+                if key == "Note" or "rate limit" in lowered or "api key" in lowered:
+                    raise AlphaVantageRateLimitError(f"Alpha Vantage rate limit exceeded: {message}")
+                raise AlphaVantageError(f"Alpha Vantage {function_name} returned {key}: {message}")
 
     return response_text
 
