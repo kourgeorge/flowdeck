@@ -59,7 +59,7 @@ def _output(entry=150.0, stop=140.0, tp1="165 sell 50%", side="long", rec="BUY")
     )
 
 
-def _run(monkeypatch, output, quote=None, quote_error=None):
+def _run(monkeypatch, output, quote=None, quote_error=None, ticker="ACME"):
     monkeypatch.setattr(trader_mod, "require_info_service", lambda: None)
 
     def fake_get_quote(ticker):
@@ -71,7 +71,7 @@ def _run(monkeypatch, output, quote=None, quote_error=None):
     llm = _FakeLLM(output)
     node = create_trader(llm)
     state = {
-        "company_of_interest": "ACME",
+        "company_of_interest": ticker,
         "investment_plan": "The team favours a long position.",
         "events_report": "",
     }
@@ -245,6 +245,7 @@ def test_tps_sanity_reads_thousands_separator(monkeypatch):
             key_takeaways=["Momentum is improving."],
         ),
         quote={"current_price": 5130.0, "currency": "USD"},
+        ticker="BKNG",
     )
     published = json.loads(out["trader_tps_plan"])
     # The published text is left exactly as the model wrote it.
@@ -382,3 +383,54 @@ def test_tps_sanity_entry_band_keeps_stale_entry_warning():
     plan = _bkng_plan(entry="100/102", stop=90.0, tp1="120")
     warnings = trader_mod._tps_sanity_warnings(plan, 150.0)
     assert any("entry 100 is 33% from current price 150" in w for w in warnings)
+
+
+@pytest.mark.parametrize(
+    "rec,side,stop,tp1,reason",
+    [
+        ("SELL", "long", 140.0, "165", "plan side long contradicts SELL"),
+        ("BUY", "short", 160.0, "135", "plan side short contradicts BUY"),
+    ],
+)
+def test_plan_side_contradicting_call_is_withheld(monkeypatch, rec, side, stop, tp1, reason):
+    out, _ = _run(
+        monkeypatch,
+        _output(entry=150.0, stop=stop, tp1=tp1, side=side, rec=rec),
+        quote={"current_price": 150.0, "currency": "USD"},
+    )
+    assert not out["trader_tps_plan"]
+    assert f"Trade plan withheld: {reason}" in out["trader_investment_plan"]
+    assert _step_extra(out)["tps_sanity_warnings"] == [reason]
+
+
+@pytest.mark.parametrize(
+    "rec,side,stop,tp1",
+    [
+        ("BUY", "long", 140.0, "165"),
+        ("SELL", "short", 160.0, "135"),
+        ("HOLD", "long", 140.0, "165"),
+    ],
+)
+def test_plan_side_matching_call_is_published(monkeypatch, rec, side, stop, tp1):
+    out, _ = _run(
+        monkeypatch,
+        _output(entry=150.0, stop=stop, tp1=tp1, side=side, rec=rec),
+        quote={"current_price": 150.0, "currency": "USD"},
+    )
+    assert json.loads(out["trader_tps_plan"])["side"] == side
+    assert "withheld" not in out["trader_investment_plan"].lower()
+    assert _step_extra(out)["tps_sanity_warnings"] is None
+
+
+def test_plan_for_another_ticker_is_withheld(monkeypatch):
+    output = _output()
+    output.tps_plan.instrument = "MSFT"
+    out, _ = _run(monkeypatch, output, quote={"current_price": 150.0, "currency": "USD"})
+    assert not out["trader_tps_plan"]
+    assert "Trade plan withheld: plan is for MSFT, not ACME" in out["trader_investment_plan"]
+
+
+def test_plan_instrument_is_compared_trimmed_and_uppercased():
+    plan = _bkng_plan(entry=150.0, stop=140.0, tp1="165")
+    plan.instrument = " bkng "
+    assert trader_mod._tps_sanity_warnings(plan, 150.0, "BUY", "BKNG") == []

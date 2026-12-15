@@ -257,13 +257,19 @@ def _leading_float(value) -> Optional[float]:
 _STALE_ENTRY_DEVIATION = 0.30
 
 
-def _tps_sanity_warnings(plan: "TpsPlan", current_price: Optional[float]) -> List[str]:
+def _tps_sanity_warnings(
+    plan: "TpsPlan",
+    current_price: Optional[float],
+    recommendation: Optional[str] = None,
+    ticker: Optional[str] = None,
+) -> List[str]:
     """Flag TPS levels that are internally incoherent or detached from the live price.
 
     Safety net behind the price injection. It does NOT require the entry to be at/below
     the current price — a pullback or breakout entry is legitimate. It only flags:
       * internal incoherence (long: stop<entry<target; short: stop>entry>target), and
-      * an entry so far from the current price it looks like a stale-price anchor.
+      * an entry so far from the current price it looks like a stale-price anchor,
+      * a side that contradicts the BUY/SELL call, or a plan for a different ticker.
     Returns human-readable warnings (empty when coherent or price/plan unavailable).
     """
     warnings: List[str] = []
@@ -277,6 +283,20 @@ def _tps_sanity_warnings(plan: "TpsPlan", current_price: Optional[float]) -> Lis
         raw_tp1 = plan.take_profit.tp1 if plan.take_profit else None
     except Exception:
         return warnings
+
+    # The model fills the plan and the call in one go, and nothing tied them together:
+    # a "long" plan next to a SELL call (or a plan for MSFT on an ACME report) was
+    # published with a "Copy JSON" button. HOLD has no side rule: holding a long or
+    # waiting for a short are both fine.
+    rec = str(recommendation or "").strip().upper()
+    if rec == "SELL" and side == "long":
+        warnings.append("plan side long contradicts SELL")
+    elif rec == "BUY" and side == "short":
+        warnings.append("plan side short contradicts BUY")
+    plan_ticker = str(getattr(plan, "instrument", "") or "").strip().upper()
+    report_ticker = str(ticker or "").strip().upper()
+    if report_ticker and plan_ticker != report_ticker:
+        warnings.append(f"plan is for {plan_ticker or 'no ticker'}, not {report_ticker}")
 
     # A NaN stop used to pass every check (any comparison with NaN is False), and a 0 or
     # negative level is not something a broker can act on.
@@ -426,7 +446,9 @@ def create_trader(llm):
                 str(t).strip() for t in trader_key_takeaways if str(t).strip()
             ]
             if tps_obj is not None:
-                tps_sanity_warnings = _tps_sanity_warnings(tps_obj, current_price)
+                tps_sanity_warnings = _tps_sanity_warnings(
+                    tps_obj, current_price, recommendation, company_name
+                )
                 # Refuse rather than guess: a plan built without a live price has levels the
                 # model invented (the schema forces a stop even when told not to), and a plan
                 # whose stop/target point the wrong way would lose money if followed. Both
