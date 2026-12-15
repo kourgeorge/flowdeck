@@ -9,7 +9,7 @@ import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
 from langchain_core.messages import HumanMessage, ToolMessage
 from pydantic import BaseModel
@@ -264,20 +264,53 @@ def _run_tool_calls(
     report_field: str,
     resources_used: List[Dict[str, Any]],
     agent_steps: List[Dict[str, Any]],
+    invalid_tool_calls: Optional[List[Dict[str, Any]]] = None,
 ) -> List[ToolMessage]:
     """Run the requested tools and return the ToolMessages to feed back to the model.
 
     Shared by the main ReAct loop and the extra cycle after the calculator nudge, so
     both record resources, steps and the valuation outcome the same way.
-    Tool names the model invented (not in tool_map) are skipped.
+
+    Every tool call id gets a reply, including names the model invented and calls
+    whose arguments were not valid JSON (invalid_tool_calls). langchain_openai sends
+    both kinds back on the assistant message, and the OpenAI/Azure API rejects the
+    next request with a 400 if any of those ids has no matching tool message, which
+    used to fail the whole analyst. GPT models do invent names such as
+    multi_tool_use.parallel.
     """
     tool_results: List[ToolMessage] = []
+    available = ", ".join(tool_map) or "none"
+    for invalid in invalid_tool_calls or []:
+        invalid_name = invalid.get("name") or "unknown"
+        logger.warning(
+            f"{agent_name} sent unreadable arguments for {invalid_name}: {invalid.get('error')}"
+        )
+        tool_results.append(
+            ToolMessage(
+                content=(
+                    f"Error: the arguments for tool '{invalid_name}' could not be read. "
+                    "Retry the call with valid JSON arguments."
+                ),
+                tool_call_id=invalid.get("id") or "",
+                name=invalid_name,
+                status="error",
+            )
+        )
     for tool_call in tool_calls:
         tool_name = tool_call["name"]
         tool_args = tool_call["args"]
         tool_id = tool_call["id"]
 
         if tool_name not in tool_map:
+            logger.warning(f"{agent_name} asked for unknown tool {tool_name!r}")
+            tool_results.append(
+                ToolMessage(
+                    content=f"Unknown tool '{tool_name}'. Available tools: {available}.",
+                    tool_call_id=tool_id,
+                    name=tool_name,
+                    status="error",
+                )
+            )
             continue
         try:
             tool_func = tool_map[tool_name]
@@ -440,7 +473,11 @@ def run_self_contained_analyst(
         local_messages.append(result)
         
         # Check if LLM wants to use tools
-        tool_calls = getattr(result, "tool_calls", [])
+        tool_calls = getattr(result, "tool_calls", None) or []
+        # Calls whose arguments weren't valid JSON land here instead of tool_calls,
+        # but are still sent back to the API, so they need replies too.
+        invalid_calls = getattr(result, "invalid_tool_calls", None) or []
+        requested = len(tool_calls) + len(invalid_calls)
         agent_steps.append(
             make_agent_step(
                 agent=agent_name,
@@ -448,10 +485,10 @@ def run_self_contained_analyst(
                 kind="llm_decision",
                 report_key=report_field,
                 iteration=iteration + 1,
-                status="tool_calls_requested" if tool_calls else "final_answer_ready",
+                status="tool_calls_requested" if requested else "final_answer_ready",
                 summary=(
-                    f"{agent_name} requested {len(tool_calls)} tool call(s)"
-                    if tool_calls
+                    f"{agent_name} requested {requested} tool call(s)"
+                    if requested
                     else f"{agent_name} completed tool gathering"
                 ),
                 message_preview=getattr(result, "content", ""),
@@ -460,13 +497,13 @@ def run_self_contained_analyst(
             )
         )
 
-        if not tool_calls:
+        if not requested:
             # No more tools needed - generate final report
             logger.info(f"{agent_name} completed tool calling, generating final report")
             break
-        
+
         # Act: Execute the tools, then Observe: add their results to context
-        logger.info(f"{agent_name} executing {len(tool_calls)} tool(s)")
+        logger.info(f"{agent_name} executing {requested} tool(s)")
         local_messages.extend(_run_tool_calls(
             tool_calls,
             tool_map,
@@ -476,6 +513,7 @@ def run_self_contained_analyst(
             report_field=report_field,
             resources_used=resources_used,
             agent_steps=agent_steps,
+            invalid_tool_calls=invalid_calls,
         ))
 
     # The valuation analyst is the only one with calculate_multi_method_valuation in
@@ -497,7 +535,9 @@ def run_self_contained_analyst(
         _add_usage(total_usage, usage)
         local_messages.append(result)
 
-        tool_calls = getattr(result, "tool_calls", [])
+        tool_calls = getattr(result, "tool_calls", None) or []
+        invalid_calls = getattr(result, "invalid_tool_calls", None) or []
+        requested = len(tool_calls) + len(invalid_calls)
         agent_steps.append(
             make_agent_step(
                 agent=agent_name,
@@ -505,10 +545,10 @@ def run_self_contained_analyst(
                 kind="llm_decision",
                 report_key=report_field,
                 iteration=max_iterations + 1,
-                status="tool_calls_requested" if tool_calls else "final_answer_ready",
+                status="tool_calls_requested" if requested else "final_answer_ready",
                 summary=(
-                    f"{agent_name} requested {len(tool_calls)} tool call(s) after nudge"
-                    if tool_calls
+                    f"{agent_name} requested {requested} tool call(s) after nudge"
+                    if requested
                     else f"{agent_name} ignored the calculator nudge"
                 ),
                 message_preview=getattr(result, "content", ""),
@@ -517,7 +557,7 @@ def run_self_contained_analyst(
             )
         )
 
-        if tool_calls:
+        if requested:
             local_messages.extend(_run_tool_calls(
                 tool_calls,
                 tool_map,
@@ -527,6 +567,7 @@ def run_self_contained_analyst(
                 report_field=report_field,
                 resources_used=resources_used,
                 agent_steps=agent_steps,
+                invalid_tool_calls=invalid_calls,
             ))
 
         if not valuation.called:

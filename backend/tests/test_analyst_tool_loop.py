@@ -233,12 +233,79 @@ def test_tool_call_block_is_identical_in_main_loop_and_nudge(patched):
             assert main["report_resources"] == [] and nudge["report_resources"] == []
 
 
-def test_unknown_tool_name_is_skipped(patched):
-    llm = _FakeLLM([_msg(1, [{"name": "nope", "args": {}, "id": "x", "type": "tool_call"}]), _msg(2), _msg(3)])
+def _assert_every_tool_call_answered(messages):
+    """Convert with langchain_openai's own converter, the exact payload the API sees.
+
+    The OpenAI/Azure API rejects a request with a 400 when an assistant tool_call id
+    has no tool message replying to it before the next assistant turn.
+    """
+    from langchain_openai.chat_models.base import _convert_message_to_dict
+
+    payload = [_convert_message_to_dict(m) for m in messages]
+    pending: set = set()
+    asked = 0
+    for entry in payload:
+        if entry["role"] == "assistant":
+            assert not pending, f"tool calls left unanswered: {pending}"
+            ids = {tc["id"] for tc in entry.get("tool_calls") or []}
+            asked += len(ids)
+            pending = ids
+        elif entry["role"] == "tool":
+            pending.discard(entry["tool_call_id"])
+    assert not pending, f"tool calls left unanswered: {pending}"
+    assert asked, "the scenario should have sent at least one tool call"
+    return payload
+
+
+def test_unknown_tool_name_gets_an_error_reply(patched):
+    calls = _calc_call("known") + [
+        {"name": "multi_tool_use.parallel", "args": {}, "id": "made_up", "type": "tool_call"},
+    ]
+    llm = _FakeLLM([_msg(1, calls), _msg(2, content="done")])
     result = _run(llm, _good_tool(), max_iterations=2)
-    assert _tool_steps(result) == []
-    # Never called -> nudge ran (third think response) and the report is blanked.
-    assert "never called" in result["valuation_report"]
+
+    payload = _assert_every_tool_call_answered(patched["messages"])
+    replies = {e["tool_call_id"]: e["content"] for e in payload if e["role"] == "tool"}
+    assert replies["known"] == _GOOD_PAYLOAD
+    assert replies["made_up"] == (
+        "Unknown tool 'multi_tool_use.parallel'. "
+        "Available tools: calculate_multi_method_valuation."
+    )
+    # The analyst finished normally with the real calculator result.
+    assert result["valuation_report"] == "Real report."
+    assert result["valuation_score"] == 3
+    # The next think call also saw both replies (it would have 400'd otherwise).
+    assert sum(isinstance(m, ToolMessage) for m in llm.seen_inputs[1]) == 2
+
+
+def test_invalid_tool_call_gets_a_retry_reply_and_loop_continues(patched):
+    invalid = AIMessage(
+        content="",
+        invalid_tool_calls=[{
+            "name": "other_tool",
+            "args": '{"ticker": "TE',
+            "id": "broken",
+            "error": "Unterminated string",
+            "type": "invalid_tool_call",
+        }],
+        response_metadata={"n": 1},
+    )
+    good_call = [{"name": "other_tool", "args": {"ticker": "TEST"}, "id": "ok", "type": "tool_call"}]
+    llm = _FakeLLM([invalid, _msg(2, good_call), _msg(3, content="done")])
+
+    def other_tool(ticker: str) -> str:
+        return "fine"
+
+    result = _run(llm, other_tool, max_iterations=3)
+
+    payload = _assert_every_tool_call_answered(patched["messages"])
+    replies = {e["tool_call_id"]: e["content"] for e in payload if e["role"] == "tool"}
+    assert "could not be read" in replies["broken"]
+    assert "valid JSON" in replies["broken"]
+    assert replies["ok"] == "fine"
+    # The loop kept going after the invalid-only turn: all three think calls ran.
+    assert len(llm.seen_inputs) == 3
+    assert result["valuation_report"] == "Real report."
 
 
 def _expected_total(ns):
