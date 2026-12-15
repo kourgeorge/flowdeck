@@ -651,7 +651,7 @@ Justify premium/discount based on growth, margins, quality.
 
 ### 7. Valuation Score & Conviction
 **valuation_score: <1-5>**
-Calculate from current_discount_pct = (weighted avg fair value - current price) / weighted avg fair value x 100, using the same bands as the valuation tool:
+Use the `current_discount_pct` returned by `calculate_multi_method_valuation`, copied exactly (do NOT recompute it), with the same bands as the valuation tool:
 __VALUATION_SCORE_BANDS__
 
 **Conviction: <high|medium|low>**
@@ -795,7 +795,7 @@ Use the numeric outputs from `calculate_multi_method_valuation` directly. If the
 4. **fair_value_bear**: Float or null (conservative scenario). Copy null when the tool returned null, and write "n/a" for it in the report text with the tool's note from `valuation_key_assumptions`. NEVER make up a number.
 5. **fair_value_base**: Float (base case scenario)
 6. **fair_value_bull**: Float or null (optimistic scenario). Copy null when the tool returned null, and write "n/a" for it in the report text with the tool's note from `valuation_key_assumptions`. NEVER make up a number.
-7. **current_discount_pct**: Float (negative if trading at premium)
+7. **current_discount_pct**: Float (negative if trading at premium). Copy the tool's value exactly; do NOT recompute it.
 8. **valuation_conviction**: String ("high", "medium", or "low")
 9. **valuation_key_assumptions**: List of 3-5 strings (most important assumptions) - **CRITICAL: Copy these EXACTLY from the `valuation_key_assumptions` field returned by `calculate_multi_method_valuation`. These include data source annotations. DO NOT rewrite or simplify them. If they contain "(source: FALLBACK_ESTIMATE)" or similar warnings, you MUST include that text verbatim.**
 10. **key_takeaways**: List of 3-5 one-sentence trader takeaways

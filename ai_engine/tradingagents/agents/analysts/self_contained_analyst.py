@@ -82,6 +82,10 @@ def _valuation_unavailable_reason(snapshot: Any) -> str:
 # these with plausible numbers (the prompt used to call them REQUIRED floats), so
 # the prompt alone is not enough: refuse to show a number the tool would not compute.
 _TOOL_NULL_FIELDS = ("fair_value_bear", "fair_value_bull")
+# The Research Manager turns these into return scenarios and price levels (T-450), so
+# a misquoted copy flips the sign of a return (LiteLLM/GPT-6 ignores the schema and
+# retypes them freely). The calculator's value always wins, None included.
+_TOOL_FIGURE_FIELDS = ("fair_value_base", "fair_value_bear", "fair_value_bull", "current_discount_pct")
 _TOOL_EMPTY_DICT_FIELDS = ("probability_distribution", "scenario_interpretation")
 # Per-method scenarios can be None on their own (a bear DCF that does not cover net
 # debt). Blanking only the headline fair_value_bear (T-240) still let the model's
@@ -94,13 +98,16 @@ _TOOL_SUMMARY_KEYS = ("rows", "weighted_avg")
 
 
 def _enforce_tool_na_scenarios(extra_state: Dict[str, Any], snapshot: Any) -> Dict[str, Any]:
-    """Overwrite model output with None / {} where the valuation tool returned that.
+    """Overwrite model output with the valuation tool's figures and its None / {} answers.
 
     Only fields the tool actually returned are touched: a missing key (the index/ETF
     path has no distribution) says nothing about what the model may show.
     """
     if not isinstance(snapshot, dict):
         return extra_state
+    for field in _TOOL_FIGURE_FIELDS:
+        if field in snapshot and field in extra_state:
+            extra_state[field] = _json_safe(snapshot[field])
     for field in _TOOL_NULL_FIELDS:
         if field in snapshot and snapshot[field] is None and field in extra_state:
             extra_state[field] = None
