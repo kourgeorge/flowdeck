@@ -345,6 +345,106 @@ def test_mission_control_batch_runs_automatically_with_bounded_concurrency(runti
     assert rt.service.running_analyses == {}
 
 
+def _mission_control_api(rt, monkeypatch, tickers):
+    from services import admin_service
+    monkeypatch.setattr(admin_service, "load_mission_control_entries", lambda: [{"ticker": t} for t in tickers])
+    return make_api(rt, monkeypatch)
+
+
+def _executions_for(rt, ticker):
+    with rt.sessions() as db:
+        return {row.id: row.status for row in db.query(Execution).filter_by(subject_id=ticker).all()}
+
+
+def test_mission_control_run_reports_already_running_without_new_execution(runtime, monkeypatch):
+    rt = runtime
+    entered, release = rt.block("AAPL")
+    client = _mission_control_api(rt, monkeypatch, ["AAPL"])
+    first = client.post("/api/admin/mission-control/run", json={"tickers": ["AAPL"]}).json()
+    assert entered.wait(5)
+    first_id = first["triggered"][0]["analysis_run_id"]
+    # The race branch would give the same response, so prove the early check answered it.
+    started = []
+    monkeypatch.setattr(rt.service, "start_analysis", lambda **kw: started.append(kw) or (None, False))
+
+    second = client.post("/api/admin/mission-control/run", json={"tickers": ["AAPL"]})
+    assert second.status_code == 200, second.text
+    body = second.json()
+    assert body["already_running"] == [{"ticker": "AAPL", "analysis_run_id": first_id}]
+    assert body["triggered"] == [] and body["failed"] == []
+    assert started == []
+    assert list(_executions_for(rt, "AAPL")) == [first_id]
+    release.set()
+
+
+def test_mission_control_run_skips_todays_full_report_unless_forced(runtime, monkeypatch):
+    rt = runtime
+    client = _mission_control_api(rt, monkeypatch, ["AAPL"])
+    done = client.post("/api/admin/mission-control/run", json={"tickers": ["AAPL"]}).json()
+    # Wait for the run to finish, then give the service a fresh executor for the next calls.
+    rt.executor.shutdown(wait=True)
+    assert rt.execution(done["triggered"][0]["analysis_run_id"])[0] == "completed"
+    second_executor = AnalysisExecutor(max_workers=1)
+    rt.service._executor = second_executor
+    try:
+        skipped = client.post("/api/admin/mission-control/run", json={"tickers": ["AAPL"]}).json()
+        assert skipped["skipped_existing"] == ["AAPL"] and skipped["triggered"] == []
+        assert len(_executions_for(rt, "AAPL")) == 1
+
+        forced = client.post("/api/admin/mission-control/run", json={"tickers": ["AAPL"], "force": True}).json()
+        assert forced["skipped_existing"] == []
+        assert [item["ticker"] for item in forced["triggered"]] == ["AAPL"]
+    finally:
+        second_executor.shutdown(wait=True)
+    assert rt.execution(forced["triggered"][0]["analysis_run_id"])[0] == "completed"
+
+
+def test_mission_control_run_losing_race_deletes_only_its_own_execution(runtime, monkeypatch):
+    rt = runtime
+    # The rival run must appear after the endpoint's "already running" check, i.e. while
+    # start_analysis runs; a row created before the POST is caught by that earlier check.
+    calls = []
+    def start(**kw):
+        calls.append(kw["analysis_run_id"])
+        return rt.record("AAPL"), True
+    monkeypatch.setattr(rt.service, "start_analysis", start)
+    response = _mission_control_api(rt, monkeypatch, ["AAPL"]).post(
+        "/api/admin/mission-control/run", json={"tickers": ["AAPL"]})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    (own_id,) = calls
+    other_id = body["already_running"][0]["analysis_run_id"]
+    assert body["already_running"] == [{"ticker": "AAPL", "analysis_run_id": other_id}]
+    assert other_id != own_id and body["triggered"] == []
+    assert _executions_for(rt, "AAPL") == {other_id: "running"}
+
+
+def test_mission_control_run_failed_start_marks_row_failed_and_allows_retry(runtime, monkeypatch):
+    rt = runtime
+    real_start = rt.service.start_analysis
+    fail = {"on": True}
+    def start(**kw):
+        if fail["on"]:
+            raise RuntimeError("synthetic start failure")
+        return real_start(**kw)
+    monkeypatch.setattr(rt.service, "start_analysis", start)
+    client = _mission_control_api(rt, monkeypatch, ["AAPL"])
+
+    body = client.post("/api/admin/mission-control/run", json={"tickers": ["AAPL"]}).json()
+    assert body["failed"] == [{"ticker": "AAPL", "error": "synthetic start failure"}]
+    assert body["triggered"] == []
+    (failed_id, status), = _executions_for(rt, "AAPL").items()
+    assert status == "failed"
+    assert rt.execution(failed_id)[1] == "synthetic start failure"
+
+    fail["on"] = False
+    retry = client.post("/api/admin/mission-control/run", json={"tickers": ["AAPL"]}).json()
+    assert retry["already_running"] == [] and retry["failed"] == []
+    assert [item["ticker"] for item in retry["triggered"]] == ["AAPL"]
+    rt.executor.shutdown(wait=True)
+    assert rt.execution(retry["triggered"][0]["analysis_run_id"])[0] == "completed"
+
+
 def test_graph_close_closes_owned_http_client_once():
     from ai_engine.tradingagents.graph.trading_graph import TradingAgentsGraph
     graph = TradingAgentsGraph.__new__(TradingAgentsGraph)
