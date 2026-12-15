@@ -4,7 +4,7 @@ The route used to swallow any parse error and accept any analysis_date, so a
 typo started every major ticker's paid analysis under a nonsense date, broken
 JSON silently meant "today", and a JSON list crashed with a 500.
 """
-from datetime import datetime
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
@@ -89,7 +89,9 @@ def test_empty_body_or_empty_object_means_today(ctx, body):
 
 def test_valid_date_is_used(ctx):
     client, headers, calls = ctx
-    response = client.post(SYNC, headers=headers, json={'analysis_date': '2026-12-08'})
+    # A fixed date would answer 422: analysis_date must be today in UTC.
+    today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    response = client.post(SYNC, headers=headers, json={'analysis_date': today})
     assert response.status_code == 200, response.text
-    assert response.json() == {'date': '2026-12-08', 'triggered': ['AAPL'], 'skipped': []}
-    assert calls == [('lookup', '2026-12-08'), ('background', '2026-12-08')]
+    assert response.json() == {'date': today, 'triggered': ['AAPL'], 'skipped': []}
+    assert calls == [('lookup', today), ('background', today)]
