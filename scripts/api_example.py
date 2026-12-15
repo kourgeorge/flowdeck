@@ -7,7 +7,10 @@ Shows both:
   - Authenticated access (signed-up users with JWT token)
 
 Usage:
-  python scripts/api_example.py [--base-url http://localhost:8002] [--no-register]
+  python scripts/api_example.py [--base-url http://localhost:8002] [--no-register] [--start]
+
+  --start really starts an AI analysis (costs 200 tokens); without it the
+  start request is only printed.
 
 Requires the backend to be running (e.g. python run.py or uvicorn backend.main:app --port 8002).
 """
@@ -24,7 +27,29 @@ except ImportError:
     sys.exit(1)
 
 
-def main():
+# No analysis_date: leaving it out means today (UTC). The server only accepts
+# today +/- one day, so any date written here would start answering 422 soon.
+START_REQUEST = {"ticker": "AAPL"}
+
+
+def start_analysis_step(session, base, start=False):
+    """Show the analysis start request; only send it when start is True.
+
+    A run costs 200 tokens, so running this demo must not spend them unless
+    the user asked for it with --start.
+    """
+    print("\n[POST /api/analyses/start] (costs 200 tokens)")
+    print(f"  Request body: {json.dumps(START_REQUEST)}")
+    if not start:
+        print("  Dry run: request not sent. Pass --start to really start it (costs 200 tokens).")
+        return None
+    r = session.post(f"{base}/api/analyses/start", json=START_REQUEST)
+    print(f"  Status: {r.status_code}")
+    print(f"  Body:   {r.json()}")
+    return r
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description="Flowdeck API access examples")
     parser.add_argument(
         "--base-url",
@@ -46,7 +71,12 @@ def main():
         default="demo123456",
         help="Password for register/login (default: demo123456)",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--start",
+        action="store_true",
+        help="Really start an AI analysis for AAPL (costs 200 tokens). Without it the request is only printed.",
+    )
+    args = parser.parse_args(argv)
 
     base = args.base_url.rstrip("/")
     session = requests.Session()
@@ -217,18 +247,7 @@ def main():
     else:
         print(f"  Body:   {r.json()}")
 
-    # Start analysis (auth required, costs 200 tokens)
-    print("\n[POST /api/analyses/start] (dry-run: only shows request, does not actually start)")
-    print("  Request body: {\"ticker\": \"AAPL\", \"analysis_date\": \"2025-02-14\"}")
-    r = session.post(
-        f"{base}/api/analyses/start",
-        json={"ticker": "AAPL", "analysis_date": "2025-02-14"},
-    )
-    print(f"  Status: {r.status_code}")
-    if r.ok:
-        print(f"  Body:   {r.json()}")
-    else:
-        print(f"  Body:   {r.json()}")
+    start_analysis_step(session, base, start=args.start)
 
     # -------------------------------------------------------------------------
     # Summary
