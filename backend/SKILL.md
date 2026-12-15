@@ -855,11 +855,13 @@ Content-Type: application/json
 
 {
   "ticker": "AAPL",
-  "analysis_date": "2026-12-15",
   "analysts": ["market", "social", "fundamentals", "technical", "sec", "valuation"],
   "research_depth": 2
 }
 ```
+
+Leave out `analysis_date` to mean today (UTC). The example has no date on purpose: any fixed date in it
+would be refused with 422 a day or two later.
 
 | Field | Required | Description |
 |-------|----------|-------------|
@@ -876,7 +878,7 @@ Each analyst maps to one report key: `market` → `market_report`, `social` → 
 If an analysis for that ticker+date is already running, the API returns its `analysis_run_id` with
 `"existing": true` and the 200 tokens are refunded.
 
-Response (200):
+Response (200), example only; `date` is the day the run was started for (today in UTC):
 ```json
 {"analysis_run_id": 123, "ticker": "AAPL", "date": "2026-12-15", "existing": false}
 ```
