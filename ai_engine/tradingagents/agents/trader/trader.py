@@ -187,11 +187,34 @@ def _tps_sanity_warnings(plan: "TpsPlan", current_price: Optional[float]) -> Lis
         return warnings
     try:
         side = plan.side
-        entry = _leading_float(plan.entry.near) if plan.entry else None
-        stop = plan.risk.stop if plan.risk else None
-        tp1 = _leading_float(plan.take_profit.tp1) if plan.take_profit else None
+        entry = to_positive_price(_leading_float(plan.entry.near)) if plan.entry else None
+        raw_stop = plan.risk.stop if plan.risk else None
+        raw_tp1 = plan.take_profit.tp1 if plan.take_profit else None
     except Exception:
         return warnings
+
+    # A NaN stop used to pass every check (any comparison with NaN is False), and a 0 or
+    # negative level is not something a broker can act on.
+    stop = to_positive_price(raw_stop)
+    if raw_stop is not None and stop is None:
+        warnings.append(f"stop is not a positive price ({raw_stop!r})")
+    tp1 = None
+    if raw_tp1 is not None and str(raw_tp1).strip():
+        tp1 = to_positive_price(_leading_float(raw_tp1))
+        if tp1 is None:
+            warnings.append(f"take-profit tp1 is not a positive price ({raw_tp1!r})")
+
+    # An entry like "at market" has no number, which used to skip every direction check
+    # (a long with stop 500 / tp1 20 at a price of 150 was published). Such an entry fills
+    # at the live price, so check against that; with no live price there is nothing to
+    # check against, so refuse rather than guess.
+    entry_is_live_price = False
+    if entry is None:
+        if current_price:
+            entry = current_price
+            entry_is_live_price = True
+        else:
+            warnings.append("entry has no price level")
 
     # Internal coherence (independent of the current price).
     if side == "long":
@@ -206,7 +229,7 @@ def _tps_sanity_warnings(plan: "TpsPlan", current_price: Optional[float]) -> Lis
             warnings.append(f"short take-profit tp1 {tp1:g} is not below entry {entry:g}")
 
     # Detached-from-reality check (only a very large gap — normal pullbacks are fine).
-    if current_price and entry is not None:
+    if current_price and entry is not None and not entry_is_live_price:
         deviation = abs(entry - current_price) / current_price
         if deviation > _STALE_ENTRY_DEVIATION:
             warnings.append(

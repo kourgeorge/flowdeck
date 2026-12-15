@@ -143,3 +143,64 @@ def test_incoherent_long_plan_is_withheld_with_both_reasons(monkeypatch):
     assert len(extra["tps_sanity_warnings"]) == 2
     # The narrative the LLM wrote is kept; only the plan is held back.
     assert report.startswith("Buy on strength with a tight stop.")
+
+
+def test_text_entry_with_backwards_levels_is_checked_against_live_price(monkeypatch):
+    # "at market" has no number, so the checks used to be skipped and this plan
+    # (stop far above the price, target far below) was published.
+    out, _ = _run(
+        monkeypatch,
+        _output(entry="at market", stop=500.0, tp1="20 sell 50%"),
+        quote={"current_price": 150.0, "currency": "USD"},
+    )
+    assert not out["trader_tps_plan"]
+    report = out["trader_investment_plan"]
+    assert "Trade plan withheld:" in report
+    assert "long stop 500 is not below entry 150" in report
+    assert "long take-profit tp1 20 is not above entry 150" in report
+    assert _step_extra(out)["tps_withheld_reason"]
+
+
+def test_text_entry_with_sane_levels_is_published(monkeypatch):
+    out, _ = _run(
+        monkeypatch,
+        _output(entry="at market", stop=140.0, tp1="165 sell 50%"),
+        quote={"current_price": 150.0, "currency": "USD"},
+    )
+    plan = json.loads(out["trader_tps_plan"])
+    assert plan["entry"]["near"] == "at market"
+    assert "withheld" not in out["trader_investment_plan"].lower()
+    assert _step_extra(out)["tps_sanity_warnings"] is None
+
+
+@pytest.mark.parametrize("stop", [math.nan, 0.0, -10.0, math.inf], ids=["nan", "zero", "negative", "inf"])
+def test_unusable_stop_is_withheld(monkeypatch, stop):
+    out, _ = _run(
+        monkeypatch,
+        _output(entry=150.0, stop=stop),
+        quote={"current_price": 151.0, "currency": "USD"},
+    )
+    assert not out["trader_tps_plan"]
+    assert "stop is not a positive price" in out["trader_investment_plan"]
+
+
+def test_unusable_tp1_is_withheld(monkeypatch):
+    out, _ = _run(
+        monkeypatch,
+        _output(entry=150.0, stop=140.0, tp1="0 sell 50%"),
+        quote={"current_price": 151.0, "currency": "USD"},
+    )
+    assert not out["trader_tps_plan"]
+    assert "take-profit tp1 is not a positive price" in out["trader_investment_plan"]
+
+
+def test_text_entry_without_live_price_is_withheld(monkeypatch):
+    out, _ = _run(
+        monkeypatch,
+        _output(entry="at market", stop=140.0, tp1="165 sell 50%"),
+        quote_error=RuntimeError("info service down"),
+    )
+    assert not out["trader_tps_plan"]
+    report = out["trader_investment_plan"]
+    assert "no live price" in report
+    assert "entry has no price level" in report
