@@ -21,3 +21,19 @@ def test_live_limits_are_documented():
     assert "fixed short text" in section
     assert "Tool called." in section and "is reasoning" in section
     assert "/status" in section
+
+
+def test_rate_limits_are_documented():
+    from routers import contact
+    from services import login_limiter
+
+    text = api_docs.API_DESCRIPTION
+    assert "No published rate limits" not in text
+    row = next(l for l in text.splitlines() if l.startswith("| 429"))
+    assert login_limiter.LOCKED_MESSAGE in row
+    assert "Too many messages sent" in row
+    assert f"{login_limiter.MAX_FAILURES_PER_EMAIL} failed tries per email" in text
+    assert f"{login_limiter.MAX_FAILURES_PER_IP} per IP" in text
+    assert f"in {login_limiter.WINDOW_SECONDS // 60} minutes" in text
+    assert "Retry-After" in text and "even the right password is refused" in text
+    assert f"{contact.RATE_LIMIT_MAX} messages per IP" in text

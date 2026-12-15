@@ -16,6 +16,11 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
 
 from auth import get_current_admin_user, get_current_user, get_current_user_optional
+from routers.contact import RATE_LIMIT_MAX as CONTACT_MAX, RATE_LIMIT_WINDOW_SECONDS as CONTACT_WINDOW
+from services import login_limiter
+
+# The contact form's 429 text is inline in routers/contact.py, so it is copied here.
+CONTACT_LOCKED_MESSAGE = "Too many messages sent. Please wait a few minutes and try again."
 
 # Mirrors SKILL.md's frontmatter `version` -- SKILL.md is not read at import time
 # (that would crash the container if it's ever missing, per the Docker bug this
@@ -88,6 +93,22 @@ def is_valid_ticker(ticker: str) -> bool:
     """True when the whole (already upper-cased) string matches TICKER_PATTERN."""
     return TICKER_RE.fullmatch(ticker) is not None
 
+
+_QUOTED_LOGIN_LOCK = '"' + login_limiter.LOCKED_MESSAGE + '"'
+_QUOTED_CONTACT_LOCK = '"' + CONTACT_LOCKED_MESSAGE + '"'
+
+RATE_LIMITS_TEXT = (
+    "Normal API calls have no per-request limit. Your spending is capped by your token balance "
+    "instead (see above).\n\n"
+    "Two routes do limit repeated requests:\n\n"
+    f"- `POST /api/auth/login` allows {login_limiter.MAX_FAILURES_PER_EMAIL} failed tries per email "
+    f"or {login_limiter.MAX_FAILURES_PER_IP} per IP address in {login_limiter.WINDOW_SECONDS // 60} "
+    "minutes. After that it returns `429` with a `Retry-After` header (seconds to wait). While "
+    "locked, even the right password is refused.\n"
+    f"- `POST /api/contact` allows {CONTACT_MAX} messages per IP address every "
+    f"{CONTACT_WINDOW // 60} minutes, then returns `429`.\n\n"
+    "Still back off on 5xx rather than assuming a specific ceiling."
+)
 
 API_DESCRIPTION = """
 Flowdeck is an AI-powered ticker analysis platform for agents. This reference covers every
@@ -184,7 +205,7 @@ is insufficient.
 
 ## Rate limits
 
-No published rate limits exist today. Back off on 5xx rather than assuming a specific ceiling.
+""" + RATE_LIMITS_TEXT + """
 
 ## Errors
 
@@ -197,6 +218,7 @@ No published rate limits exist today. Back off on 5xx rather than assuming a spe
 | 403 | Signed-in session required (API key used on a session-only route) | `"This action needs a signed-in session. ..."` |
 | 404 | Ticker or resource not found | `"Ticker 'ZZZZ' not found. Check the symbol and try again."` |
 | 422 | Invalid input | `"Invalid ticker symbol: '<SCRIPT>'"` or `"At most 100 tickers per request"` -- the `tickers=` list on `/api/tickers/widgets`, `/api/tickers/event-summaries` and `/api/tickers/events-batch` takes at most 100 symbols after removing blanks and repeats, each matching `""" + TICKER_PATTERN + """` (case-insensitive); send larger lists in chunks of 100 |
+| 429 | Too many tries (login lock or contact form limit); wait `Retry-After` seconds | `""" + _QUOTED_LOGIN_LOCK + """` (login) or `""" + _QUOTED_CONTACT_LOCK + """` (contact) |
 | 500 | Server-side failure | e.g. analysis pipeline failed to start |
 | 503 | Upstream data source unavailable, so it is **not** a "not found" or "no data"; retry after `Retry-After` seconds. Either the market data provider is down (we could not check the ticker or fetch its data, e.g. fundamentals, financial statements, financial charts, analyst recommendations, insider transactions, company profile, extended info, fund info, company officers, similar tickers, price history from `/api/data/ticker-data/{ticker}` and `/api/data/historical/{ticker}`, technical indicators from `/api/data/indicators/{ticker}`, market movers from `/api/data/market-movers`, the market overview from `/api/data/market-overview` and `/api/data/market-overview/section` when no price at all came back), or every global news source failed (`/api/data/global-news`; a source that answers with no matching articles is still a 200), or Polymarket is down (`/api/polymarket/markets/relevant/{ticker}`, `/markets/trending`, `/market/{market_id}` and `/market/{market_id}/history`; there a 404 still means the market ID is unknown), or SEC EDGAR is down (`/api/data/edgar-filings/{ticker}` and `/api/data/edgar-filing-content/{ticker}`; a ticker that really is not an SEC filer still answers 200 with `error: "Ticker not found in SEC EDGAR"`), or Reddit is down (`/api/data/reddit-company-social/{ticker}`; the Reddit keys are missing or every subreddit failed; subreddits that answer with no posts still give a 200 with empty data) | `"Market data provider unavailable, try again shortly"`, `"Global news is temporarily unavailable, try again shortly"`, `"Polymarket data temporarily unavailable"`, `"SEC EDGAR temporarily unavailable, try again shortly"` or `"Reddit is temporarily unavailable, try again shortly"` |
 | 504 | Upstream section timed out | retry with a smaller `limit` or a shorter `range` |
