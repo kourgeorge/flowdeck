@@ -16,11 +16,12 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
 
 from auth import get_current_admin_user, get_current_user, get_current_user_optional
-from routers.contact import RATE_LIMIT_MAX as CONTACT_MAX, RATE_LIMIT_WINDOW_SECONDS as CONTACT_WINDOW
+from routers.contact import (
+    RATE_LIMIT_MAX as CONTACT_MAX,
+    RATE_LIMIT_WINDOW_SECONDS as CONTACT_WINDOW,
+    RATE_LIMITED_MESSAGE as CONTACT_LOCKED_MESSAGE,
+)
 from services import login_limiter
-
-# The contact form's 429 text is inline in routers/contact.py, so it is copied here.
-CONTACT_LOCKED_MESSAGE = "Too many messages sent. Please wait a few minutes and try again."
 
 # Mirrors SKILL.md's frontmatter `version` -- SKILL.md is not read at import time
 # (that would crash the container if it's ever missing, per the Docker bug this

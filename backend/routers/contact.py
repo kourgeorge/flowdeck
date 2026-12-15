@@ -3,7 +3,6 @@
 import logging
 import threading
 import time
-from collections import deque
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -17,6 +16,7 @@ from services.email_service import (
     UNKNOWN,
     deliver_contact_form_email,
 )
+from services.rate_window import SlidingWindow, client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +66,13 @@ RATE_LIMIT_WINDOW_SECONDS = 600
 # addresses can't grow this dict without limit.
 _RATE_LIMIT_MAX_KEYS = 10_000
 
-_hits: dict[str, deque[float]] = {}
+# Also shown in the public API docs (api_docs.py imports it).
+RATE_LIMITED_MESSAGE = "Too many messages sent. Please wait a few minutes and try again."
+
+# Indirection so tests can move the clock without sleeping.
+_clock = time.monotonic
+
+_hits = SlidingWindow(RATE_LIMIT_WINDOW_SECONDS, _RATE_LIMIT_MAX_KEYS, clock=lambda: _clock())
 _hits_lock = threading.Lock()
 
 
@@ -76,34 +82,12 @@ def reset_rate_limit() -> None:
         _hits.clear()
 
 
-def client_ip(request: Request) -> str:
-    """Client address for rate limits; shared with the login limiter."""
-    # We use the socket peer address and deliberately ignore X-Forwarded-For:
-    # nothing in the app trusts that header, and port 8002 is also published
-    # directly in docker/compose.yml, so a caller could set it to any value and
-    # dodge the limit. uvicorn only rewrites client.host from proxy headers
-    # when the peer is in --forwarded-allow-ips.
-    return request.client.host if request.client else "unknown"
-
-
 def _check_rate_limit(ip: str) -> bool:
     """Record a hit for `ip`; return False if it is over the limit."""
-    now = time.monotonic()
-    cutoff = now - RATE_LIMIT_WINDOW_SECONDS
     with _hits_lock:
-        if ip not in _hits and len(_hits) >= _RATE_LIMIT_MAX_KEYS:
-            # Drop IPs whose hits have all expired; if still full, drop the
-            # oldest-inserted entries rather than refuse everyone.
-            for key in [k for k, q in _hits.items() if not q or q[-1] <= cutoff]:
-                del _hits[key]
-            while len(_hits) >= _RATE_LIMIT_MAX_KEYS:
-                del _hits[next(iter(_hits))]
-        q = _hits.setdefault(ip, deque())
-        while q and q[0] <= cutoff:
-            q.popleft()
-        if len(q) >= RATE_LIMIT_MAX:
+        if _hits.count(ip) >= RATE_LIMIT_MAX:
             return False
-        q.append(now)
+        _hits.add(ip)
         return True
 
 
@@ -116,7 +100,7 @@ def submit_contact(req: ContactRequest, request: Request):
     if not _check_rate_limit(client_ip(request)):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many messages sent. Please wait a few minutes and try again.",
+            detail=RATE_LIMITED_MESSAGE,
             headers={"Retry-After": str(RATE_LIMIT_WINDOW_SECONDS)},
         )
     try:
