@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
@@ -39,8 +40,13 @@ _ENABLED = (os.getenv("NEWS_FETCH_FULL_TEXT", "1").strip().lower() not in ("0", 
 _MAX_ARTICLES = int(os.getenv("NEWS_FETCH_MAX_ARTICLES", "10"))
 # Parallel fetches.
 _MAX_WORKERS = int(os.getenv("NEWS_FETCH_MAX_WORKERS", "6"))
-# Per-request timeout (seconds), connect + read.
+# Total time limit per article (seconds), from request start to last byte.
+# Also passed to httpx, but httpx's timeout is per read, so it alone never
+# trips on a server trickling one byte at a time; we check elapsed time too.
 _TIMEOUT = float(os.getenv("NEWS_FETCH_TIMEOUT", "6"))
+# Largest body we will read. Article pages are well under this; anything
+# bigger is not worth the memory and only slows the enrichment step.
+_MAX_BYTES = int(os.getenv("NEWS_FETCH_MAX_BYTES", str(2 * 1024 * 1024)))
 # Truncate extracted text to protect the LLM context / token budget.
 _MAX_CHARS = int(os.getenv("NEWS_FETCH_MAX_CHARS", "4000"))
 
@@ -88,10 +94,15 @@ def fetch_article_text(
     url: str,
     timeout: float = _TIMEOUT,
     max_chars: int = _MAX_CHARS,
+    max_bytes: int = _MAX_BYTES,
 ) -> Optional[str]:
     """
     Fetch a single article URL and return its extracted body text (truncated),
     or None on any failure. Never raises.
+
+    Gives up (returns None) once ``timeout`` seconds have passed since the
+    start or the body grows past ``max_bytes``; a partial page is dropped
+    rather than extracted, since half an article reads like a whole one.
     """
     if not url or not isinstance(url, str):
         return None
@@ -101,13 +112,29 @@ def fetch_article_text(
     if httpx is None:
         return None
     try:
-        resp = httpx.get(url, headers=_HEADERS, timeout=timeout, follow_redirects=True)
-        if resp.status_code != 200:
-            return None
-        ctype = resp.headers.get("Content-Type", "")
-        if "html" not in ctype.lower():
-            return None
-        text = _extract_text(resp.text, url)
+        deadline = time.monotonic() + timeout
+        with httpx.stream(
+            "GET", url, headers=_HEADERS, timeout=timeout, follow_redirects=True
+        ) as resp:
+            if resp.status_code != 200:
+                return None
+            ctype = resp.headers.get("Content-Type", "")
+            if "html" not in ctype.lower():
+                return None
+            declared = resp.headers.get("Content-Length")
+            if declared and declared.strip().isdigit() and int(declared) > max_bytes:
+                return None
+            buf = bytearray()
+            for chunk in resp.iter_bytes():
+                buf.extend(chunk)
+                if len(buf) > max_bytes:
+                    logger.debug("Article fetch over %d bytes for %s", max_bytes, url)
+                    return None
+                if time.monotonic() > deadline:
+                    logger.debug("Article fetch over %.1fs for %s", timeout, url)
+                    return None
+            html = bytes(buf).decode(resp.encoding or "utf-8", errors="replace")
+        text = _extract_text(html, url)
         if not text:
             return None
         return text[:max_chars]
