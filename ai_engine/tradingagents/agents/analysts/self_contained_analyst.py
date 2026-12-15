@@ -81,7 +81,6 @@ def _valuation_unavailable_reason(snapshot: Any) -> str:
 # then leaves the distribution and scenario interpretation empty. Models still fill
 # these with plausible numbers (the prompt used to call them REQUIRED floats), so
 # the prompt alone is not enough: refuse to show a number the tool would not compute.
-_TOOL_NULL_FIELDS = ("fair_value_bear", "fair_value_bull")
 # The Research Manager turns these into return scenarios and price levels (T-450), so
 # a misquoted copy flips the sign of a return (LiteLLM/GPT-6 ignores the schema and
 # retypes them freely). The calculator's value always wins, None included.
@@ -114,18 +113,12 @@ def _enforce_tool_na_scenarios(extra_state: Dict[str, Any], snapshot: Any) -> Di
     """
     if not isinstance(snapshot, dict):
         return extra_state
-    for field in _TOOL_FIGURE_FIELDS:
+    for field in _TOOL_FIGURE_FIELDS + _TOOL_WHOLE_FIELDS + _TOOL_JUDGEMENT_FIELDS:
         if field in snapshot and field in extra_state:
             extra_state[field] = _json_safe(snapshot[field])
-    for field in _TOOL_NULL_FIELDS:
-        if field in snapshot and snapshot[field] is None and field in extra_state:
-            extra_state[field] = None
     for field in _TOOL_EMPTY_DICT_FIELDS:
         if field in snapshot and not snapshot[field] and field in extra_state:
             extra_state[field] = {}
-    for field in _TOOL_WHOLE_FIELDS + _TOOL_JUDGEMENT_FIELDS:
-        if field in snapshot and field in extra_state:
-            extra_state[field] = _json_safe(snapshot[field])
     for field in _TOOL_METHOD_FIELDS:
         if field not in snapshot or field not in extra_state:
             continue
