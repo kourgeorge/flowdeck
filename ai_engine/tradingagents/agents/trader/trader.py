@@ -187,7 +187,8 @@ def _tps_sanity_warnings(plan: "TpsPlan", current_price: Optional[float]) -> Lis
         return warnings
     try:
         side = plan.side
-        entry = to_positive_price(_leading_float(plan.entry.near)) if plan.entry else None
+        raw_entry = plan.entry.near if plan.entry else None
+        entry_number = _leading_float(raw_entry)
         raw_stop = plan.risk.stop if plan.risk else None
         raw_tp1 = plan.take_profit.tp1 if plan.take_profit else None
     except Exception:
@@ -208,8 +209,14 @@ def _tps_sanity_warnings(plan: "TpsPlan", current_price: Optional[float]) -> Lis
     # (a long with stop 500 / tp1 20 at a price of 150 was published). Such an entry fills
     # at the live price, so check against that; with no live price there is nothing to
     # check against, so refuse rather than guess.
+    # Only an entry with no number at all means "at the live price"; an entry of 0 or
+    # "-150" is a broken level, not a market order, so it must not be swapped for the
+    # live price (that would publish it with entry.near = 0).
     entry_is_live_price = False
-    if entry is None:
+    entry = to_positive_price(entry_number)
+    if entry_number is not None and entry is None:
+        warnings.append(f"entry is not a positive price ({raw_entry!r})")
+    elif entry is None:
         if current_price:
             entry = current_price
             entry_is_live_price = True

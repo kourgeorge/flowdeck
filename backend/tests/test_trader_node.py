@@ -204,3 +204,16 @@ def test_text_entry_without_live_price_is_withheld(monkeypatch):
     report = out["trader_investment_plan"]
     assert "no live price" in report
     assert "entry has no price level" in report
+
+
+@pytest.mark.parametrize("entry", ["0", 0.0, "-150"], ids=["zero-text", "zero", "negative"])
+def test_zero_or_negative_entry_is_not_replaced_by_live_price(monkeypatch, entry):
+    # Only an entry with no number means "at market"; a 0 or negative entry is a broken
+    # level and must stay withheld even when a live price is available.
+    out, _ = _run(
+        monkeypatch,
+        _output(entry=entry, stop=140.0, tp1="165 sell 50%"),
+        quote={"current_price": 150.0, "currency": "USD"},
+    )
+    assert not out["trader_tps_plan"]
+    assert "entry is not a positive price" in out["trader_investment_plan"]
