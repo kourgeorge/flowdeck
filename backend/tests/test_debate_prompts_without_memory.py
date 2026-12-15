@@ -1,6 +1,6 @@
 """Exact prompts the researchers, Research Manager and Trader send in production.
 
-Each of these nodes used to take a FinancialSituationMemory, but nothing ever wrote to
+Each of these nodes used to take a per-agent vector memory, but nothing ever wrote to
 it, so get_memories always returned [] and every prompt carried the literal "No past
 memories found.". The memory was removed (T-418) because building five of them per
 analysis was slow and could fail on a missing embedding config. These prompts were

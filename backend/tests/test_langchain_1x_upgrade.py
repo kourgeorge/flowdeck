@@ -94,7 +94,7 @@ def test_trading_graph_compiles_with_all_analysts(openai_compatible_llms, parall
     from ai_engine.tradingagents.graph.setup import GraphSetup
 
     llm = openai_compatible_llms["openai"]
-    setup = GraphSetup(llm, llm, None, None, None, None, None, ConditionalLogic(max_debate_rounds=1))
+    setup = GraphSetup(llm, llm, ConditionalLogic(max_debate_rounds=1))
     graph = setup.setup_graph(
         ["market", "social", "fundamentals", "technical", "sec", "valuation"],
         parallel_analysts=parallel,
