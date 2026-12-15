@@ -93,7 +93,7 @@ sequenceDiagram
     Frontend->>Frontend: Render PredictionMarketWidget
     
     User->>Frontend: Request AI Analysis
-    Frontend->>Backend: POST /api/analysis/generate
+    Frontend->>Backend: POST /api/analyses/start
     Backend->>AIAgent: Analyze AAPL
     AIAgent->>DataflowModule: get_prediction_market_sentiment(AAPL)
     DataflowModule-->>AIAgent: Sentiment data

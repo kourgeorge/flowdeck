@@ -7,7 +7,6 @@ graph TB
     subgraph "Frontend"
         UI[Chat UI]
         History[History Sidebar]
-        Export[Export Feature]
     end
     
     subgraph "API Layer"
@@ -23,7 +22,7 @@ graph TB
     
     subgraph "AI Engine"
         Agent[FlowDeck Agent]
-        Tools[17 Tools]
+        Tools[20 tools + 4 user tools]
         ToolNode[Tool Node]
     end
     
@@ -36,7 +35,6 @@ graph TB
     
     UI --> ChatRouter
     History --> HistoryRouter
-    Export --> HistoryRouter
     
     ChatRouter --> ChatService
     HistoryRouter --> SessionMgr
@@ -181,17 +179,12 @@ graph LR
     subgraph "Operations"
         List[List Sessions]
         Load[Load History]
-        Update[Update Title]
-        Export[Export Data]
     end
     
     Active --> List
     Active --> Load
-    Active --> Update
-    Active --> Export
     Archive --> List
     Archive --> Load
-    Archive --> Export
 ```
 
 ## Tool Call Logging Architecture
@@ -250,9 +243,8 @@ graph TB
         ListSessions[GET /api/chat/sessions]
         GetSession[GET /api/chat/sessions/:id]
         CreateSession[POST /api/chat/sessions]
-        UpdateSession[PUT /api/chat/sessions/:id]
         DeleteSession[DELETE /api/chat/sessions/:id]
-        ExportSession[GET /api/chat/sessions/:id/export]
+        TurnStatus[GET /api/chat/turns/:id]
     end
     
     subgraph "Response Models"

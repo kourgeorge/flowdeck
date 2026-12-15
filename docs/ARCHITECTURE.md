@@ -218,7 +218,11 @@ The primary conversational agent that serves the `/api/chat/*` endpoints. Implem
 
 **Tools** (`ai_engine/agent/tools/`) available to the ReAct loop and skills:
 
-`StockQuote`, `StockData`, `HistoricalPrices`, `MultiHistoricalPrices`, `Indicators`, `Fundamentals`, `BalanceSheet`, `Cashflow`, `IncomeStatement`, `AnalystRecommendations`, `News`, `GlobalNews`, `RedditCompanySocial`, `InsiderTransactions`, `Events`, `PlatformReports`, `HistoricalReportDates`, `WebSearch`
+The chat graph gets its tools from `get_all_lc_tools` in [`lc_tools.py`](../ai_engine/agent/lc_tools.py). These are always available:
+
+`get_ticker_quote`, `get_ticker_data`, `get_historical_prices`, `get_multi_historical_prices`, `get_indicators`, `get_specific_indicator`, `get_daily_market_movers`, `get_fundamentals`, `get_analysts_recommendation`, `get_income_statement`, `get_balance_sheet`, `get_cashflow`, `get_platform_reports`, `get_historical_report_dates`, `get_events`, `get_news`, `get_global_news`, `get_reddit_company_social`, `get_insider_transactions`, `web_search`
+
+Only for logged-in users: `get_user_context`, `get_user_subscriptions`, `get_portfolio_overview`, `update_user_memory` (saves a note to the user's AI memory).
 
 ---
 
