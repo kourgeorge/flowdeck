@@ -259,3 +259,28 @@ def test_subscribe_documents_limit_409_and_bad_ticker_400():
 
     assert _public_example("/api/subscriptions", "409") == {"detail": SUBSCRIPTION_LIMIT_MESSAGE}
     assert "detail" in _public_example("/api/subscriptions", "400")
+
+
+def _request_body_examples(spec):
+    for path, ops in spec["paths"].items():
+        for method, op in ops.items():
+            if not isinstance(op, dict):
+                continue
+            for media in op.get("requestBody", {}).get("content", {}).values():
+                if "example" in media:
+                    yield path, method, media["example"]
+                for name, ex in media.get("examples", {}).items():
+                    yield path, f"{method} {name}", ex.get("value")
+
+
+def test_request_examples_have_no_stale_analysis_date():
+    """A fixed analysis_date in an example is refused one day later (today±1 rule, T-476)."""
+    from api_docs import build_public_openapi
+    from utils.dates import is_analysis_date_today, is_strict_iso_date
+
+    examples = list(_request_body_examples(build_public_openapi(main.app)))
+    assert any(p == "/api/analyses/start" for p, _, _ in examples)
+    for path, where, value in examples:
+        if isinstance(value, dict) and "analysis_date" in value:
+            d = value["analysis_date"]
+            assert is_strict_iso_date(d) and is_analysis_date_today(d), f"{path} {where}: {d}"

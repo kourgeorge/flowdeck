@@ -77,7 +77,7 @@ def test_start_accepts_today_and_one_day_either_side(ctx, offset):
 def test_start_without_date_means_today(ctx):
     r = ctx.client.post("/api/analyses/start", json={"ticker": "AAPL"})
     assert r.status_code == 200, r.text
-    assert r.json()["date"] == datetime.now().strftime("%Y-%m-%d")
+    assert r.json()["date"] == datetime.now(timezone.utc).date().isoformat()
     assert ctx.charges == ["AAPL"]
 
 
@@ -160,3 +160,25 @@ def test_standalone_date_defaults_to_today_utc():
 def test_standalone_accepts_today_and_one_day_either_side(offset):
     args = standalone.parse_args(_standalone_argv("--analysis-date", _day(offset)))
     assert args.analysis_date == _day(offset)
+
+
+class _ClockAheadOfUtc(datetime):
+    """23:30 UTC on 2026-12-16 on a server whose local clock already reads the 17th."""
+
+    @classmethod
+    def now(cls, tz=None):
+        utc = datetime(2026, 12, 16, 23, 30, tzinfo=timezone.utc)
+        if tz is None:
+            return datetime(2026, 12, 17, 1, 30)  # local time, e.g. UTC+2
+        return utc.astimezone(tz)
+
+
+def test_start_default_date_is_today_in_utc_not_local(ctx, monkeypatch):
+    import utils.dates
+
+    monkeypatch.setattr(utils.dates, "datetime", _ClockAheadOfUtc)
+    # The route used to read the local clock through its own datetime import.
+    monkeypatch.setattr(analyses, "datetime", _ClockAheadOfUtc, raising=False)
+    r = ctx.client.post("/api/analyses/start", json={"ticker": "AAPL"})
+    assert r.status_code == 200, r.text
+    assert ctx.service.start_analysis.call_args.kwargs["analysis_date"] == "2026-12-16"

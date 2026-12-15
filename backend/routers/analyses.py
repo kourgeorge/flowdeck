@@ -3,7 +3,6 @@
 import asyncio
 import json
 import logging
-from datetime import datetime
 from typing import Any, Dict, Optional, Union
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect, Query
@@ -15,7 +14,7 @@ from auth import get_current_user, get_current_admin_user, decode_token, token_i
 from database import get_db, SessionLocal
 from models.db_models import User as UserModel
 from routers._dates import is_strict_iso_date
-from utils.dates import ANALYSIS_DATE_NOT_TODAY, is_analysis_date_today
+from utils.dates import ANALYSIS_DATE_NOT_TODAY, is_analysis_date_today, today_utc_iso
 from routers._public_report import public_live_fields, viewer_is_admin
 from services.analysis_service import AnalysisService
 from services.analysis_executor import AnalysisQueueFull
@@ -73,10 +72,9 @@ START_ANALYSIS_REQUEST_BODY = {
             "examples": {
                 "minimal": {"summary": "Minimal request", "value": {"ticker": "AAPL"}},
                 "full": {
-                    "summary": "All fields set",
+                    "summary": "All fields set (analysis_date left out, which means today, UTC)",
                     "value": {
                         "ticker": "AAPL",
-                        "analysis_date": "2026-12-15",
                         "analysts": list(ALL_ANALYSTS),
                         "research_depth": 2,
                     },
@@ -342,7 +340,7 @@ def _validated_analysis_date(body: dict) -> str:
     The round-trip check rejects strptime's lenient forms like "2026-12-9",
     which would otherwise be stored as a second, differently-spelled date.
     """
-    analysis_date = body.get("analysis_date") or datetime.now().strftime("%Y-%m-%d")
+    analysis_date = body.get("analysis_date") or today_utc_iso()
     if not is_strict_iso_date(analysis_date):
         raise HTTPException(422, "analysis_date must be YYYY-MM-DD")
     # Shared with run_analysis_standalone.py; see is_analysis_date_today for why.

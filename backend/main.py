@@ -50,6 +50,7 @@ from routers.tokens import router as tokens_router
 from routers.polymarket import router as polymarket_router
 from api_docs import API_DESCRIPTION, API_CONTACT, API_LICENSE, API_VERSION, OPENAPI_TAGS, install_public_openapi
 from data_layer import init_data_gateway
+from utils.dates import today_utc_iso
 from data_layer.market import MarketDataLayer
 from data_layer.vendors.yf_session import close_yf_session
 from services.analysis_service import AnalysisService
@@ -157,7 +158,9 @@ async def lifespan(app: FastAPI):
             minute = int(parts[1]) if len(parts) > 1 else 0
 
             def _scheduled_sync_job():
-                analysis_date = datetime.now().strftime("%Y-%m-%d")
+                # UTC, like the start route's default, so a 23:30 UTC run on a
+                # server ahead of UTC isn't refused by is_analysis_date_today.
+                analysis_date = today_utc_iso()
                 run_sync_major_tickers_background(analysis_date, analysis_service)
 
             scheduler = BackgroundScheduler()
