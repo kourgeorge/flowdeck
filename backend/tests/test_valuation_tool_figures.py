@@ -2,8 +2,9 @@
 Since T-450 the Research Manager builds the return scenarios from the Valuation
 Analyst's saved fair values and current_discount_pct. Those used to be the model's
 copies, and a misquote (easy on LiteLLM/GPT-6, which ignores the schema) turned a
--20% return into +20%. These tests check the saved figures are the calculator's,
-while the model's text and valuation_score stay as the model wrote them.
+-20% return into +20%. These tests check the saved figures, and since T-455 the
+valuation_score and valuation_conviction, are the calculator's, while the model's
+text stays as the model wrote it.
 No LLM is called: the loop runs on a fake model.
 """
 
@@ -81,9 +82,9 @@ def test_saved_figures_are_the_calculators():
         "bear_case_return_pct": -36.0,
         "bull_case_return_pct": -4.0,
     }
-    # The model's text and score are left alone.
+    # The model's text is left alone; the score is the calculator's (T-455).
     assert result["valuation_report"] == "Model's own narrative."
-    assert result["valuation_score"] == 3
+    assert result["valuation_score"] == 1
 
 
 def test_tool_bear_none_blanks_bear():
@@ -160,9 +161,9 @@ def test_bridge_sensitivity_and_methods_are_the_calculators():
     assert result["dcf"] == {"bear": None, "base": 95.0, "bull": 118.0}
     assert result["pe_comps"] == {"bear": 82.0, "base": 102.0, "bull": 121.0}
     assert result["ev_ebitda"] == {"bear": None, "base": None, "bull": None}
-    # Conviction and score stay the model's (owner's open choice).
-    assert result["valuation_conviction"] == "medium"
-    assert result["valuation_score"] == 3
+    # The model said 3 / "medium"; the calculator's 1 / "high" is saved (T-455).
+    assert result["valuation_conviction"] == "high"
+    assert result["valuation_score"] == 1
 
 
 def test_tool_empty_bridge_and_sensitivity_win():
@@ -199,3 +200,52 @@ def test_prompt_asks_model_to_copy_discount_not_recompute():
     text = VALUATION_ANALYST_SYSTEM_MESSAGE
     assert "Calculate from current_discount_pct" not in text
     assert "do NOT recompute it" in text
+
+
+def test_score_and_conviction_are_the_calculators():
+    result = _run({
+        "valuation_available": True,
+        "fair_value_base": 100.0,
+        "current_discount_pct": -25.0,
+        "valuation_score": 1,
+        "valuation_conviction": "high",
+    })
+
+    assert result["valuation_score"] == 1
+    assert result["valuation_conviction"] == "high"
+    steps = result["report_steps_by_report"]["valuation_report"]
+    assert steps[-1]["extra"]["score"] == 1
+
+
+def test_no_tool_result_keeps_model_score_and_conviction():
+    # The model wrote 3 / "medium" (_healthy_valuation_output). A tool result that
+    # lacks the two keys says nothing about them.
+    result = _run({
+        "valuation_available": True,
+        "fair_value_base": 100.0,
+        "current_discount_pct": -25.0,
+    })
+    assert result["valuation_score"] == 3
+    assert result["valuation_conviction"] == "medium"
+
+    state = {"valuation_score": 3, "valuation_conviction": "medium"}
+    assert _enforce_tool_na_scenarios(dict(state), None) == state
+    assert _enforce_tool_na_scenarios(dict(state), {"valuation_available": True}) == state
+
+
+def test_every_tool_score_and_conviction_overwrites_model():
+    # No calculator answer leaves the model's 3 / "medium" in place.
+    for score in (1, 2, 4, 5):
+        for conviction in ("high", "low"):
+            out = _enforce_tool_na_scenarios(
+                {"valuation_score": 3, "valuation_conviction": "medium"},
+                {"valuation_score": score, "valuation_conviction": conviction},
+            )
+            assert out == {"valuation_score": score, "valuation_conviction": conviction}
+
+
+def test_prompt_asks_model_to_copy_score_and_conviction():
+    text = VALUATION_ANALYST_SYSTEM_MESSAGE
+    assert "Copy the `valuation_score` returned by `calculate_multi_method_valuation` exactly" in text
+    assert "Copy the `valuation_conviction` returned by `calculate_multi_method_valuation` exactly" in text
+    assert "Reduce conviction" not in text

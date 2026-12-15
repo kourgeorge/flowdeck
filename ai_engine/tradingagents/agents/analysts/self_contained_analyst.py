@@ -92,6 +92,10 @@ _TOOL_EMPTY_DICT_FIELDS = ("probability_distribution", "scenario_interpretation"
 # model's copies could show a bridge ending at $150 under a $100 fair value, or
 # sensitivity ranges the calculator refused to compute. Copied whole, None and {} too.
 _TOOL_WHOLE_FIELDS = ("valuation_bridge", "valuation_sensitivity")
+# The calculator scores from its own discount and conviction (_deterministic_score).
+# With the figures now the calculator's, a model-judged score/conviction could say
+# "3 / medium" next to a -25% discount the tool scored "1 / high" (owner, T-455).
+_TOOL_JUDGEMENT_FIELDS = ("valuation_score", "valuation_conviction")
 # Per-method scenarios can be None on their own (a bear DCF that does not cover net
 # debt), and a model's copy of a computed one can be misquoted as easily as the
 # headline figures. The calculator's value wins for every scenario it returned.
@@ -119,7 +123,7 @@ def _enforce_tool_na_scenarios(extra_state: Dict[str, Any], snapshot: Any) -> Di
     for field in _TOOL_EMPTY_DICT_FIELDS:
         if field in snapshot and not snapshot[field] and field in extra_state:
             extra_state[field] = {}
-    for field in _TOOL_WHOLE_FIELDS:
+    for field in _TOOL_WHOLE_FIELDS + _TOOL_JUDGEMENT_FIELDS:
         if field in snapshot and field in extra_state:
             extra_state[field] = _json_safe(snapshot[field])
     for field in _TOOL_METHOD_FIELDS:
@@ -628,9 +632,18 @@ def run_self_contained_analyst(
                 extra_state = structured_result.model_dump()
             except Exception:
                 extra_state = {}
+            # Enforce before score_field is popped, so the calculator's valuation_score
+            # replaces the model's in the returned score too, not just in extra_state.
+            extra_state = _enforce_tool_na_scenarios(extra_state, valuation.snapshot)
+            if (
+                score_field in _TOOL_JUDGEMENT_FIELDS
+                and isinstance(valuation.snapshot, dict)
+                and score_field in valuation.snapshot
+                and score_field in extra_state
+            ):
+                score = extra_state[score_field]
             for key in ("report", report_field, score_field, "key_takeaways"):
                 extra_state.pop(key, None)
-            extra_state = _enforce_tool_na_scenarios(extra_state, valuation.snapshot)
         if valuation.unavailable_reason:
             # score_field (valuation_score) was already popped out of extra_state above,
             # so blanking it there is a no-op — the returned score comes from the local

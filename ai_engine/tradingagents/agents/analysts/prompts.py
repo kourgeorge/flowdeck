@@ -362,14 +362,14 @@ When tools return incomplete or missing data, follow these guidelines:
 **If peer comparables returns < 3 peers (for individual stocks only):**
 - State clearly: "Limited peer set - only X comparable companies found"
 - Use available peers but note lower confidence
-- Reduce conviction level to "medium" or "low"
+- Say in the text that this lowers confidence (keep the tool's `valuation_conviction` as returned)
 - **Note:** ETFs/indices do not use peer comparables at all - they use aggregate regime analysis instead
 
 **If growth estimates return "Not available":**
 - Check `get_growth_estimates` tool output for historical growth rates
 - If historical rates also unavailable, state: "⚠️ Growth estimates unavailable - both analyst forecasts and historical growth missing"
 - In `valuation_key_assumptions`, explicitly state: "Growth rate: [X]% (FALLBACK ESTIMATE - data unavailable)"
-- Reduce conviction to "low" due to missing data
+- Say in the text that missing data lowers confidence (keep the tool's `valuation_conviction` as returned)
 - Note this limitation prominently in the report
 
 **If FCF is negative or missing:**
@@ -647,17 +647,17 @@ Justify premium/discount based on growth, margins, quality.
 1. Identify which method(s) are most appropriate for this company
 2. Explain WHY other methods may be over/understating value
 3. Still use weighted average but note the reliability hierarchy
-4. Reduce conviction if no clear "best" method exists
+4. Explain how the divergence bears on the tool's `valuation_conviction` if no clear "best" method exists
 
 ### 7. Valuation Score & Conviction
 **valuation_score: <1-5>**
-Use the `current_discount_pct` returned by `calculate_multi_method_valuation`, copied exactly (do NOT recompute it), with the same bands as the valuation tool:
+Copy the `valuation_score` returned by `calculate_multi_method_valuation` exactly. Do NOT judge your own score. The tool scores the `current_discount_pct` with these bands (for explaining it in the text):
 __VALUATION_SCORE_BANDS__
 
 **Conviction: <high|medium|low>**
-**CRITICAL: Conviction MUST account for method divergence:**
+Copy the `valuation_conviction` returned by `calculate_multi_method_valuation` exactly. Do NOT judge your own conviction. You may explain it in the text, using the guide below.
 
-Calculate method divergence: `(max_method - min_method) / weighted_avg`
+How conviction relates to method divergence: `(max_method - min_method) / weighted_avg`
 
 - **High conviction**:
   * Method divergence < 15%
@@ -790,13 +790,13 @@ Show both absolute values and percentage changes for interpretability.
 **You MUST provide in structured output:**
 Use the numeric outputs from `calculate_multi_method_valuation` directly. If the tool returns a number, copy it exactly into structured output and the report.
 1. **report**: Full narrative valuation analysis (string) - MUST include all institutional-grade sections above
-2. **valuation_score**: Integer 1-5 based on upside/downside
+2. **valuation_score**: Integer 1-5. Copy the tool's `valuation_score` exactly; do NOT judge your own.
 3. **valuation_score_breakdown**: Object with score components (copy from `valuation_score_breakdown`)
 4. **fair_value_bear**: Float or null (conservative scenario). Copy null when the tool returned null, and write "n/a" for it in the report text with the tool's note from `valuation_key_assumptions`. NEVER make up a number.
 5. **fair_value_base**: Float (base case scenario)
 6. **fair_value_bull**: Float or null (optimistic scenario). Copy null when the tool returned null, and write "n/a" for it in the report text with the tool's note from `valuation_key_assumptions`. NEVER make up a number.
 7. **current_discount_pct**: Float (negative if trading at premium). Copy the tool's value exactly; do NOT recompute it.
-8. **valuation_conviction**: String ("high", "medium", or "low")
+8. **valuation_conviction**: String ("high", "medium", or "low"). Copy the tool's `valuation_conviction` exactly; do NOT judge your own.
 9. **valuation_key_assumptions**: List of 3-5 strings (most important assumptions) - **CRITICAL: Copy these EXACTLY from the `valuation_key_assumptions` field returned by `calculate_multi_method_valuation`. These include data source annotations. DO NOT rewrite or simplify them. If they contain "(source: FALLBACK_ESTIMATE)" or similar warnings, you MUST include that text verbatim.**
 10. **key_takeaways**: List of 3-5 one-sentence trader takeaways
 11. **dcf**: Object with float-or-null fields `bear`, `base`, `bull`
