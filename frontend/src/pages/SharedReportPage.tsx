@@ -37,6 +37,10 @@ const IMPORTANT_EVENT_LABELS: Record<string, string> = {
   rsi_bearish_divergence: 'RSI bearish divergence',
 };
 
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
 function normalizeOptionalString(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
@@ -421,10 +425,12 @@ export default function SharedReportPage() {
   const recommendation = (plan?.recommendation ?? ftd?.recommendation ?? tip?.recommendation) ?? null;
   const confidence = (plan?.confidence ?? ftd?.confidence ?? tip?.confidence) ?? null;
   const normalizedConfidence = confidence != null && confidence <= 1 ? confidence : (confidence != null ? confidence / 5 : null);
-  const expectedPct = plan?.expected_return_pct ?? null;
-  const bearPct = plan?.bear_case_return_pct ?? null;
-  const bullPct = plan?.bull_case_return_pct ?? null;
-  const hasReturnScenarios = expectedPct != null || bearPct != null || bullPct != null;
+  // A scenario with no fair value is null (the valuation refused to compute): hide it,
+  // and hide the whole bar when the base is missing, rather than show a made-up level.
+  const expectedPct = finiteOrNull(plan?.expected_return_pct);
+  const bearPct = finiteOrNull(plan?.bear_case_return_pct);
+  const bullPct = finiteOrNull(plan?.bull_case_return_pct);
+  const hasReturnScenarios = expectedPct != null;
   const summaryScoreEntries = getAnalysisScoreEntries(reportScores);
   const reportDateFormatted = data.report_date
     ? parseReportDate(data.report_date)?.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) ?? data.report_date

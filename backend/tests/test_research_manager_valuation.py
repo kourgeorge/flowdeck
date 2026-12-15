@@ -101,3 +101,110 @@ def test_missing_scenarios_and_price_are_marked_not_guessed(monkeypatch):
     assert "- Bull-case fair value: n/a\n" in prompt
     assert "- Current price used by the valuation: n/a\n" in prompt
     assert "do NOT invent return percentages from these fair values" in prompt
+
+
+# --- Saved return scenarios come from the fair values, not the model ---------------
+
+
+def _made_up_structured_output(llm, schema):
+    # The model answers with return figures of its own; the node must ignore them.
+    class _Structured:
+        def invoke(self, prompt, config=None):
+            return SimpleNamespace(
+                investment_plan="plan",
+                recommendation="BUY",
+                recommendation_score=4,
+                bull_summary=[],
+                bear_summary=[],
+                neutral_summary=[],
+                key_takeaways=[],
+                expected_return_pct=42.0,
+                bear_case_return_pct=-33.0,
+                bull_case_return_pct=99.0,
+            )
+
+    return _Structured()
+
+
+def _run(monkeypatch, structured=_made_up_structured_output, **valuation):
+    monkeypatch.setattr(rm_module, "structured_output", structured)
+    state = {
+        "market_report": "Market data",
+        "sentiment_report": "Sentiment data",
+        "fundamentals_report": "Fundamentals data",
+        "events_report": "Events data",
+        "investment_debate_state": {"history": "Debate history", "count": 1},
+        **valuation,
+    }
+    return rm_module.create_research_manager(_StubLLM())(state)
+
+
+def _returns(out):
+    keys = ("bear_case_return_pct", "expected_return_pct", "bull_case_return_pct")
+    saved = tuple(out[k] for k in keys)
+    step = tuple(out["report_steps_by_report"]["investment_plan"][0]["extra"][k] for k in keys)
+    assert saved == step
+    return saved
+
+
+def test_saved_returns_are_computed_from_fair_values(monkeypatch):
+    # price = 200 * (1 - 25/100) = 150
+    out = _run(
+        monkeypatch,
+        fair_value_bear=120.0,
+        fair_value_base=200.0,
+        fair_value_bull=262.5,
+        current_discount_pct=25.0,
+    )
+    # (120/150-1)*100 = -20.0, (200/150-1)*100 = 33.33.. -> 33.3, (262.5/150-1)*100 = 75.0
+    assert _returns(out) == (-20.0, 33.3, 75.0)
+
+
+def test_saved_returns_are_none_without_fair_values(monkeypatch):
+    out = _run(monkeypatch)
+    assert _returns(out) == (None, None, None)
+    out = _run(
+        monkeypatch,
+        fair_value_bear=None,
+        fair_value_base=None,
+        fair_value_bull=None,
+        current_discount_pct=None,
+    )
+    assert _returns(out) == (None, None, None)
+
+
+def test_saved_returns_are_none_without_price(monkeypatch):
+    out = _run(monkeypatch, fair_value_bear=90.0, fair_value_base=100.0, fair_value_bull=110.0)
+    assert _returns(out) == (None, None, None)
+
+
+def test_missing_bear_only_blanks_bear(monkeypatch):
+    out = _run(
+        monkeypatch,
+        fair_value_bear=None,
+        fair_value_base=200.0,
+        fair_value_bull=262.5,
+        current_discount_pct=25.0,
+    )
+    assert _returns(out) == (None, 33.3, 75.0)
+
+
+def test_fallback_path_also_uses_computed_returns(monkeypatch):
+    out = _run(
+        monkeypatch,
+        structured=_failing_structured_output,
+        fair_value_bear=120.0,
+        fair_value_base=200.0,
+        fair_value_bull=262.5,
+        current_discount_pct=25.0,
+    )
+    assert _returns(out) == (-20.0, 33.3, 75.0)
+
+
+def test_prompt_no_longer_asks_model_for_returns(monkeypatch):
+    prompt = _prompt_for(monkeypatch)
+    assert "MUST provide numerical return expectations" not in prompt
+    assert "expected_return_pct" not in prompt
+    assert "from the debate" not in prompt
+    assert "debate alone" not in prompt
+    assert "expected_return_pct" not in rm_module.ResearchManagerOutput.model_fields

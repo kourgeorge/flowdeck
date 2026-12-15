@@ -1,4 +1,4 @@
-from typing import Optional, List, Literal
+from typing import List, Literal
 from pydantic import BaseModel, Field
 
 from ai_engine.llm_provider import structured_output
@@ -10,7 +10,7 @@ from ..utils.trace_utils import make_agent_step
 
 
 class ResearchManagerOutput(BaseModel):
-    """Structured output for research manager: strategy narrative, directional call, score, and return expectations."""
+    """Structured output for research manager: strategy narrative, directional call, score and summaries."""
     investment_plan: str = Field(
         description="Comprehensive investment plan with directional thesis, rationale, and strategic actions for the Trader"
     )
@@ -33,18 +33,9 @@ class ResearchManagerOutput(BaseModel):
         default_factory=list,
         description="3-5 bullet points summarizing the neutral analyst's key arguments from the debate"
     )
-    expected_return_pct: Optional[float] = Field(
-        default=None,
-        description="Expected percentage return from current price over the investment horizon (e.g. 0.64 for +0.64%). Base case."
-    )
-    bear_case_return_pct: Optional[float] = Field(
-        default=None,
-        description="Bear-case percentage return from current price (e.g. -12.87 for -12.87%). Downside scenario."
-    )
-    bull_case_return_pct: Optional[float] = Field(
-        default=None,
-        description="Bull-case percentage return from current price (e.g. 9.41 for +9.41%). Upside scenario."
-    )
+    # No return-percentage fields: the model used to fill them even when the valuation
+    # refused to compute, and the ticker page turned those guesses into price levels.
+    # They are now computed in code from the fair values (see valuation_returns).
     key_takeaways: List[str] = Field(
         default_factory=list,
         description="3-5 one-sentence takeaways for traders from this investment plan and debate resolution.",
@@ -53,8 +44,7 @@ class ResearchManagerOutput(BaseModel):
 
 VALUATION_NOT_AVAILABLE = (
     "Valuation figures: not available\n"
-    "Do NOT invent return percentages from fair values: none were computed. Base the three "
-    "return figures on the debate alone and keep them modest."
+    "Do NOT invent return percentages from fair values: none were computed."
 )
 
 
@@ -62,27 +52,59 @@ def _fmt(value) -> str:
     return "n/a" if value is None else f"{value:,.2f}"
 
 
-def build_valuation_figures_block(state) -> str:
-    """The Valuation Analyst's headline numbers for the return-percentage instructions.
+def _valuation_figures(state):
+    """(bear, base, bull, price) from the state; each is None when unusable.
 
-    The prompt asks for returns built on the bear/base/bull fair values, but the debate
-    history never carries them, so without this block the model guessed them. Only the
-    headline numbers go in, not the whole valuation report.
+    The state has no current-price field: the valuation_bridge that holds it is not part
+    of AgentState, so LangGraph drops it. current_discount_pct is defined as
+    (base - price) / base * 100, so the price the valuation used is recovered from it.
     """
     base = to_positive_price(state.get("fair_value_base"))
+    bear = to_positive_price(state.get("fair_value_bear"))
+    bull = to_positive_price(state.get("fair_value_bull"))
+    discount = to_finite_float(state.get("current_discount_pct"))
+    price = (
+        to_positive_price(base * (1 - discount / 100))
+        if base is not None and discount is not None
+        else None
+    )
+    return bear, base, bull, price
+
+
+def valuation_returns(state) -> dict:
+    """Return scenarios (%) computed from the fair values, never from the model.
+
+    The model used to supply these and kept giving numbers even when the valuation
+    refused to compute, which broke "refuse to compute rather than guess". A scenario
+    with no fair value (or no price) is None so the ticker page hides it.
+    """
+    bear, base, bull, price = _valuation_figures(state)
+
+    def _ret(fair):
+        if fair is None or price is None:
+            return None
+        return round((fair / price - 1) * 100, 1)
+
+    return {
+        "expected_return_pct": _ret(base),
+        "bear_case_return_pct": _ret(bear),
+        "bull_case_return_pct": _ret(bull),
+    }
+
+
+def build_valuation_figures_block(state) -> str:
+    """The Valuation Analyst's headline numbers, so the plan's narrative uses the real ones.
+
+    The debate history never carries them, so without this block the model guessed them.
+    Only the headline numbers go in, not the whole valuation report.
+    """
+    bear, base, bull, price = _valuation_figures(state)
     if base is None:
         # No base fair value means the valuation refused to compute (or never ran):
         # say so plainly rather than let the model make up a number.
         return VALUATION_NOT_AVAILABLE
-    bear = to_positive_price(state.get("fair_value_bear"))
-    bull = to_positive_price(state.get("fair_value_bull"))
     score = state.get("valuation_score")
     score_text = str(score) if isinstance(score, int) and not isinstance(score, bool) else "n/a"
-    # The state has no current-price field: the valuation_bridge that holds it is not part
-    # of AgentState, so LangGraph drops it. current_discount_pct is defined as
-    # (base - price) / base * 100, so the price the valuation used is recovered from it.
-    discount = to_finite_float(state.get("current_discount_pct"))
-    price = to_positive_price(base * (1 - discount / 100)) if discount is not None else None
     lines = [
         "Valuation Analyst figures:",
         f"- Bear-case fair value: {_fmt(bear)}",
@@ -97,7 +119,7 @@ def build_valuation_figures_block(state) -> str:
         )
     elif bear is None or bull is None:
         lines.append(
-            "Where a fair value is n/a, do NOT invent one; estimate that scenario's return from the debate."
+            "Where a fair value is n/a, do NOT invent one or a return for that scenario."
         )
     return "\n".join(lines)
 
@@ -163,12 +185,6 @@ Take into account your past mistakes on similar situations. Use these insights t
 - bear_summary: Summarize the bear analyst's key arguments in a short list (each item one sentence).
 - neutral_summary: Summarize the neutral analyst's key arguments in a short list (each item one sentence).
 
-**CRITICAL: You MUST provide numerical return expectations as percentages from current price (e.g. over a 12-month horizon):**
-- expected_return_pct: Base-case expected percentage return (e.g. 0.64 for +0.64%).
-- bear_case_return_pct: Downside scenario percentage return (e.g. -12.87 for -12.87%).
-- bull_case_return_pct: Upside scenario percentage return (e.g. 9.41 for +9.41%).
-Use the debate, analyst reports (especially the Valuation Analyst's fair value scenarios if available), and your view to estimate these three numbers. They must be numeric (can be negative for bear). If the Valuation Analyst has provided bear/base/bull fair values, use those as the foundation for calculating return percentages.
-
 **CRITICAL: You MUST provide key_takeaways as a list of 3-5 one-sentence trader-facing takeaways summarizing the plan and thesis.**
 
 Here are your past reflections on mistakes:
@@ -183,10 +199,12 @@ Here is the debate:
 Debate History:
 {history}"""
         
-        # Use structured output to get both investment plan, score, and return expectations
-        expected_return_pct = None
-        bear_case_return_pct = None
-        bull_case_return_pct = None
+        # Return scenarios come from the fair values, never from the model, so they are
+        # the same whether or not the structured call succeeds.
+        returns = valuation_returns(state)
+        expected_return_pct = returns["expected_return_pct"]
+        bear_case_return_pct = returns["bear_case_return_pct"]
+        bull_case_return_pct = returns["bull_case_return_pct"]
         usage_meta = None
         usage_cb = _UsageCaptureCallback()
         try:
@@ -202,9 +220,6 @@ Debate History:
             bull_summary = getattr(structured_response, "bull_summary", None) or []
             bear_summary = getattr(structured_response, "bear_summary", None) or []
             neutral_summary = getattr(structured_response, "neutral_summary", None) or []
-            expected_return_pct = getattr(structured_response, "expected_return_pct", None)
-            bear_case_return_pct = getattr(structured_response, "bear_case_return_pct", None)
-            bull_case_return_pct = getattr(structured_response, "bull_case_return_pct", None)
             plan_key_takeaways = list(
                 getattr(structured_response, "key_takeaways", None) or []
             )[:5]

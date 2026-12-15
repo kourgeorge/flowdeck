@@ -92,12 +92,15 @@ export default function AiAnalysisTab({
               const summaryScoreEntries = getAnalysisScoreEntries(activeReportsSource ?? null);
               const activeConfidence = selectedRunId ? null : stockData.recommendation?.confidence ?? null;
               const planReport = activeReportsSource?.investment_plan;
-              const activeExpected = selectedRunId ? (planReport?.expected_return_pct ?? null) : stockData.expected_return_pct ?? null;
-              const activeBear = selectedRunId ? (planReport?.bear_case_return_pct ?? null) : stockData.bear_case_return_pct ?? null;
-              const activeBull = selectedRunId ? (planReport?.bull_case_return_pct ?? null) : stockData.bull_case_return_pct ?? null;
+              // A scenario with no fair value is null (the valuation refused to compute): hide it,
+              // and hide the whole bar when the base is missing, rather than show a made-up level.
+              const finiteOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+              const activeExpected = finiteOrNull(selectedRunId ? planReport?.expected_return_pct : stockData.expected_return_pct);
+              const activeBear = finiteOrNull(selectedRunId ? planReport?.bear_case_return_pct : stockData.bear_case_return_pct);
+              const activeBull = finiteOrNull(selectedRunId ? planReport?.bull_case_return_pct : stockData.bull_case_return_pct);
               const activeReferencePrice = analysisReferencePriceFromMetadata ?? analysisReferencePrice;
               const activeCurrency = planReport?.currency ?? quote?.currency ?? stockData.quote?.currency ?? null;
-              const hasReturnScenarios = activeExpected != null || activeBear != null || activeBull != null;
+              const hasReturnScenarios = activeExpected != null;
               return (
               <>
               <div className="bg-gradient-to-r from-blue-900/50 to-purple-900/50 rounded-lg border border-blue-700/50 p-5">

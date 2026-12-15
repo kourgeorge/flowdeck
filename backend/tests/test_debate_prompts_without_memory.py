@@ -162,12 +162,6 @@ Take into account your past mistakes on similar situations. Use these insights t
 - bear_summary: Summarize the bear analyst's key arguments in a short list (each item one sentence).
 - neutral_summary: Summarize the neutral analyst's key arguments in a short list (each item one sentence).
 
-**CRITICAL: You MUST provide numerical return expectations as percentages from current price (e.g. over a 12-month horizon):**
-- expected_return_pct: Base-case expected percentage return (e.g. 0.64 for +0.64%).
-- bear_case_return_pct: Downside scenario percentage return (e.g. -12.87 for -12.87%).
-- bull_case_return_pct: Upside scenario percentage return (e.g. 9.41 for +9.41%).
-Use the debate, analyst reports (especially the Valuation Analyst's fair value scenarios if available), and your view to estimate these three numbers. They must be numeric (can be negative for bear). If the Valuation Analyst has provided bear/base/bull fair values, use those as the foundation for calculating return percentages.
-
 **CRITICAL: You MUST provide key_takeaways as a list of 3-5 one-sentence trader-facing takeaways summarizing the plan and thesis.**
 
 Here are your past reflections on mistakes:
@@ -177,7 +171,7 @@ Deterministic event context:
 Events data
 
 Valuation figures: not available
-Do NOT invent return percentages from fair values: none were computed. Base the three return figures on the debate alone and keep them modest.
+Do NOT invent return percentages from fair values: none were computed.
 
 Here is the debate:
 Debate History:
