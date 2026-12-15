@@ -16,6 +16,7 @@ from database import SessionLocal
 from models.db_models import User, UserSchedule
 from services.digest_service import run_and_store_digest
 from services.email_service import send_daily_digest_email_to_user
+from services.schedule_service import validate_timezone_name
 
 
 logger = logging.getLogger(__name__)
@@ -23,6 +24,23 @@ logger = logging.getLogger(__name__)
 
 def _get_default_timezone() -> str:
     return os.environ.get("DIGEST_DEFAULT_TIMEZONE", "UTC")
+
+
+def _schedule_zone(schedule: UserSchedule, default_tz: ZoneInfo) -> ZoneInfo:
+    """The zone a schedule runs in, or default_tz if its saved name can't load.
+
+    _should_run_now uses this to pick the run day and run_scheduled_jobs uses it
+    to pick which local day the digest covers; if the two ever disagreed, a
+    digest would run on one day but be labelled with another. Rows saved before
+    validation existed can hold names like "America" (a tz folder, which makes
+    ZoneInfo raise IsADirectoryError), so those fall back instead of failing.
+    """
+    tz_name = schedule.timezone or _get_default_timezone()
+    try:
+        validate_timezone_name(tz_name)
+        return ZoneInfo(tz_name)
+    except Exception:
+        return default_tz
 
 
 def _stored_utc(value: datetime) -> datetime:
@@ -86,11 +104,7 @@ def _should_run_now(now_utc: datetime, schedule: UserSchedule, default_tz: ZoneI
     except ValueError:
         return False
 
-    tz_name = schedule.timezone or _get_default_timezone()
-    try:
-        tz = ZoneInfo(tz_name)
-    except Exception:
-        tz = default_tz
+    tz = _schedule_zone(schedule, default_tz)
 
     now_local = now_utc.astimezone(tz).replace(second=0, microsecond=0)
 
@@ -208,11 +222,7 @@ async def run_scheduled_jobs() -> None:
                 schedule.last_executed_at = now_utc.astimezone(timezone.utc).replace(tzinfo=None)
                 db.commit()
 
-                tz_name = schedule.timezone or _get_default_timezone()
-                try:
-                    tz = ZoneInfo(tz_name)
-                except Exception:
-                    tz = default_tz
+                tz = _schedule_zone(schedule, default_tz)
 
                 span_type = "daily" if schedule.schedule_type == "daily_digest" else "weekly"
 

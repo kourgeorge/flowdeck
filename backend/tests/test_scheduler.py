@@ -93,3 +93,13 @@ def test_weekly_saved_after_its_time_waits_until_next_week():
 def test_saved_before_its_time_still_catches_up_after_downtime():
     s = _schedule("0 9 * * *", updated=datetime(2026, 11, 17, 8, 0))
     assert _should_run_now(_utc(2026, 11, 17, 11, 0), s, UTC) is True
+
+
+def test_folder_name_timezone_falls_back_to_default_zone_hour():
+    # "America" is a tz database folder, not a zone; rows saved before
+    # validation can still hold it. It must fall back to the default zone
+    # (here Athens, UTC+2 in November), so 08:00 local is 06:00 UTC.
+    athens = ZoneInfo("Europe/Athens")
+    s = _schedule("0 8 * * *", tz="America")
+    assert _should_run_now(datetime(2026, 11, 17, 5, 59, tzinfo=timezone.utc), s, athens) is False
+    assert _should_run_now(datetime(2026, 11, 17, 6, 0, tzinfo=timezone.utc), s, athens) is True
