@@ -7,7 +7,7 @@ collects decisions and scores per run, then computes consistency metrics and rec
 
 Usage:
   From repo root (with .env and backend on PYTHONPATH as needed):
-    python backend/scripts/consistency_evaluation.py [--runs 3] [--date 2024-05-10]
+    python backend/scripts/consistency_evaluation.py [--runs 3] [--date YYYY-MM-DD]
   Or with explicit tickers:
     python backend/scripts/consistency_evaluation.py --tickers AAPL,MSFT,GOOGL --runs 5
 """
@@ -253,8 +253,10 @@ def main() -> None:
     )
     parser.add_argument(
         "--date",
-        default="2024-05-10",
-        help="Analysis date YYYY-MM-DD (default: 2024-05-10)",
+        # Fundamentals and valuation read today's live data whatever the date, so an
+        # old default would label runs with a date their data does not match.
+        default=datetime.now(timezone.utc).date().isoformat(),
+        help="Analysis date YYYY-MM-DD (default: today in UTC)",
     )
     parser.add_argument(
         "--analysts",

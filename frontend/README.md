@@ -207,7 +207,7 @@ The **SEC Filings** tab on a US stock page lists the raw 10-K/10-Q filings with 
 - `WS /ws/analyses/{analysis_run_id}` - WebSocket for real-time updates
 
 **Sync API:**
-- `POST /api/sync/major-stocks` (admin only) - Ensure each major stock has a report for today (or optional `analysis_date` in body). Returns immediately with `triggered` / `skipped`; analyses run in background.
+- `POST /api/sync/major-stocks` (admin only) - Ensure each major stock has a report for today. An optional `analysis_date` in the body must be today (UTC, one day either side); other dates get 422. Returns immediately with `triggered` / `skipped`; analyses run in background.
 
 ## Technology Stack
 

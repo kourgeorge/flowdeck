@@ -1,6 +1,6 @@
-"""Shared strict YYYY-MM-DD check for user-supplied dates (routes and services)."""
+"""Shared checks for user-supplied dates (routes, services and the standalone runner)."""
 
-from datetime import datetime
+from datetime import date, datetime, timezone
 
 
 def is_strict_iso_date(value: object) -> bool:
@@ -17,3 +17,25 @@ def is_strict_iso_date(value: object) -> bool:
         return datetime.strptime(value, "%Y-%m-%d").strftime("%Y-%m-%d") == value
     except ValueError:
         return False
+
+
+ANALYSIS_DATE_NOT_TODAY = "analysis_date must be today; past or future dates are not supported"
+
+
+def today_utc_iso() -> str:
+    """Today's date in UTC as YYYY-MM-DD, the default analysis date everywhere."""
+    return datetime.now(timezone.utc).date().isoformat()
+
+
+def is_analysis_date_today(value: str) -> bool:
+    """True when a strict YYYY-MM-DD value is within one day of today's UTC date.
+
+    The fundamentals and valuation tools ignore curr_date and read today's live
+    data, and the "prior report" is picked by created_at, so a past date gives a
+    report labelled e.g. February but built on today's prices (and it then becomes
+    the ticker's latest). The HTTP routes and the standalone runner both refuse
+    such dates through this one check. One day either side of the UTC date covers
+    callers in other time zones. Call is_strict_iso_date first.
+    """
+    today = datetime.now(timezone.utc).date()
+    return abs((date.fromisoformat(value) - today).days) <= 1

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Standalone analysis runner for Node backend. Invoked as:
-  python backend/run_analysis_standalone.py --ticker AAPL --analysis-date 2025-02-08 --info-service-url http://127.0.0.1:8002 ...
+  python backend/run_analysis_standalone.py --ticker AAPL --info-service-url http://127.0.0.1:8002 ...
 
 Creates an Execution (execution_id) via token_service.record_analysis_run, uses that id for the results directory and reports.
 Streams NDJSON progress to stdout. Writes reports to DB via save_report. Logs go to stderr.
@@ -41,6 +41,7 @@ from services.email_service import notify_subscribers_new_report
 from config import ALL_ANALYSTS
 from database import init_db
 from services import analysis_report_helpers as report_helpers
+from utils.dates import ANALYSIS_DATE_NOT_TODAY, is_analysis_date_today, is_strict_iso_date, today_utc_iso
 
 
 def _ensure_data_gateway() -> None:
@@ -94,18 +95,11 @@ def _missing_saved_reports(reports: dict, analysts) -> set:
     return missing_reports(saved, analysts)
 
 
-def main() -> None:
-    # Configure logging to stderr (stdout is used for NDJSON progress)
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-        datefmt="%Y-%m-%d %H:%M:%S",
-        stream=sys.stderr,
-    )
-
+def parse_args(argv=None):
+    """Parse and check the command line; exits via parser.error before any run is recorded."""
     parser = argparse.ArgumentParser(description="Run TradingAgents analysis (standalone for Node backend)")
     parser.add_argument("--ticker", required=True, help="Ticker symbol")
-    parser.add_argument("--analysis-date", required=True, help="Analysis date YYYY-MM-DD")
+    parser.add_argument("--analysis-date", default="", help="Analysis date YYYY-MM-DD (default: today in UTC; only today ±1 day is accepted)")
     parser.add_argument("--analysts", default=",".join(ALL_ANALYSTS), help="Comma-separated analysts (social = sentiment/social media)")
     parser.add_argument("--research-depth", type=int, default=2, help="Max debate rounds")
     parser.add_argument("--llm-provider", default="", help="LLM provider (default: LLM_PROVIDER from the environment)")
@@ -114,10 +108,17 @@ def main() -> None:
     parser.add_argument("--shallow-thinker", default="", help="Override quick-thinking model for this run (optional)")
     parser.add_argument("--deep-thinker", default="", help="Override deep-thinking model for this run (optional)")
     parser.add_argument("--initiator-email", default="", help="Email of user who started the analysis (notified when done)")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-    ticker = args.ticker.upper()
-    analysis_date = args.analysis_date.strip()
+    args.ticker = args.ticker.upper()
+    args.analysis_date = args.analysis_date.strip() or today_utc_iso()
+    # Same rule as POST /api/analyses/start. The run below is saved to the real
+    # database as completed, so an old date would become the ticker's latest report
+    # labelled with that date but built on today's live data.
+    if not is_strict_iso_date(args.analysis_date):
+        parser.error("analysis_date must be YYYY-MM-DD")
+    if not is_analysis_date_today(args.analysis_date):
+        parser.error(ANALYSIS_DATE_NOT_TODAY)
     analysts = [a.strip() for a in args.analysts.split(",") if a.strip()]
     if not analysts:
         analysts = list(ALL_ANALYSTS)
@@ -128,6 +129,22 @@ def main() -> None:
         parser.error(
             f"unknown analyst(s): {', '.join(unknown)}; valid names are: {', '.join(ALL_ANALYSTS)}"
         )
+    args.analysts = analysts
+    return args
+
+
+def main() -> None:
+    # Configure logging to stderr (stdout is used for NDJSON progress)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+        stream=sys.stderr,
+    )
+    args = parse_args()
+    ticker = args.ticker
+    analysis_date = args.analysis_date
+    analysts = args.analysts
 
     os.environ["INFO_SERVICE_URL"] = args.info_service_url.strip().rstrip("/")
 

@@ -135,6 +135,8 @@ Responses stream token-by-token. Each message shows the number of tools accessed
 Flowdeck's analysis is produced by the `tradingagents` package — a LangGraph-based multi-agent graph. You can run it directly in your own scripts. The engine reads all its data (quotes, filings, news) from a running Flowdeck backend. So start the backend first, and set `INFO_SERVICE_URL` to its address (for example `export INFO_SERVICE_URL=http://127.0.0.1:8002`). Without it, the engine stops at once with "INFO_SERVICE_URL ... must be set".
 
 ```python
+from datetime import datetime, timezone
+
 from ai_engine.tradingagents.graph.trading_graph import TradingAgentsGraph
 from ai_engine.tradingagents.default_config import DEFAULT_CONFIG
 
@@ -145,14 +147,15 @@ config = DEFAULT_CONFIG.copy()
 # The default list leaves out "sec", so name all six analysts here
 analysts = ["market", "social", "technical", "fundamentals", "sec", "valuation"]
 ta = TradingAgentsGraph(selected_analysts=analysts, debug=True, config=config)
-_, decision = ta.propagate("NVDA", "2024-05-10")
+# Pass today's date: fundamentals and valuation always read today's live data
+_, decision = ta.propagate("NVDA", datetime.now(timezone.utc).date().isoformat())
 print(decision)
 ```
 
-To run one analysis without writing code, use the ready-made script (it also saves the reports). By default it runs all six analysts; pass `--analysts` to pick a subset (it stops with an error on an unknown name):
+To run one analysis without writing code, use the ready-made script (it also saves the reports). By default it runs all six analysts; pass `--analysts` to pick a subset (it stops with an error on an unknown name). It analyses today (UTC); `--analysis-date` accepts only today or one day either side, and any other date stops with an error before anything is saved:
 
 ```bash
-python backend/run_analysis_standalone.py --ticker NVDA --analysis-date 2024-05-10 \
+python backend/run_analysis_standalone.py --ticker NVDA \
   --info-service-url http://127.0.0.1:8002
 ```
 

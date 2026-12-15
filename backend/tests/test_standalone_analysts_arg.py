@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import database
 import run_analysis_standalone as standalone
+from utils.dates import today_utc_iso
 from config import ALL_ANALYSTS
 from services import token_service
 
@@ -37,7 +38,7 @@ def _setup(monkeypatch, tmp_path, extra_args):
         raise _StopAfterGraph()
 
     monkeypatch.setattr(sys, "argv", [
-        "run_analysis_standalone.py", "--ticker", "xyz", "--analysis-date", "2026-11-02",
+        "run_analysis_standalone.py", "--ticker", "xyz", "--analysis-date", today_utc_iso(),
         "--info-service-url", "http://127.0.0.1:1", "--results-dir", str(tmp_path),
         *extra_args,
     ])

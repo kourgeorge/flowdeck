@@ -15,6 +15,7 @@ import data_layer
 import database
 import processing
 import run_analysis_standalone as standalone
+from utils.dates import today_utc_iso
 from services import token_service
 
 
@@ -64,7 +65,7 @@ def _run_standalone(monkeypatch, tmp_path, *, event_summary, chunks=None, notifi
             pass
 
     monkeypatch.setattr(sys, "argv", [
-        "run_analysis_standalone.py", "--ticker", "xyz", "--analysis-date", "2026-11-02",
+        "run_analysis_standalone.py", "--ticker", "xyz", "--analysis-date", today_utc_iso(),
         "--info-service-url", "http://127.0.0.1:1", "--analysts", "market",
         "--results-dir", str(tmp_path),
     ])
@@ -95,9 +96,9 @@ def test_standalone_trader_plan_stores_event_baseline(monkeypatch, tmp_path):
     assert meta["dominant_events"] == ["gap_up", "volume_spike"]
     assert meta["key_takeaways"] == ["Buy the dip"]
     assert meta["recommendation"] == "BUY"
-    # The signal is taken as of the analysis date, not today, so a backdated run
-    # does not leak later price action into its baseline.
-    assert event_calls == [(gateway, "XYZ", "2026-11-02")]
+    # The signal is taken as of the analysis date passed in (only today is allowed now),
+    # not some other date picked inside the runner.
+    assert event_calls == [(gateway, "XYZ", today_utc_iso())]
 
 
 def test_standalone_omits_event_baseline_when_signal_unavailable(monkeypatch, tmp_path):

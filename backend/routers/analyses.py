@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from datetime import date, datetime, timezone
+from datetime import datetime
 from typing import Any, Dict, Optional, Union
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect, Query
@@ -15,6 +15,7 @@ from auth import get_current_user, get_current_admin_user, decode_token, token_i
 from database import get_db, SessionLocal
 from models.db_models import User as UserModel
 from routers._dates import is_strict_iso_date
+from utils.dates import ANALYSIS_DATE_NOT_TODAY, is_analysis_date_today
 from routers._public_report import public_live_fields, viewer_is_admin
 from services.analysis_service import AnalysisService
 from services.analysis_executor import AnalysisQueueFull
@@ -85,7 +86,6 @@ START_ANALYSIS_REQUEST_BODY = {
     },
 }
 
-ANALYSIS_DATE_NOT_TODAY = "analysis_date must be today; past or future dates are not supported"
 
 START_ANALYSIS_RESPONSES: Dict[Union[int, str], Dict[str, Any]] = {
     200: {
@@ -345,13 +345,8 @@ def _validated_analysis_date(body: dict) -> str:
     analysis_date = body.get("analysis_date") or datetime.now().strftime("%Y-%m-%d")
     if not is_strict_iso_date(analysis_date):
         raise HTTPException(422, "analysis_date must be YYYY-MM-DD")
-    # The fundamentals and valuation tools ignore curr_date and read today's live
-    # data, and the "prior report" is picked by created_at, so a past date would
-    # give a report labelled e.g. February but built on today's prices (and it
-    # would then become the ticker's latest). Refuse rather than mislabel. One day
-    # either side of the UTC date covers callers in other time zones.
-    today_utc = datetime.now(timezone.utc).date()
-    if abs((date.fromisoformat(analysis_date) - today_utc).days) > 1:
+    # Shared with run_analysis_standalone.py; see is_analysis_date_today for why.
+    if not is_analysis_date_today(analysis_date):
         raise HTTPException(422, ANALYSIS_DATE_NOT_TODAY)
     return analysis_date
 

@@ -16,6 +16,7 @@ import data_layer
 import database
 import processing
 import run_analysis_standalone as standalone
+from utils.dates import today_utc_iso
 from services import token_service
 
 
@@ -48,7 +49,7 @@ def _run(monkeypatch, tmp_path, chunks):
             pass
 
     monkeypatch.setattr(sys, "argv", [
-        "run_analysis_standalone.py", "--ticker", "xyz", "--analysis-date", "2026-11-02",
+        "run_analysis_standalone.py", "--ticker", "xyz", "--analysis-date", today_utc_iso(),
         "--info-service-url", "http://127.0.0.1:1", "--analysts", "market",
         "--results-dir", str(tmp_path),
     ])

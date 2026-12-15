@@ -99,3 +99,64 @@ def test_admin_sync_accepts_today(ctx):
     r = ctx.client.post("/api/sync/major-stocks", json={"analysis_date": _day(0)})
     assert r.status_code == 200, r.text
     assert ctx.sync_calls == [_day(0), ("background", _day(0))]
+
+
+# --- Shared helper and the standalone runner (T-425) ---------------------------
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import run_analysis_standalone as standalone
+from utils.dates import ANALYSIS_DATE_NOT_TODAY, is_analysis_date_today, today_utc_iso
+
+
+def test_shared_message_is_the_route_message():
+    assert ANALYSIS_DATE_NOT_TODAY == MESSAGE
+    assert analyses.ANALYSIS_DATE_NOT_TODAY == MESSAGE
+
+
+@pytest.mark.parametrize("offset", [-1, 0, 1])
+def test_helper_accepts_today_and_one_day_either_side(offset):
+    assert is_analysis_date_today(_day(offset))
+
+
+@pytest.mark.parametrize("bad", ["2024-05-10", "2026-02-14", _day(-2), _day(2), _day(-30)])
+def test_helper_refuses_other_dates(bad):
+    assert not is_analysis_date_today(bad)
+
+
+def _standalone_argv(*extra):
+    return ["--ticker", "nvda", "--info-service-url", "http://127.0.0.1:1", *extra]
+
+
+@pytest.mark.parametrize("bad", ["2024-05-10", _day(-2), _day(3)])
+def test_standalone_refuses_old_date_before_saving(monkeypatch, capsys, bad):
+    saved = []
+    monkeypatch.setattr(token_service, "record_analysis_run", lambda *a: saved.append(a) or 1)
+    monkeypatch.setattr(standalone, "init_db", lambda: saved.append("init_db"))
+    monkeypatch.setattr(standalone, "save_report", lambda *a, **k: saved.append("report"))
+    monkeypatch.setattr(sys, "argv", ["run_analysis_standalone.py", *_standalone_argv("--analysis-date", bad)])
+    with pytest.raises(SystemExit) as exc:
+        standalone.main()
+    assert exc.value.code == 2
+    assert MESSAGE in capsys.readouterr().err
+    assert saved == []
+
+
+def test_standalone_refuses_malformed_date():
+    with pytest.raises(SystemExit):
+        standalone.parse_args(_standalone_argv("--analysis-date", "2026-2-14"))
+
+
+def test_standalone_date_defaults_to_today_utc():
+    args = standalone.parse_args(_standalone_argv())
+    assert args.analysis_date == today_utc_iso()
+    assert args.ticker == "NVDA"
+
+
+@pytest.mark.parametrize("offset", [-1, 0, 1])
+def test_standalone_accepts_today_and_one_day_either_side(offset):
+    args = standalone.parse_args(_standalone_argv("--analysis-date", _day(offset)))
+    assert args.analysis_date == _day(offset)
