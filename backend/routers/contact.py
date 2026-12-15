@@ -76,7 +76,8 @@ def reset_rate_limit() -> None:
         _hits.clear()
 
 
-def _client_ip(request: Request) -> str:
+def client_ip(request: Request) -> str:
+    """Client address for rate limits; shared with the login limiter."""
     # We use the socket peer address and deliberately ignore X-Forwarded-For:
     # nothing in the app trusts that header, and port 8002 is also published
     # directly in docker/compose.yml, so a caller could set it to any value and
@@ -112,7 +113,7 @@ def submit_contact(req: ContactRequest, request: Request):
     Submit the contact form. Sends an email to the admin with name, email, and message.
     No authentication required; rate limited per client IP.
     """
-    if not _check_rate_limit(_client_ip(request)):
+    if not _check_rate_limit(client_ip(request)):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many messages sent. Please wait a few minutes and try again.",

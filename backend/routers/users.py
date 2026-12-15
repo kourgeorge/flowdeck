@@ -17,6 +17,8 @@ from auth import SESSION_REQUIRED_MESSAGE, get_current_user_session_only
 from config import get_frontend_url
 from database import get_db
 from models.db_models import User, OAuthState
+from routers.contact import client_ip
+from services import login_limiter
 from services.auth_service import (
     AuthError,
     delete_account as auth_delete_account,
@@ -55,6 +57,10 @@ class TokenResponse(BaseModel):
     email: str
 
 
+def _error_example(description: str, detail: str) -> dict:
+    return {"description": description, "content": {"application/json": {"example": {"detail": detail}}}}
+
+
 def _auth_error_to_http(e: AuthError) -> HTTPException:
     return HTTPException(status_code=e.status_code, detail=e.detail)
 
@@ -69,18 +75,40 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
         raise _auth_error_to_http(e)
 
 
-@router.post("/login", response_model=TokenResponse)
-def login(req: LoginRequest, db: Session = Depends(get_db)):
-    """Login and return JWT token."""
+LOGIN_RESPONSES = {
+    401: _error_example("Wrong email or password.", "Invalid email or password"),
+    429: {
+        **_error_example(
+            "Too many failed tries for this email (10) or from this address (30) in 15 minutes. "
+            "Wait the number of seconds in the Retry-After header.",
+            login_limiter.LOCKED_MESSAGE,
+        ),
+        "headers": {"Retry-After": {"description": "Seconds to wait before trying again.", "schema": {"type": "integer"}}},
+    },
+}
+
+
+@router.post("/login", response_model=TokenResponse, responses=LOGIN_RESPONSES)
+def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    """Login and return JWT token. Repeated wrong passwords get 429 with Retry-After."""
+    ip = client_ip(request)
+    # Checked before auth_login so a locked request runs no bcrypt and the
+    # answer is the same whether the password, or even the account, is real.
+    wait = login_limiter.retry_after(req.email, ip)
+    if wait is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=login_limiter.LOCKED_MESSAGE,
+            headers={"Retry-After": str(wait)},
+        )
     try:
         token, user_id, email = auth_login(req.email, req.password, db)
-        return TokenResponse(access_token=token, user_id=user_id, email=email)
     except AuthError as e:
+        if e.status_code == status.HTTP_401_UNAUTHORIZED:
+            login_limiter.record_failure(req.email, ip)
         raise _auth_error_to_http(e)
-
-
-def _error_example(description: str, detail: str) -> dict:
-    return {"description": description, "content": {"application/json": {"example": {"detail": detail}}}}
+    login_limiter.record_success(req.email)
+    return TokenResponse(access_token=token, user_id=user_id, email=email)
 
 
 # Listed by hand because these come from AuthError / reject_api_key, which

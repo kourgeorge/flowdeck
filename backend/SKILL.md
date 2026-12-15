@@ -80,6 +80,12 @@ Same response shape: `access_token`, `token_type`, `user_id`, `email`.
 
 **Password:** Must be at least 6 characters.
 
+| Status | Meaning |
+|--------|---------|
+| **200** | Logged in. |
+| **401** | Wrong email or password. |
+| **429** | Too many failed logins: 10 for this email, or 30 from your IP address, within 15 minutes. Wait the number of seconds in the `Retry-After` header. While locked, even the right password gets 429, and the answer is the same whether the account exists or not. A successful login clears that email's count. |
+
 ### Delete account
 
 ```bash
