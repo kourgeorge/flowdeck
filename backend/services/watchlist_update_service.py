@@ -14,7 +14,7 @@ import os
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 from urllib.parse import urlsplit
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
@@ -42,9 +42,13 @@ def get_preferences(db: Session, user_id: int) -> dict:
         ).order_by(UserSchedule.updated_at.desc()).first())
         tz_name = saved.timezone if saved else None
     tz_name = tz_name or os.environ.get("DIGEST_DEFAULT_TIMEZONE", "UTC")
+    # Digest schedules saved 2026-03-16..2026-11-16 skipped the zone check, so
+    # rows like "America" (IsADirectoryError) or over-long names (OSError) exist.
+    # validate_timezone_name catches those too; a bare ZoneInfo() check let them
+    # 500 the notification settings and skip the user's morning run.
     try:
-        ZoneInfo(tz_name)
-    except (ValueError, ZoneInfoNotFoundError):
+        validate_timezone_name(tz_name)
+    except ValueError:
         tz_name = "UTC"
     return {"enabled": bool(preference.enabled) if preference else True,
             "timezone": tz_name, "hour": MORNING_HOUR}
