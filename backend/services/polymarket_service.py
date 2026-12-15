@@ -16,6 +16,11 @@ from backend.services import polymarket_keyword_generator
 logger = logging.getLogger(__name__)
 
 PARTIAL_SEARCH_NOTE = "Polymarket became unavailable mid-search; results may be incomplete"
+# Fixed text for unexpected errors. The raw exception can carry vendor URLs,
+# LLM provider messages or keys (a scout saw "api_key=sk-..." reach the ticker
+# page through the 200 answer), so it goes to the log only (T-419, T-466, T-467).
+# The router imports it from here so both answers say the same thing.
+POLYMARKET_TICKER_ERROR_DETAIL = "Error fetching Polymarket data"
 
 
 class PolymarketService:
@@ -145,13 +150,11 @@ class PolymarketService:
                 error="Polymarket data temporarily unavailable",
                 search_keywords=narratives
             )
-        except Exception as e:
-            import traceback
-            logger.error(f"Error fetching Polymarket sentiment for {ticker}: {e}")
-            logger.error(f"Traceback: {traceback.format_exc()}")
+        except Exception:
+            logger.exception(f"Error fetching Polymarket sentiment for {ticker}")
             return self._create_neutral_response(
                 ticker,
-                error=f"Error: {str(e)}",
+                error=POLYMARKET_TICKER_ERROR_DETAIL,
                 search_keywords=narratives
             )
     

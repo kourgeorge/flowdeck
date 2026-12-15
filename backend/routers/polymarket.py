@@ -14,7 +14,10 @@ from api_docs import is_valid_ticker
 from auth import get_current_user_optional
 from data_layer import get_data_gateway
 from models.db_models import User
-from services.polymarket_service import get_polymarket_service
+from services.polymarket_service import (
+    POLYMARKET_TICKER_ERROR_DETAIL,
+    get_polymarket_service,
+)
 # The service raises the class from the backend.-prefixed module path, so catch that one.
 from backend.data_layer.vendors.polymarket_vendor import PolymarketUnavailableError
 
@@ -66,7 +69,7 @@ POLYMARKET_RETRY_AFTER_SEC = 30
 # Fixed answers for unexpected errors on these anonymous routes. The raw
 # exception can carry vendor URLs, LLM provider messages or keys (a scout saw
 # "api_key=sk-..." reach the caller), so it goes to the log only (T-419, T-466).
-POLYMARKET_TICKER_ERROR_DETAIL = "Error fetching Polymarket data"
+# POLYMARKET_TICKER_ERROR_DETAIL lives in the service, which uses it in its 200 answer.
 POLYMARKET_MARKET_NOT_FOUND_DETAIL = "Market not found"
 POLYMARKET_HISTORY_NOT_FOUND_DETAIL = "Market history not found"
 POLYMARKET_HEALTH_UNHEALTHY_MESSAGE = "Polymarket API is not accessible"

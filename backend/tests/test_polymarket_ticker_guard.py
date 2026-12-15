@@ -248,3 +248,40 @@ def test_relevant_markets_upper_cases_ticker(monkeypatch):
 
     assert resp.status_code == 200
     assert seen == ["NVDA"]
+
+
+# T-467: get_ticker_sentiment caught every error itself and put str(e) into a
+# normal 200 answer, so the router's fixed-message handler never ran and the
+# ticker page showed the raw text.
+def _service_with_broken_scorer(monkeypatch):
+    app, _, _, vendor = _setup(monkeypatch, COMPANY)
+    service = polymarket_router.get_polymarket_service()
+    vendor.search_markets_by_keywords = lambda keywords, **kw: ([{"id": "m1", "question": "GPU demand?"}], None)
+
+    class _BrokenScorer:
+        def rank_markets_by_relevance(self, *args, **kwargs):
+            raise RuntimeError(SECRET_TEXT)
+
+    service.scorer = _BrokenScorer()
+    return app, service
+
+
+def test_service_error_is_fixed_message_without_raw_text(monkeypatch):
+    from backend.services import polymarket_service
+
+    _, service = _service_with_broken_scorer(monkeypatch)
+
+    result = service.get_ticker_sentiment("AAPL", company_info=COMPANY)
+
+    assert result["error"] == polymarket_service.POLYMARKET_TICKER_ERROR_DETAIL
+    assert "sk-should-not-leak" not in repr(result)
+
+
+def test_ticker_route_service_error_is_fixed_message_without_raw_text(monkeypatch):
+    app, _ = _service_with_broken_scorer(monkeypatch)
+
+    resp = _get(app, "/api/polymarket/ticker/AAPL")
+
+    assert resp.status_code == 200
+    assert resp.json()["error"] == polymarket_router.POLYMARKET_TICKER_ERROR_DETAIL
+    assert "sk-should-not-leak" not in resp.text
