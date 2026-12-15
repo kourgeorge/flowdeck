@@ -319,9 +319,15 @@ def _read_lines_page(explorer: SECFilingExplorer, start: int, end: int) -> str:
     start = max(1, int(start))
     end = int(end)
     total = len(explorer.lines)
+    if end < 0:
+        # A model asking for "to the end" sends end=-1; get_lines' Python
+        # slice would read that as nearly the whole filing, past every cap.
+        # Treat it as the filing's last line and page as usual.
+        end = total
     stop = min(end, total, start + MAX_LINES_PER_READ - 1)
     if stop < start:
-        return explorer.get_lines(start, end)
+        # Past the end, end < start, or end=0: nothing to show (same as before).
+        return ""
 
     # Leave room for the note so the whole reply stays under the limit.
     budget = MAX_TOOL_OUTPUT_CHARS - 300

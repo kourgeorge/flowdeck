@@ -100,6 +100,25 @@ def test_read_sec_lines_pages_by_400(monkeypatch):
         tools._clear_explorer_cache()
 
 
+def test_read_sec_lines_negative_end_is_capped(monkeypatch):
+    # get_lines slices lines[start-1:end], so end=-1 used to return the
+    # whole filing past every limit. It now means "to the end", paged.
+    text = "\n".join(f"row {i}" for i in range(1, 5001))
+    _install(monkeypatch, text)
+    try:
+        for start in (1, -5):
+            out = _call(tools.read_sec_lines, start=start, end=-1)
+            body, _, note = out.rpartition("\n\n")
+            assert body.split("\n") == [f"row {i}" for i in range(1, 401)]
+            assert "continue from line 401" in note
+        # Empty ranges still return nothing, as before.
+        assert _call(tools.read_sec_lines, start=5, end=0) == ""
+        assert _call(tools.read_sec_lines, start=10, end=3) == ""
+        assert _call(tools.read_sec_lines, start=6000, end=7000) == ""
+    finally:
+        tools._clear_explorer_cache()
+
+
 def test_read_sec_lines_with_huge_lines_pages_by_chars(monkeypatch):
     text = "\n".join(f"row {i} " + "x" * 1000 for i in range(1, 401))
     _install(monkeypatch, text)
