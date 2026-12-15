@@ -10,6 +10,7 @@ from ...datasources.info_service_client import (
     get_analyst_recommendations,
     AnalystDataUnavailable,
 )
+from .valuation.peers import _is_index_or_etf
 
 ANALYST_OUTAGE_TEXT = (
     "Analyst recommendations could not be loaded right now (data provider unavailable). "
@@ -17,28 +18,12 @@ ANALYST_OUTAGE_TEXT = (
     "coverage or draw conclusions about analyst sentiment from this."
 )
 
-_INDEX_ETF_QUOTE_TYPES = frozenset({"ETF", "ETN", "INDEX", "MUTUALFUND", "FUND"})
-_INDEX_ETF_NAME_KEYWORDS = (
-    " ETF",
-    " ETN",
-    " INDEX",
-    " INDEX FUND",
-    " TRUST",
-    " FUND",
-    " SPDR",
-    " ISHARES",
-    " VANGUARD",
-    " INVESCO",
-    " PROSHARES",
-    " DIREXION",
-)
-
 
 def is_etf_or_index(ticker: str) -> bool:
     """Return True if *ticker* is an ETF, index fund, or similar non-company instrument.
 
-    Fetches fundamentals from the info service and inspects QuoteType / AssetType fields
-    plus name keywords — the same heuristic used by the valuation tools.
+    Uses the same check as the valuation tools (``_is_index_or_etf``) so the
+    SEC/fundamentals analysts and valuation never disagree about a ticker.
     Falls back to False when the info service is unavailable or returns no data.
     """
     try:
@@ -48,47 +33,7 @@ def is_etf_or_index(ticker: str) -> bool:
         fundamentals: dict = json.loads(raw) if isinstance(raw, str) else raw
     except Exception:
         return False
-
-    def _upper(v) -> str:
-        return str(v).upper().strip() if v else ""
-
-    profile: dict = {}
-    for key in ("CompanyProfile", "profile", "companyProfile", "AssetProfile"):
-        val = fundamentals.get(key)
-        if isinstance(val, dict):
-            profile = val
-            break
-
-    # Check quote-type / asset-type fields
-    type_fields = [
-        fundamentals.get("QuoteType"),
-        fundamentals.get("AssetType"),
-        fundamentals.get("SecurityType"),
-        fundamentals.get("InstrumentType"),
-        fundamentals.get("Category"),
-        fundamentals.get("FundFamily"),
-        profile.get("quoteType"),
-        profile.get("assetType"),
-        profile.get("securityType"),
-        profile.get("instrumentType"),
-        profile.get("category"),
-    ]
-    normalized_types = " ".join(_upper(v) for v in type_fields if v)
-    for keyword in _INDEX_ETF_QUOTE_TYPES:
-        if keyword in normalized_types.split() or keyword in normalized_types:
-            return True
-
-    # Fall back to name-based check
-    name_fields = [
-        fundamentals.get("Name"),
-        fundamentals.get("name"),
-        profile.get("name"),
-        profile.get("longName"),
-        profile.get("shortName"),
-    ]
-    normalized_name = " ".join(_upper(v) for v in name_fields if v)
-    return any(kw in normalized_name for kw in _INDEX_ETF_NAME_KEYWORDS)
-
+    return _is_index_or_etf(fundamentals)
 
 
 STATEMENTS_OUTAGE_TEXT = (

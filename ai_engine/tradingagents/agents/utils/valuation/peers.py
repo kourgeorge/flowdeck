@@ -236,8 +236,42 @@ def _average_metric(entries: list[Dict[str, Any]], metric_name: str) -> Optional
     return sum(values) / len(values)
 
 
+_FUND_TYPE_KEYWORDS = ("ETF", "ETN", "INDEX", "MUTUALFUND", "MUTUAL FUND", "FUND")
+_EQUITY_TYPE_KEYWORDS = ("EQUITY", "COMMON STOCK", "STOCK")
+# The valuation payload nests the profile under company_info/profile, the
+# analyst gate saw it under CompanyProfile/AssetProfile; look in all of them so
+# both callers read the same type fields.
+_PROFILE_KEYS = (
+    "company_info",
+    "company",
+    "profile",
+    "overview",
+    "CompanyProfile",
+    "companyProfile",
+    "AssetProfile",
+)
+
+
+def _etf_profile(fundamentals: Dict[str, Any]) -> Dict[str, Any]:
+    for key in _PROFILE_KEYS:
+        value = fundamentals.get(key)
+        if isinstance(value, dict):
+            return value
+    return {}
+
+
 def _is_index_or_etf(fundamentals: Dict[str, Any]) -> bool:
-    profile = _extract_company_profile(fundamentals)
+    """Shared ETF/index check for valuation and the SEC/fundamentals analysts.
+
+    Yahoo's type fields win over the name: Northern Trust Corporation, Vornado
+    Realty Trust and most REITs/banks named "... Trust" are QuoteType EQUITY,
+    and the old name check (" TRUST", " FUND") turned them into ETFs, which
+    dropped their SEC/fundamentals reports and gave them an index valuation.
+    The name keywords are only a fallback when no type information exists.
+    """
+    if not isinstance(fundamentals, dict):
+        return False
+    profile = _etf_profile(fundamentals)
     candidates = [
         fundamentals.get("QuoteType"),
         fundamentals.get("AssetType"),
@@ -252,8 +286,10 @@ def _is_index_or_etf(fundamentals: Dict[str, Any]) -> bool:
         profile.get("category"),
     ]
     normalized_fields = " ".join(_normalize_upper(value) for value in candidates if value)
-    if any(keyword.strip() in normalized_fields for keyword in ("ETF", "ETN", "INDEX", "MUTUAL FUND", "FUND")):
+    if any(keyword in normalized_fields for keyword in _FUND_TYPE_KEYWORDS):
         return True
+    if any(keyword in normalized_fields for keyword in _EQUITY_TYPE_KEYWORDS):
+        return False
 
     name_candidates = [
         fundamentals.get("Name"),
