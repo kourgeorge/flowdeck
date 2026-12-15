@@ -237,3 +237,25 @@ def test_error_table_lists_every_outage_detail():
     ):
         assert detail in API_DESCRIPTION, f"outage text missing from API_DESCRIPTION: {detail!r}"
     assert "/api/data/reddit-company-social/{ticker}" in API_DESCRIPTION
+
+
+def _public_example(path, status):
+    from api_docs import build_public_openapi
+
+    responses = build_public_openapi(main.app)["paths"][path]["post"]["responses"]
+    assert status in responses, f"{path} post has no {status}"
+    return responses[status]["content"]["application/json"]["example"]
+
+
+def test_analysis_start_documents_422_for_other_dates():
+    """The route refuses dates other than today with 422 (T-420); the public spec must say so."""
+    from routers.analyses import ANALYSIS_DATE_NOT_TODAY
+
+    assert _public_example("/api/analyses/start", "422") == {"detail": ANALYSIS_DATE_NOT_TODAY}
+
+
+def test_subscribe_documents_limit_409_and_bad_ticker_400():
+    from services.subscription_service import SUBSCRIPTION_LIMIT_MESSAGE
+
+    assert _public_example("/api/subscriptions", "409") == {"detail": SUBSCRIPTION_LIMIT_MESSAGE}
+    assert "detail" in _public_example("/api/subscriptions", "400")

@@ -13,6 +13,25 @@ from services import subscription_service
 
 router = APIRouter(prefix="/api/subscriptions", tags=["Subscriptions"])
 
+TICKER_REQUIRED = "Ticker is required"
+INVALID_TICKER = "Invalid ticker symbol"
+
+# Errors subscribe() raises itself; FastAPI only documents its own 422 for a
+# malformed body, so without these the public spec hides the 20-stock limit (T-417).
+SUBSCRIBE_RESPONSES = {
+    400: {
+        "description": f"`{TICKER_REQUIRED}` (blank ticker) or `{INVALID_TICKER}`.",
+        "content": {"application/json": {"example": {"detail": INVALID_TICKER}}},
+    },
+    409: {
+        "description": (
+            f"Already following {subscription_service.MAX_SUBSCRIPTIONS_PER_USER} stocks; nothing "
+            "is added. Re-subscribing to a ticker you already follow still answers 201."
+        ),
+        "content": {"application/json": {"example": {"detail": subscription_service.SUBSCRIPTION_LIMIT_MESSAGE}}},
+    },
+}
+
 
 class SubscribeRequest(BaseModel):
     ticker: str
@@ -55,7 +74,12 @@ def list_subscriptions(
     )
 
 
-@router.post("", response_model=SubscriptionResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=SubscriptionResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses=SUBSCRIBE_RESPONSES,
+)
 def subscribe(
     req: SubscribeRequest,
     current_user: User = Depends(get_current_user),
@@ -64,12 +88,12 @@ def subscribe(
     """Subscribe to a ticker."""
     ticker = (req.ticker or "").strip().upper()
     if not ticker:
-        raise HTTPException(status_code=400, detail="Ticker is required")
+        raise HTTPException(status_code=400, detail=TICKER_REQUIRED)
     # Shared rule with POST /api/analyses/start. SQLite does not enforce String(32),
     # and the stored value later goes into digests, watchlist emails and the
     # admin notification, so junk must be stopped here.
     if not is_valid_ticker(ticker):
-        raise HTTPException(status_code=400, detail="Invalid ticker symbol")
+        raise HTTPException(status_code=400, detail=INVALID_TICKER)
     try:
         sub, created = subscription_service.subscribe(
             db, current_user.id, ticker, email_updates=req.email_updates

@@ -85,6 +85,8 @@ START_ANALYSIS_REQUEST_BODY = {
     },
 }
 
+ANALYSIS_DATE_NOT_TODAY = "analysis_date must be today; past or future dates are not supported"
+
 START_ANALYSIS_RESPONSES: Dict[Union[int, str], Dict[str, Any]] = {
     200: {
         "description": (
@@ -119,6 +121,21 @@ START_ANALYSIS_RESPONSES: Dict[Union[int, str], Dict[str, Any]] = {
     400: {"content": {"application/json": {"example": {"detail": "Ticker is required"}}}},
     402: {"content": {"application/json": {"example": ERR_402}}},
     404: {"content": {"application/json": {"example": ERR_404_TICKER}}},
+    # The route reads the raw body, so FastAPI adds no 422 of its own; these are
+    # the explicit checks in start_analysis/_validated_analysis_date. Nothing is charged.
+    422: {
+        "description": (
+            "Invalid request; you are not charged. Causes: the body is not an object with a "
+            "ticker string (`Request body must contain a ticker string`), `Invalid ticker symbol`, "
+            "`analysis_date must be YYYY-MM-DD`, an analysis_date other than today "
+            f"(`{ANALYSIS_DATE_NOT_TODAY}`), "
+            "`research_depth must be an integer between 1 and 5`, "
+            "`Select at least one supported analyst`, or an attempt to override server AI "
+            "settings (`Provider is configured by the server`, "
+            "`Provider endpoints and models are configured by the server`)."
+        ),
+        "content": {"application/json": {"example": {"detail": ANALYSIS_DATE_NOT_TODAY}}},
+    },
     503: {
         "description": (
             "Try again later; you are not charged. Two causes, both with a Retry-After header: "
@@ -317,9 +334,6 @@ def run_sync_major_tickers_background(analysis_date: str, analysis_service: Anal
         )
     finally:
         db.close()
-
-
-ANALYSIS_DATE_NOT_TODAY = "analysis_date must be today; past or future dates are not supported"
 
 
 def _validated_analysis_date(body: dict) -> str:
