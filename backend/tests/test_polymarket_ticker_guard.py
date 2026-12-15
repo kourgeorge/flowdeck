@@ -3,6 +3,7 @@ GET /api/polymarket/ticker/{ticker} is public, and each request can cost a paid
 LLM call plus several Polymarket searches (T-419). A bad ticker must be refused
 with 422 before any lookup, a ticker with no company info must not reach the
 LLM, and a server error must not echo the raw exception to the caller.
+T-466 extends the same rules to the other anonymous Polymarket routes.
 """
 
 import httpx
@@ -141,3 +142,109 @@ def test_unexpected_error_is_500_without_raw_text(monkeypatch):
     assert resp.status_code == 500
     assert resp.json() == {"detail": polymarket_router.POLYMARKET_TICKER_ERROR_DETAIL}
     assert "sk-should-not-leak" not in resp.text
+
+
+# T-466: the other anonymous Polymarket routes put str(e) in the answer too.
+# Each one must log the real error and answer only a fixed message.
+import pytest
+from backend.data_layer.vendors import polymarket_vendor
+
+
+class _BrokenService:
+    def get_relevant_markets(self, **kwargs):
+        raise RuntimeError(SECRET_TEXT)
+
+    def get_trending_markets(self, **kwargs):
+        raise RuntimeError(SECRET_TEXT)
+
+    def health_check(self):
+        raise RuntimeError(SECRET_TEXT)
+
+
+def _raise(exc):
+    def fn(*args, **kwargs):
+        raise exc
+    return fn
+
+
+@pytest.mark.parametrize("path", [
+    "/api/polymarket/markets/relevant/NVDA",
+    "/api/polymarket/markets/trending",
+])
+def test_list_route_error_is_500_without_raw_text(monkeypatch, path):
+    app, _, _, _ = _setup(monkeypatch, COMPANY)
+    monkeypatch.setattr(polymarket_router, "get_polymarket_service", lambda: _BrokenService())
+
+    resp = _get(app, path)
+
+    assert resp.status_code == 500
+    assert resp.json() == {"detail": polymarket_router.POLYMARKET_TICKER_ERROR_DETAIL}
+    assert "sk-should-not-leak" not in resp.text
+
+
+def test_health_error_is_unhealthy_without_raw_text(monkeypatch):
+    app, _, _, _ = _setup(monkeypatch, COMPANY)
+    monkeypatch.setattr(polymarket_router, "get_polymarket_service", lambda: _BrokenService())
+
+    resp = _get(app, "/api/polymarket/health")
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "unhealthy"
+    assert "sk-should-not-leak" not in resp.text
+
+
+@pytest.mark.parametrize("vendor_fn,path,detail", [
+    ("get_market_details", "/api/polymarket/market/0xabc", "Market not found"),
+    ("get_market_history", "/api/polymarket/market/0xabc/history", "Market history not found"),
+])
+def test_market_route_404_without_raw_text(monkeypatch, vendor_fn, path, detail):
+    app, _, _, _ = _setup(monkeypatch, COMPANY)
+    monkeypatch.setattr(polymarket_vendor, vendor_fn, _raise(polymarket_vendor.PolymarketAPIError(SECRET_TEXT)))
+
+    resp = _get(app, path)
+
+    assert resp.status_code == 404
+    assert resp.json() == {"detail": detail}
+    assert "sk-should-not-leak" not in resp.text
+
+
+@pytest.mark.parametrize("vendor_fn,path", [
+    ("get_market_details", "/api/polymarket/market/0xabc"),
+    ("get_market_history", "/api/polymarket/market/0xabc/history"),
+])
+def test_market_route_500_without_raw_text(monkeypatch, vendor_fn, path):
+    app, _, _, _ = _setup(monkeypatch, COMPANY)
+    monkeypatch.setattr(polymarket_vendor, vendor_fn, _raise(RuntimeError(SECRET_TEXT)))
+
+    resp = _get(app, path)
+
+    assert resp.status_code == 500
+    assert resp.json() == {"detail": polymarket_router.POLYMARKET_TICKER_ERROR_DETAIL}
+    assert "sk-should-not-leak" not in resp.text
+
+
+def test_relevant_markets_bad_ticker_is_422_with_no_lookup(monkeypatch):
+    app, calls, store, vendor = _setup(monkeypatch, COMPANY)
+
+    resp = _get(app, "/api/polymarket/markets/relevant/not-a-ticker!!")
+
+    assert resp.status_code == 422
+    assert calls.llm == 0 and calls.company_info == 0
+    assert vendor.searches == [] and store.sets == []
+
+
+def test_relevant_markets_upper_cases_ticker(monkeypatch):
+    app, _, _, _ = _setup(monkeypatch, COMPANY)
+    seen = []
+
+    class _Service:
+        def get_relevant_markets(self, ticker, **kwargs):
+            seen.append(ticker)
+            return []
+
+    monkeypatch.setattr(polymarket_router, "get_polymarket_service", lambda: _Service())
+
+    resp = _get(app, "/api/polymarket/markets/relevant/nvda")
+
+    assert resp.status_code == 200
+    assert seen == ["NVDA"]

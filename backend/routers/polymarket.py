@@ -63,7 +63,13 @@ router = APIRouter(prefix="/api/polymarket", tags=["Prediction Markets"])
 
 POLYMARKET_UNAVAILABLE_DETAIL = "Polymarket data temporarily unavailable"
 POLYMARKET_RETRY_AFTER_SEC = 30
+# Fixed answers for unexpected errors on these anonymous routes. The raw
+# exception can carry vendor URLs, LLM provider messages or keys (a scout saw
+# "api_key=sk-..." reach the caller), so it goes to the log only (T-419, T-466).
 POLYMARKET_TICKER_ERROR_DETAIL = "Error fetching Polymarket data"
+POLYMARKET_MARKET_NOT_FOUND_DETAIL = "Market not found"
+POLYMARKET_HISTORY_NOT_FOUND_DETAIL = "Market history not found"
+POLYMARKET_HEALTH_UNHEALTHY_MESSAGE = "Polymarket API is not accessible"
 # Bounds on a Retry-After copied from Polymarket's own 429, so a 0 or a huge
 # value from them doesn't make clients hammer us or give up for hours (T-227).
 POLYMARKET_RETRY_AFTER_MIN_SEC = 1
@@ -233,6 +239,12 @@ async def get_relevant_markets(
     Returns markets ranked by relevance score, useful for displaying
     individual markets to users.
     """
+    # Same guard as /ticker/: public route, and any text used to go on to
+    # Yahoo and Polymarket and come back as 200 [] (T-466).
+    ticker = ticker.upper()
+    if not is_valid_ticker(ticker):
+        raise HTTPException(status_code=422, detail="Invalid ticker symbol")
+
     try:
         service = get_polymarket_service()
 
@@ -250,12 +262,9 @@ async def get_relevant_markets(
     except PolymarketUnavailableError as e:
         logger.warning(f"Polymarket unavailable: {e}")
         raise _polymarket_unavailable_error(e)
-    except Exception as e:
-        logger.error(f"Error fetching relevant markets for {ticker}: {e}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Error fetching markets: {str(e)}"
-        )
+    except Exception:
+        logger.exception(f"Error fetching relevant markets for {ticker}")
+        raise HTTPException(status_code=500, detail=POLYMARKET_TICKER_ERROR_DETAIL)
 
 
 @router.get(
@@ -297,12 +306,9 @@ async def get_trending_markets(
     except PolymarketUnavailableError as e:
         logger.warning(f"Polymarket unavailable: {e}")
         raise _polymarket_unavailable_error(e)
-    except Exception as e:
-        logger.error(f"Error fetching trending markets: {e}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Error fetching trending markets: {str(e)}"
-        )
+    except Exception:
+        logger.exception("Error fetching trending markets")
+        raise HTTPException(status_code=500, detail=POLYMARKET_TICKER_ERROR_DETAIL)
 
 
 @router.get(
@@ -329,14 +335,16 @@ async def health_check():
         else:
             return {
                 "status": "unhealthy",
-                "message": "Polymarket API is not accessible"
+                "message": POLYMARKET_HEALTH_UNHEALTHY_MESSAGE
             }
             
-    except Exception as e:
-        logger.error(f"Health check failed: {e}")
+    except Exception:
+        # This answers 200 with no login, so error text here would be
+        # readable by anyone polling the health route.
+        logger.exception("Polymarket health check failed")
         return {
             "status": "unhealthy",
-            "message": f"Error: {str(e)}"
+            "message": POLYMARKET_HEALTH_UNHEALTHY_MESSAGE
         }
 
 
@@ -373,17 +381,11 @@ async def get_market_details(
         logger.warning(f"Polymarket unavailable fetching market {market_id}: {e}")
         raise _polymarket_unavailable_error(e)
     except polymarket_vendor.PolymarketAPIError as e:
-        logger.error(f"Error fetching market {market_id}: {e}")
-        raise HTTPException(
-            status_code=404,
-            detail=f"Market not found: {str(e)}"
-        )
-    except Exception as e:
-        logger.error(f"Unexpected error fetching market {market_id}: {e}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Error fetching market: {str(e)}"
-        )
+        logger.warning(f"Error fetching market {market_id}: {e}")
+        raise HTTPException(status_code=404, detail=POLYMARKET_MARKET_NOT_FOUND_DETAIL)
+    except Exception:
+        logger.exception(f"Unexpected error fetching market {market_id}")
+        raise HTTPException(status_code=500, detail=POLYMARKET_TICKER_ERROR_DETAIL)
 
 
 # Optional: Market history endpoint
@@ -431,16 +433,10 @@ async def get_market_history(
         logger.warning(f"Polymarket unavailable fetching history for {market_id}: {e}")
         raise _polymarket_unavailable_error(e)
     except polymarket_vendor.PolymarketAPIError as e:
-        logger.error(f"Error fetching history for market {market_id}: {e}")
-        raise HTTPException(
-            status_code=404,
-            detail=f"Market history not found: {str(e)}"
-        )
-    except Exception as e:
-        logger.error(f"Unexpected error fetching history for {market_id}: {e}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Error fetching market history: {str(e)}"
-        )
+        logger.warning(f"Error fetching history for market {market_id}: {e}")
+        raise HTTPException(status_code=404, detail=POLYMARKET_HISTORY_NOT_FOUND_DETAIL)
+    except Exception:
+        logger.exception(f"Unexpected error fetching history for {market_id}")
+        raise HTTPException(status_code=500, detail=POLYMARKET_TICKER_ERROR_DETAIL)
 
 # Made with Bob
