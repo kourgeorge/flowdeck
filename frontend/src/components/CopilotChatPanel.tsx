@@ -116,12 +116,16 @@ export default function CopilotChatPanel({
     [sessions],
   );
 
-  // Build context object with all tickers so the AI knows the full watchlist
-  const context = useMemo(
-    () => (tickers.length > 0 ? { tickers } : undefined),
+  // The whole watchlist plus the open stock, so "what are the risks here?"
+  // can be tied to one ticker when several are in the list.
+  const context = useMemo(() => {
+    if (tickers.length === 0 && !selectedTicker) return undefined;
+    return {
+      ...(tickers.length > 0 ? { tickers } : {}),
+      ...(selectedTicker ? { selected_ticker: selectedTicker } : {}),
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tickers.join(',')],
-  );
+  }, [tickers.join(','), selectedTicker]);
   const onStreamDone = useCallback(
     (newSessionId?: number) => {
       if (newSessionId != null) setSessionId(newSessionId);

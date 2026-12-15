@@ -652,8 +652,13 @@ message. Returns **402** if the balance is insufficient.
 trimmed and upper-cased and duplicates are dropped, so `["aapl", "AAPL", "msft"]` becomes `AAPL, MSFT`.
 Only the first **50** distinct symbols are shown to the analyst; the rest are left out and the analyst is
 told the list was cut. Anything else (a plain string, numbers, a symbol with spaces or line breaks, more
-than 500 symbols) gets a **422** before the turn starts, and nothing is charged. `tickers` is the only `context` key the analyst
-reads; other keys are accepted but ignored.
+than 500 symbols) gets a **422** before the turn starts, and nothing is charged.
+
+`context` can also include `selected_ticker`, the one stock the user is looking at right now (for example
+`"AAPL"`). It follows the same symbol rule and is trimmed and upper-cased; the analyst is told that "this
+stock", "here" or "it" refer to it. Anything that is not a valid symbol gets a **422** before the turn starts,
+and nothing is charged. `tickers` and `selected_ticker` are the only `context` keys the analyst reads; other
+keys are accepted but ignored.
 
 ---
 

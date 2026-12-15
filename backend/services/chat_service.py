@@ -169,6 +169,20 @@ The user is currently viewing the Vibe Trading page with the following tickers i
 - When asked for a comparison, overview, or analysis of their portfolio/watchlist, cover ALL of these tickers: {tickers_str}
 - You may proactively mention relevant insights across all watchlist tickers when appropriate."""
 
+    # With several stocks in the watchlist, "what are the risks here?" can't be
+    # tied to one ticker without this. Same backstop as above: the router
+    # already checked it, but only a plain string is pasted in.
+    selected = (context or {}).get("selected_ticker")
+    if isinstance(selected, str) and selected.strip():
+        from api_docs import is_valid_ticker
+
+        selected = selected.strip().upper()
+        if is_valid_ticker(selected):
+            watchlist_section += (
+                f"\n\nThe user is currently looking at **{selected}**; questions like "
+                "'this stock', 'here' or 'it' refer to it."
+            )
+
     return f"""You are FlowDeck's Stock Market Analyst AI — an expert in equity analysis, trading strategy, and financial markets. Today is {today}.
 
 ## Your Role

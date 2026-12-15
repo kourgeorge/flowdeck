@@ -102,10 +102,24 @@ def _clean_context_tickers(raw: Any) -> List[str]:
     return cleaned
 
 
+def _clean_selected_ticker(raw: Any) -> str:
+    """Check context.selected_ticker; it goes into the system prompt like context.tickers."""
+    if not isinstance(raw, str):
+        raise ValueError("context.selected_ticker must be a text symbol, for example \"AAPL\"")
+    ticker = raw.strip().upper()
+    if not is_valid_ticker(ticker):
+        raise ValueError(
+            "context.selected_ticker is not a valid ticker symbol "
+            "(use letters, digits and . ^ = - only, up to 32 characters)"
+        )
+    return ticker
+
+
 class ChatRequest(BaseModel):
     messages: List[ChatMessageIn] = Field(min_length=1, max_length=CHAT_MAX_MESSAGES)
-    # Optional context, e.g. {"tickers": ["AAPL", "MSFT"]}. Only "tickers" is read
-    # by the analyst; other keys are accepted (older clients may send them) but ignored.
+    # Optional context, e.g. {"tickers": ["AAPL", "MSFT"], "selected_ticker": "AAPL"}.
+    # Only "tickers" and "selected_ticker" are read by the analyst; other keys are
+    # accepted (older clients may send them) but ignored.
     context: Optional[Dict[str, Any]] = None
     session_id: Optional[int] = None  # when set, load history and persist new messages
 
@@ -114,13 +128,19 @@ class ChatRequest(BaseModel):
     @field_validator("context")
     @classmethod
     def _check_context_tickers(cls, context: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-        if context is None or "tickers" not in context:
+        if context is None:
             return context
         context = dict(context)
-        if context["tickers"] is None:
-            context.pop("tickers")
-        else:
-            context["tickers"] = _clean_context_tickers(context["tickers"])
+        if "tickers" in context:
+            if context["tickers"] is None:
+                context.pop("tickers")
+            else:
+                context["tickers"] = _clean_context_tickers(context["tickers"])
+        if "selected_ticker" in context:
+            if context["selected_ticker"] is None:
+                context.pop("selected_ticker")
+            else:
+                context["selected_ticker"] = _clean_selected_ticker(context["selected_ticker"])
         return context
 
     @field_validator("messages", mode="before")

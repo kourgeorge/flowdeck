@@ -60,12 +60,16 @@ export default function CopilotPage() {
   // All tickers in the user's watchlist — passed to the AI analyst for full context
   const allTickers = widgets.map((w: TickerWidget) => w.ticker);
 
-  // Build context object with all tickers so the AI knows the full watchlist
-  const context = useMemo(
-    () => (allTickers.length > 0 ? { tickers: allTickers } : undefined),
+  // The whole watchlist plus the open stock, so "what are the risks here?"
+  // can be tied to one ticker when several are in the list.
+  const context = useMemo(() => {
+    if (allTickers.length === 0 && !selectedTicker) return undefined;
+    return {
+      ...(allTickers.length > 0 ? { tickers: allTickers } : {}),
+      ...(selectedTicker ? { selected_ticker: selectedTicker } : {}),
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allTickers.join(',')],
-  );
+  }, [allTickers.join(','), selectedTicker]);
 
   // Session id so that loading a conversation and continuing uses the same session (no new one created)
   const [sessionId, setSessionId] = useState<number | null>(null);
