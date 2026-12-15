@@ -244,7 +244,7 @@ task = run_analysis_task.apply_async(
 
 ```bash
 # Test with 4 workers
-uvicorn main:app --workers 4 --port 8002
+uvicorn main:app --workers 4 --port 8002 --log-config uvicorn_logging.json
 
 # Simulate concurrent requests
 for i in {1..4}; do
