@@ -17,8 +17,8 @@ from auth import SESSION_REQUIRED_MESSAGE, get_current_user_session_only
 from config import get_frontend_url
 from database import get_db
 from models.db_models import User, OAuthState
-from routers.contact import client_ip
 from services import login_limiter
+from services.rate_window import client_ip
 from services.auth_service import (
     AuthError,
     delete_account as auth_delete_account,

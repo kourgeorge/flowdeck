@@ -1,7 +1,5 @@
 """Tests for the public contact form route: field caps, error handling, rate limit."""
 
-from types import SimpleNamespace
-
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -206,8 +204,7 @@ def test_spoofed_forwarded_for_does_not_bypass_limit(monkeypatch):
 def test_window_expiry_allows_again(monkeypatch):
     monkeypatch.setattr(contact, "deliver_contact_form_email", _fake_sender([]))
     now = [1000.0]
-    # Swap only the router's view of `time` so the test client's own clock is untouched.
-    monkeypatch.setattr(contact, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(contact, "_clock", lambda: now[0])
     client = _client()
     for _ in range(5):
         assert client.post("/api/contact", json=VALID).status_code == 200

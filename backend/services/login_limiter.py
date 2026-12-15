@@ -16,8 +16,9 @@ from __future__ import annotations
 import math
 import threading
 import time
-from collections import deque
 from typing import Optional
+
+from services.rate_window import SlidingWindow
 
 WINDOW_SECONDS = 15 * 60
 MAX_FAILURES_PER_EMAIL = 10
@@ -31,11 +32,12 @@ _MAX_KEYS = 50_000
 
 LOCKED_MESSAGE = "Too many failed login attempts. Please wait and try again."
 
-# Indirection so tests can move the clock without sleeping.
+# Indirection so tests can move the clock without sleeping; the windows look
+# it up on every call, so monkeypatching `_clock` reaches both.
 _clock = time.monotonic
 
-_by_email: dict[str, deque[float]] = {}
-_by_ip: dict[str, deque[float]] = {}
+_by_email = SlidingWindow(WINDOW_SECONDS, _MAX_KEYS, clock=lambda: _clock())
+_by_ip = SlidingWindow(WINDOW_SECONDS, _MAX_KEYS, clock=lambda: _clock())
 _lock = threading.Lock()
 
 
@@ -52,58 +54,26 @@ def reset() -> None:
         _by_ip.clear()
 
 
-def _prune(q: deque[float], cutoff: float) -> None:
-    while q and q[0] <= cutoff:
-        q.popleft()
-
-
-def _wait_seconds(table: dict[str, deque[float]], key: str, limit: int, now: float) -> float:
-    q = table.get(key)
-    if not q:
-        return 0.0
-    _prune(q, now - WINDOW_SECONDS)
-    if not q:
-        del table[key]
-        return 0.0
-    if len(q) < limit:
-        return 0.0
-    # The lock lifts when enough old failures leave the window to drop below
-    # the limit; with exactly `limit` counted that is the oldest one.
-    return q[len(q) - limit] + WINDOW_SECONDS - now
-
-
 def retry_after(email: str, ip: str) -> Optional[int]:
     """Return seconds to wait if this email or IP is locked, else None."""
-    now = _clock()
     with _lock:
         wait = max(
-            _wait_seconds(_by_email, normalize_email(email), MAX_FAILURES_PER_EMAIL, now),
-            _wait_seconds(_by_ip, ip, MAX_FAILURES_PER_IP, now),
+            _by_email.wait_seconds(normalize_email(email), MAX_FAILURES_PER_EMAIL),
+            _by_ip.wait_seconds(ip, MAX_FAILURES_PER_IP),
         )
     if wait <= 0:
         return None
     return max(1, math.ceil(wait))
 
 
-def _add(table: dict[str, deque[float]], key: str, now: float) -> None:
-    if key not in table and len(table) >= _MAX_KEYS:
-        cutoff = now - WINDOW_SECONDS
-        for k in [k for k, q in table.items() if not q or q[-1] <= cutoff]:
-            del table[k]
-        while len(table) >= _MAX_KEYS:
-            del table[next(iter(table))]
-    table.setdefault(key, deque()).append(now)
-
-
 def record_failure(email: str, ip: str) -> None:
-    now = _clock()
     with _lock:
-        _add(_by_email, normalize_email(email), now)
-        _add(_by_ip, ip, now)
+        _by_email.add(normalize_email(email))
+        _by_ip.add(ip)
 
 
 def record_success(email: str) -> None:
     """A correct password clears that email's count (not the IP's, so one
     known account can't be used to reset an IP that is spraying others)."""
     with _lock:
-        _by_email.pop(normalize_email(email), None)
+        _by_email.discard(normalize_email(email))
