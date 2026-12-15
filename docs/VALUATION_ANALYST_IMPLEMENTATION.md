@@ -35,7 +35,7 @@ Created self-contained analyst with:
 
 - **Output Schema** (`ValuationAnalysisOutput`):
   - `report`: Full narrative analysis
-  - `valuation_score`: 1-10 (based on upside/downside)
+  - `valuation_score`: 1-5 (based on upside/downside)
   - `fair_value_bear/base/bull`: Three scenario values
   - `current_discount_pct`: Discount/premium vs fair value
   - `conviction`: high/medium/low
@@ -98,7 +98,6 @@ def setup_graph(self, selected_analysts=None, parallel_analysts=True):
     analyst_map = {
         "market": self.market_analyst,
         "social": self.social_media_analyst,
-        "news": self.news_analyst,
         "technical": self.technical_analyst,
         "fundamentals": self.fundamentals_analyst,
         "sec": self.sec_analyst,
@@ -108,17 +107,9 @@ def setup_graph(self, selected_analysts=None, parallel_analysts=True):
     # ... rest of setup ...
 ```
 
-### Step 3: Update Default Configuration
+### Step 3: No Config Switch Needed
 
-**File**: `ai_engine/tradingagents/default_config.py`
-
-Add to config:
-```python
-DEFAULT_CONFIG = {
-    # ... existing config ...
-    "enable_valuation_analyst": True,  # Toggle for valuation analyst
-}
-```
+There is no on/off setting for the valuation analyst. It runs when `"valuation"` is in `selected_analysts`. The valid names are in `backend/config.py` (`ALL_ANALYSTS`): market, social, fundamentals, technical, sec, valuation. Other names are skipped without an error.
 
 ### Step 4: Update Research Manager to Use Valuation Data
 
@@ -246,25 +237,26 @@ def _log_state(self, trade_date, final_state):
 Once integrated, enable the valuation analyst:
 
 ```python
+from datetime import date
+from datetime import date
 from ai_engine.tradingagents.graph.trading_graph import TradingAgentsGraph
 
 # Create graph with valuation analyst
 graph = TradingAgentsGraph(
-    selected_analysts=["market", "fundamentals", "valuation", "technical", "news"],
+    selected_analysts=["market", "fundamentals", "valuation", "technical"],
     config={
-        "enable_valuation_analyst": True,
         # ... other config ...
     }
 )
 
 # Run analysis
-final_state, signal = graph.propagate("AAPL", "2024-01-15")
+final_state, signal = graph.propagate("AAPL", date.today().isoformat())  # only today's date is supported
 
 # Access valuation results
 print(f"Fair Value (Base): ${final_state['fair_value_base']}")
 print(f"Fair Value Range: ${final_state['fair_value_bear']} - ${final_state['fair_value_bull']}")
 print(f"Current Discount: {final_state['current_discount_pct']}%")
-print(f"Valuation Score: {final_state['valuation_score']}/10")
+print(f"Valuation Score: {final_state['valuation_score']} (1-5 scale)")
 print(f"Conviction: {final_state['valuation_conviction']}")
 ```
 
@@ -320,6 +312,7 @@ Create a test script:
 
 ```python
 # test_valuation_analyst.py
+from datetime import date
 from ai_engine.tradingagents.graph.trading_graph import TradingAgentsGraph
 
 def test_valuation_analyst():
@@ -328,7 +321,7 @@ def test_valuation_analyst():
         debug=True,
     )
     
-    final_state, signal = graph.propagate("AAPL", "2024-01-15")
+    final_state, signal = graph.propagate("AAPL", date.today().isoformat())  # only today's date is supported
     
     assert "valuation_report" in final_state
     assert final_state.get("valuation_score") is not None
@@ -336,7 +329,7 @@ def test_valuation_analyst():
     
     print("✓ Valuation analyst test passed")
     print(f"Fair Value: ${final_state['fair_value_base']}")
-    print(f"Score: {final_state['valuation_score']}/10")
+    print(f"Score: {final_state['valuation_score']} (1-5 scale)")
 
 if __name__ == "__main__":
     test_valuation_analyst()
