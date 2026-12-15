@@ -24,8 +24,6 @@ dependencies = [
     "PyJWT>=2.10",
     "sqlalchemy>=2.0.0",
     # LangChain / LLM
-    "chromadb>=1.0.12",
-    "sentence-transformers>=3.0.0",
     # The langchain/langgraph family moves together: 1.x cores are not
     # compatible with 0.x integrations. Floors clear the 0.x pip-audit
     # advisories (load_prompt path traversal, msgpack checkpoint loading).
