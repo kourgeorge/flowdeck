@@ -257,6 +257,37 @@ def _leading_float(value) -> Optional[float]:
 _STALE_ENTRY_DEVIATION = 0.30
 
 
+# Yahoo adds a suffix the model often leaves off: an exchange (LUMI.TA, VOD.L), a future
+# (CL=F), a currency pair (EURUSD=X) or a crypto quote currency (BTC-USD). Single-letter
+# dot suffixes are limited to exchanges because ".A"/".B" are share classes: BRK.A is a
+# different stock from BRK-B, not BRK on another exchange.
+_YAHOO_SUFFIX = re.compile(r"(?:-(?:[A-Z]{2,3}|[LTVF])|=F|=X|-USD)$")
+
+
+def _clean_ticker(symbol) -> str:
+    """Upper-case and drop the decorations models add: "$AAPL", "^GSPC", "NASDAQ:AAPL",
+    Bloomberg's "AAPL US", and "." / "/" / space written for Yahoo's "-" (BRK.B, BTC/USD)."""
+    s = str(symbol or "").strip().upper()
+    if ":" in s:
+        s = s.rsplit(":", 1)[1].strip()
+    s = s.lstrip("$^").strip()
+    s = re.sub(r"\s+US$", "", s)
+    return re.sub(r"[.\-/\s]+", "-", s).strip("-")
+
+
+def _same_ticker(plan_symbol, report_symbol) -> bool:
+    """True when the plan's instrument names the report's ticker, allowing for how the
+    model spells it. A blank plan symbol never matches."""
+    plan = _clean_ticker(plan_symbol)
+    report = _clean_ticker(report_symbol)
+    if not plan or not report:
+        return False
+    if plan == report:
+        return True
+    base = _YAHOO_SUFFIX.sub("", report)
+    return bool(base) and base != report and plan == base
+
+
 def _tps_sanity_warnings(
     plan: "TpsPlan",
     current_price: Optional[float],
@@ -295,7 +326,7 @@ def _tps_sanity_warnings(
         warnings.append("plan side short contradicts BUY")
     plan_ticker = str(getattr(plan, "instrument", "") or "").strip().upper()
     report_ticker = str(ticker or "").strip().upper()
-    if report_ticker and plan_ticker != report_ticker:
+    if report_ticker and not _same_ticker(plan_ticker, report_ticker):
         warnings.append(f"plan is for {plan_ticker or 'no ticker'}, not {report_ticker}")
 
     # A NaN stop used to pass every check (any comparison with NaN is False), and a 0 or
@@ -404,7 +435,7 @@ def create_trader(llm):
                     f"1) trader_investment_plan: a detailed narrative decision with reasoning and execution notes.\n"
                     f"2) recommendation: exactly one of BUY, SELL, or HOLD.\n"
                     f"3) tps_plan: a structured TPS-YAML v0.1 trade plan object with fields: "
-                    f"instrument (ticker), timeframe (default '1D'), side ('long' or 'short'), "
+                    f"instrument: exactly '{company_name}', timeframe (default '1D'), side ('long' or 'short'), "
                     f"entry.near (entry price as a number, or price-band string like '123.45 ±1%'), "
                     f"risk.stop (hard stop price as a number), risk.max_loss (default '1%'). "
                     f"Add optional fields only when you can infer them from the analysis. "
@@ -467,6 +498,10 @@ def create_trader(llm):
                     )
                     trader_key_takeaways = [withheld_line] + trader_key_takeaways[:4]
                 else:
+                    # The plan passed the ticker check, possibly only after clean-up
+                    # ("BRK.B" for BRK-B, "$AAPL"); publish it under the report's own
+                    # symbol so a copied plan doesn't carry the model's spelling.
+                    tps_obj.instrument = str(company_name).strip()
                     tps_plan_yaml = _tps_to_json(tps_obj)
             result_message = AIMessage(content=trader_investment_plan)
         except Exception:

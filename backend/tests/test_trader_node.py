@@ -434,3 +434,64 @@ def test_plan_instrument_is_compared_trimmed_and_uppercased():
     plan = _bkng_plan(entry=150.0, stop=140.0, tp1="165")
     plan.instrument = " bkng "
     assert trader_mod._tps_sanity_warnings(plan, 150.0, "BUY", "BKNG") == []
+
+
+@pytest.mark.parametrize(
+    "report_ticker, plan_ticker",
+    [
+        ("BRK-B", "BRK.B"),
+        ("BRK-B", "BRK/B"),
+        ("BRK-B", "BRK B"),
+        ("LUMI.TA", "LUMI"),
+        ("BTC-USD", "BTC"),
+        ("BTC-USD", "BTC/USD"),
+        ("CL=F", "CL"),
+        ("EURUSD=X", "EURUSD"),
+        ("VOD.L", "VOD"),
+        ("^N225", "N225"),
+        ("^GSPC", "GSPC"),
+        ("AAPL", "$AAPL"),
+        ("AAPL", "NASDAQ:AAPL"),
+        ("AAPL", "AAPL US"),
+    ],
+)
+def test_punctuated_ticker_counts_as_report_ticker(monkeypatch, report_ticker, plan_ticker):
+    # T-461 withheld sound plans when the model wrote the symbol its own way
+    # (BRK.B for Yahoo's BRK-B, LUMI for LUMI.TA, $AAPL / NASDAQ:AAPL for AAPL).
+    output = _output()
+    output.tps_plan.instrument = plan_ticker
+    out, _ = _run(
+        monkeypatch,
+        output,
+        quote={"current_price": 150.0, "currency": "USD"},
+        ticker=report_ticker,
+    )
+    assert out["trader_tps_plan"], out["trader_investment_plan"]
+    assert json.loads(out["trader_tps_plan"])["instrument"] == report_ticker
+
+
+@pytest.mark.parametrize(
+    "report_ticker, plan_ticker",
+    [("ACME", "MSFT"), ("BRK-B", "BRK.A"), ("ACME", ""), ("ACME", "   ")],
+)
+def test_really_different_ticker_is_still_withheld(monkeypatch, report_ticker, plan_ticker):
+    output = _output()
+    output.tps_plan.instrument = plan_ticker
+    out, _ = _run(
+        monkeypatch,
+        output,
+        quote={"current_price": 150.0, "currency": "USD"},
+        ticker=report_ticker,
+    )
+    assert not out["trader_tps_plan"]
+    assert "Trade plan withheld: plan is for" in out["trader_investment_plan"]
+
+
+def test_prompt_names_the_exact_ticker(monkeypatch):
+    _, llm = _run(
+        monkeypatch,
+        _output(),
+        quote={"current_price": 150.0, "currency": "USD"},
+        ticker="ACME",
+    )
+    assert "instrument: exactly 'ACME'" in llm.messages[0]["content"]
