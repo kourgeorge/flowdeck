@@ -567,3 +567,70 @@ def test_prompt_contains_research_manager_call(monkeypatch, manager_rec):
 def test_prompt_omits_research_manager_call_when_missing(monkeypatch):
     _, llm = _run(monkeypatch, _output(), quote={"current_price": 150.0, "currency": "USD"})
     assert "Research Manager's call" not in llm.messages[1]["content"]
+
+
+# _tps_to_json is the JSON the UI shows; these pin it byte for byte so a change in
+# how it is built (hand-copied fields vs model_dump) cannot reorder or drop keys.
+def test_tps_to_json_with_every_optional_field_set():
+    plan = TpsPlan(
+        instrument="MELI",
+        timeframe="1D",
+        side="long",
+        entry=TpsEntry(near="1,950.00 ±1%", scale="40/30/30", confirm=["close > ma50", "rsi < 70 é"]),
+        risk=TpsRisk(max_loss="1%", stop=1850.5, max_position="5%", invalidate="close < 1850 for 2d -> exit"),
+        take_profit=TpsTakeProfit(tp1="2100 sell 50%", trail="4%"),
+        vol_guard="atr20 > 1.5x avg -> reduce 30%",
+        add_if="macd bull -> max_position 7%",
+    )
+    assert trader_mod._tps_to_json(plan) == (
+        '{\n'
+        '  "instrument": "MELI",\n'
+        '  "timeframe": "1D",\n'
+        '  "side": "long",\n'
+        '  "entry": {\n'
+        '    "near": "1,950.00 ±1%",\n'
+        '    "scale": "40/30/30",\n'
+        '    "confirm": [\n'
+        '      "close > ma50",\n'
+        '      "rsi < 70 é"\n'
+        '    ]\n'
+        '  },\n'
+        '  "risk": {\n'
+        '    "max_loss": "1%",\n'
+        '    "stop": 1850.5,\n'
+        '    "max_position": "5%",\n'
+        '    "invalidate": "close < 1850 for 2d -> exit"\n'
+        '  },\n'
+        '  "take_profit": {\n'
+        '    "tp1": "2100 sell 50%",\n'
+        '    "trail": "4%"\n'
+        '  },\n'
+        '  "vol_guard": "atr20 > 1.5x avg -> reduce 30%",\n'
+        '  "add_if": "macd bull -> max_position 7%"\n'
+        '}'
+    )
+
+
+def test_tps_to_json_drops_empty_confirm_and_empty_take_profit():
+    plan = TpsPlan(
+        instrument="ACME",
+        timeframe="1D",
+        side="short",
+        entry=TpsEntry(near=150.0, confirm=[]),
+        risk=TpsRisk(max_loss="1%", stop=160.0),
+        take_profit=TpsTakeProfit(),
+    )
+    assert trader_mod._tps_to_json(plan) == (
+        '{\n'
+        '  "instrument": "ACME",\n'
+        '  "timeframe": "1D",\n'
+        '  "side": "short",\n'
+        '  "entry": {\n'
+        '    "near": 150.0\n'
+        '  },\n'
+        '  "risk": {\n'
+        '    "max_loss": "1%",\n'
+        '    "stop": 160.0\n'
+        '  }\n'
+        '}'
+    )

@@ -125,39 +125,14 @@ class TraderOutput(BaseModel):
 
 def _tps_to_json(plan: TpsPlan) -> str:
     """Serialize a TpsPlan Pydantic model to a compact, clean JSON string."""
-    d: dict = {}
-    d["instrument"] = plan.instrument
-    d["timeframe"] = plan.timeframe
-    d["side"] = plan.side
-
-    entry: dict = {"near": plan.entry.near}
-    if plan.entry.scale is not None:
-        entry["scale"] = plan.entry.scale
-    if plan.entry.confirm:
-        entry["confirm"] = plan.entry.confirm
-    d["entry"] = entry
-
-    risk: dict = {"max_loss": plan.risk.max_loss, "stop": plan.risk.stop}
-    if plan.risk.max_position is not None:
-        risk["max_position"] = plan.risk.max_position
-    if plan.risk.invalidate is not None:
-        risk["invalidate"] = plan.risk.invalidate
-    d["risk"] = risk
-
-    if plan.take_profit is not None:
-        tp: dict = {}
-        if plan.take_profit.tp1 is not None:
-            tp["tp1"] = plan.take_profit.tp1
-        if plan.take_profit.trail is not None:
-            tp["trail"] = plan.take_profit.trail
-        if tp:
-            d["take_profit"] = tp
-
-    if plan.vol_guard is not None:
-        d["vol_guard"] = plan.vol_guard
-    if plan.add_if is not None:
-        d["add_if"] = plan.add_if
-
+    # model_dump instead of copying fields by hand, so a new optional field on the
+    # plan reaches the published JSON rather than being silently left out.
+    d = plan.model_dump(exclude_none=True)
+    # An empty confirm list or an empty take_profit block says nothing; leave it out.
+    if not d["entry"].get("confirm"):
+        d["entry"].pop("confirm", None)
+    if not d.get("take_profit"):
+        d.pop("take_profit", None)
     return json.dumps(d, indent=2, ensure_ascii=False)
 
 
