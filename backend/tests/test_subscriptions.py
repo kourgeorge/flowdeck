@@ -120,3 +120,94 @@ def test_patch_unknown_is_404_and_delete_unknown_is_204(tmp_path, monkeypatch):
     assert patch.status_code == 404
     delete = client.delete("/api/subscriptions/NOPE", headers=headers)
     assert delete.status_code == 204
+
+
+LIMIT_MESSAGE = "You can follow up to 20 stocks. Remove one to add another."
+
+
+def _seed(Session, user_id, count, prefix="T"):
+    with Session() as db:
+        for i in range(count):
+            db.add(Subscription(user_id=user_id, ticker=f"{prefix}{i}"))
+        db.commit()
+
+
+def _count(Session, user_id):
+    with Session() as db:
+        return db.query(Subscription).filter(Subscription.user_id == user_id).count()
+
+
+def test_21st_ticker_is_409_with_message_and_no_row(tmp_path, monkeypatch):
+    client, headers, Session, user_id, sent = _setup(tmp_path, monkeypatch)
+    for i in range(20):
+        resp = client.post("/api/subscriptions", json={"ticker": f"T{i}"}, headers=headers)
+        assert resp.status_code == 201, i
+
+    resp = client.post("/api/subscriptions", json={"ticker": "NVDA"}, headers=headers)
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == LIMIT_MESSAGE
+    assert _count(Session, user_id) == 20
+    with Session() as db:
+        assert db.query(Subscription).filter(Subscription.ticker == "NVDA").count() == 0
+    assert "NVDA" not in sent["admin"] and "NVDA" not in sent["confirm"]
+
+
+def test_resubscribe_existing_ticker_at_limit_still_succeeds(tmp_path, monkeypatch):
+    client, headers, Session, user_id, _ = _setup(tmp_path, monkeypatch)
+    _seed(Session, user_id, 20)
+
+    resp = client.post("/api/subscriptions", json={"ticker": "t5"}, headers=headers)
+
+    assert resp.status_code == 201
+    assert resp.json()["ticker"] == "T5"
+    assert _count(Session, user_id) == 20
+
+
+def test_user_already_over_limit_keeps_rows_cannot_add_but_can_unsubscribe(tmp_path, monkeypatch):
+    client, headers, Session, user_id, _ = _setup(tmp_path, monkeypatch)
+    _seed(Session, user_id, 25)
+
+    resp = client.post("/api/subscriptions", json={"ticker": "NEW"}, headers=headers)
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == LIMIT_MESSAGE
+    assert _count(Session, user_id) == 25
+
+    assert client.delete("/api/subscriptions/T0", headers=headers).status_code == 204
+    assert _count(Session, user_id) == 24
+    # Still above the limit after one removal, so adding stays blocked.
+    assert client.post("/api/subscriptions", json={"ticker": "NEW"}, headers=headers).status_code == 409
+
+
+def test_limit_is_per_user(tmp_path, monkeypatch):
+    client, headers, Session, user_id, _ = _setup(tmp_path, monkeypatch)
+    _seed(Session, user_id, 20)
+    with Session() as db:
+        other = User(email="b@example.com", name="B")
+        db.add(other)
+        db.commit()
+        other_subject, other_id = other.auth_subject, other.id
+    _seed(Session, other_id, 19, prefix="O")
+    other_headers = {"Authorization": f"Bearer {auth.create_access_token(other_subject)}"}
+
+    assert client.post("/api/subscriptions", json={"ticker": "NVDA"}, headers=headers).status_code == 409
+    resp = client.post("/api/subscriptions", json={"ticker": "NVDA"}, headers=other_headers)
+    assert resp.status_code == 201
+    assert _count(Session, other_id) == 20
+    assert _count(Session, user_id) == 20
+
+
+def test_subscribe_many_refuses_a_batch_past_the_limit(tmp_path, monkeypatch):
+    import pytest
+    from services import subscription_service
+
+    _, _, Session, user_id, _ = _setup(tmp_path, monkeypatch)
+    _seed(Session, user_id, 18)
+    with Session() as db:
+        with pytest.raises(subscription_service.SubscriptionLimitError):
+            subscription_service.subscribe_many(db, user_id, ["A1", "A2", "A3"])
+        # Tickers already followed do not count toward the batch.
+        added = subscription_service.subscribe_many(db, user_id, ["T0", "A1", "A2"])
+        db.commit()
+        assert {s.ticker for s in added} == {"A1", "A2"}
+    assert _count(Session, user_id) == 20
