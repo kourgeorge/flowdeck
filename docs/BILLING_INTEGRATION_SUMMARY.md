@@ -68,7 +68,7 @@ PayPal billing has been fully integrated into Flowdeck to allow users to purchas
 
 ## 🎯 Key Features
 
-✅ **No Database Table Needed** - Tokens credited immediately on payment
+✅ **Every Order Tracked** - `payment_orders` table; tokens credited once the sale is settled
 ✅ **Simple Integration** - Just redirect to PayPal, no complex webhooks
 ✅ **Secure** - Payment processing handled by PayPal
 ✅ **User-Friendly** - Most users already have PayPal accounts
@@ -86,8 +86,7 @@ PayPal billing has been fully integrated into Flowdeck to allow users to purchas
 
 2. **Configure Backend**
    ```bash
-   cd backend
-   pip install -r requirements.txt
+   uv sync   # run from the repo root
    
    # Add to .env:
    PAYPAL_MODE=sandbox

@@ -3,7 +3,7 @@
 ## Why PayPal?
 
 - ✅ **15-minute setup** - Fastest integration
-- ✅ **No database table needed** - Just credit tokens on return
+- ✅ **Safe crediting** - Orders are tracked in the `payment_orders` table
 - ✅ **Most users have accounts** - Higher conversion
 - ✅ **Simple API** - Just redirect to PayPal
 - ✅ **Works globally** - 200+ countries
@@ -40,10 +40,10 @@ Done!
 
 #### 2.1 Install PayPal SDK
 
+`paypalrestsdk` is already listed in `pyproject.toml`. From the repo root, run:
+
 ```bash
-cd backend
-echo "paypalrestsdk>=1.13.1" >> requirements.txt
-pip install paypalrestsdk
+uv sync
 ```
 
 #### 2.2 Add Environment Variables
@@ -63,188 +63,40 @@ PAYPAL_CLIENT_SECRET=your_sandbox_secret
 FRONTEND_URL=http://localhost:3003
 ```
 
-#### 2.3 Create Payment Service
+#### 2.3 Payment Service (already in the repo)
 
-Create `backend/services/paypal_service.py`:
+The payment code lives in [`backend/services/paypal_service.py`](../backend/services/paypal_service.py). Read it instead of copying code from a guide. The money logic has several safety checks that are easy to get wrong.
 
-```python
-"""PayPal payment processing - super simple version."""
+How a purchase works:
 
-import os
-import paypalrestsdk
-from sqlalchemy.orm import Session
-from services import token_service
+1. **Create.** `create_payment` asks PayPal for a payment. Once PayPal gives back an approval link, it saves a row in the `payment_orders` table (status `created`). The payment's `custom` field holds the user's `auth_subject`, the package and the token count.
+2. **Pay.** The user approves the payment on PayPal and comes back to `/payment/success`.
+3. **Execute.** The frontend calls `POST /api/payments/execute`. `_order_from_payment` loads the payment from PayPal and checks that the signed-in user, the package and the USD amount all match the saved order. A mismatch is refused.
+4. **Credit.** `_credit_captured_payment` needs exactly one sale on the payment, and that sale must be `completed`. It sets the order to `captured`, then adds the tokens once, using the ledger key `paypal:{payment.id}`. The order becomes `credited`. A repeat call cannot credit twice.
+5. **Reconcile.** `reconcile_payments` runs every 2 minutes (see `backend/main.py`). It re-checks orders still in `created` or `captured` and credits those PayPal has settled. It never starts a sale itself. A `created` order older than 30 days becomes `expired`.
 
-# Configure PayPal
-paypalrestsdk.configure({
-    "mode": os.environ.get("PAYPAL_MODE", "sandbox"),
-    "client_id": os.environ.get("PAYPAL_CLIENT_ID"),
-    "client_secret": os.environ.get("PAYPAL_CLIENT_SECRET")
-})
+Order status: `created` -> `captured` -> `credited` (or `expired`). If a step fails, the reason is saved in `payment_orders.error_message`.
 
-# Token packages
-TOKEN_PACKAGES = {
-    "starter": {"tokens": 500, "price": "5.00", "name": "Starter Pack"},
-    "popular": {"tokens": 1000, "price": "9.00", "name": "Popular Pack"},
-    "best_value": {"tokens": 2500, "price": "20.00", "name": "Best Value Pack"},
-}
+What the execute endpoint answers:
 
-def create_payment(user_id: int, package_id: str) -> dict:
-    """Create a PayPal payment and return approval URL."""
-    if package_id not in TOKEN_PACKAGES:
-        raise ValueError(f"Invalid package: {package_id}")
-    
-    package = TOKEN_PACKAGES[package_id]
-    frontend_url = os.environ.get("FRONTEND_URL", "http://localhost:3003")
-    
-    payment = paypalrestsdk.Payment({
-        "intent": "sale",
-        "payer": {"payment_method": "paypal"},
-        "redirect_urls": {
-            "return_url": f"{frontend_url}/payment/success",
-            "cancel_url": f"{frontend_url}/payment/cancel"
-        },
-        "transactions": [{
-            "item_list": {
-                "items": [{
-                    "name": f"{package['name']} - {package['tokens']} Tokens",
-                    "sku": package_id,
-                    "price": package["price"],
-                    "currency": "USD",
-                    "quantity": 1
-                }]
-            },
-            "amount": {
-                "total": package["price"],
-                "currency": "USD"
-            },
-            "description": f"Purchase {package['tokens']} tokens for Flowdeck",
-            "custom": f"{user_id}:{package_id}:{package['tokens']}"  # Store user_id and tokens
-        }]
-    })
-    
-    if payment.create():
-        # Find approval URL
-        for link in payment.links:
-            if link.rel == "approval_url":
-                return {
-                    "payment_id": payment.id,
-                    "approval_url": link.href
-                }
-        raise Exception("No approval URL found")
-    else:
-        raise Exception(f"Payment creation failed: {payment.error}")
+| Answer | Meaning | What the client does |
+|---|---|---|
+| 200 | Tokens credited | Show the new balance |
+| 202 `{"status": "pending"}` | The user paid, but PayPal has not settled the sale yet (for example a fraud review). Tokens are not credited yet | Tell the user it is pending. `reconcile_payments` credits it later |
+| 503 with `Retry-After` | The capture call failed or timed out and PayPal did not apply it. The user was not charged | Call execute again |
 
-def execute_payment(payment_id: str, payer_id: str, db: Session) -> dict:
-    """Execute the payment and credit tokens."""
-    payment = paypalrestsdk.Payment.find(payment_id)
-    
-    if payment.execute({"payer_id": payer_id}):
-        # Payment successful - credit tokens
-        custom_data = payment.transactions[0].custom
-        user_id, package_id, tokens = custom_data.split(":")
-        user_id = int(user_id)
-        tokens = int(tokens)
-        
-        # Credit tokens to user
-        token_service.top_up(user_id, tokens, db)
-        
-        return {
-            "success": True,
-            "tokens_credited": tokens,
-            "amount": payment.transactions[0].amount.total
-        }
-    else:
-        raise Exception(f"Payment execution failed: {payment.error}")
+Set `PAYPAL_TIMEOUT_SECONDS` in `backend/.env` to change how long to wait for PayPal (default 30).
 
-def get_packages():
-    """Get available token packages."""
-    return {
-        "packages": [
-            {
-                "id": "starter",
-                "name": "Starter Pack",
-                "tokens": 500,
-                "price": 5.00,
-                "currency": "USD",
-            },
-            {
-                "id": "popular",
-                "name": "Popular Pack",
-                "tokens": 1000,
-                "price": 9.00,
-                "currency": "USD",
-                "badge": "Most Popular",
-            },
-            {
-                "id": "best_value",
-                "name": "Best Value Pack",
-                "tokens": 2500,
-                "price": 20.00,
-                "currency": "USD",
-                "badge": "Best Value",
-            },
-        ]
-    }
-```
 
-#### 2.4 Create API Endpoints
+#### 2.4 API Endpoints (already in the repo)
 
-Create `backend/routers/payments.py`:
+The routes are in [`backend/routers/payments.py`](../backend/routers/payments.py):
 
-```python
-"""PayPal payment endpoints."""
+- `POST /api/payments/create` - start a payment, returns `approval_url`
+- `POST /api/payments/execute?payment_id=...&PayerID=...` - finish it (answers above)
+- `GET /api/payments/packages` - list token packages
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
-from sqlalchemy.orm import Session
-
-from auth import get_current_user
-from database import get_db
-from services import paypal_service
-
-router = APIRouter(prefix="/api/payments", tags=["payments"])
-
-class CreatePaymentRequest(BaseModel):
-    package_id: str
-
-class CreatePaymentResponse(BaseModel):
-    payment_id: str
-    approval_url: str
-
-@router.post("/create", response_model=CreatePaymentResponse)
-async def create_payment(
-    body: CreatePaymentRequest,
-    current_user=Depends(get_current_user),
-):
-    """Create a PayPal payment."""
-    try:
-        result = paypal_service.create_payment(current_user.id, body.package_id)
-        return result
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to create payment: {str(e)}")
-
-@router.post("/execute")
-async def execute_payment(
-    payment_id: str = Query(...),
-    payer_id: str = Query(..., alias="PayerID"),
-    current_user=Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    """Execute PayPal payment and credit tokens."""
-    try:
-        result = paypal_service.execute_payment(payment_id, payer_id, db)
-        return result
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to execute payment: {str(e)}")
-
-@router.get("/packages")
-async def get_packages():
-    """Get available token packages."""
-    return paypal_service.get_packages()
-```
+All of them use the signed-in user, never an id sent by the browser.
 
 #### 2.5 Register Router
 
@@ -579,7 +431,7 @@ PAYPAL_CLIENT_SECRET=your_live_secret
 
 ## Advantages of This Approach
 
-✅ **No database table needed** - Tokens credited immediately on return
+✅ **Every order is recorded** - `payment_orders` tracks it until tokens are credited
 ✅ **No webhooks** - Simpler than Stripe
 ✅ **15-minute setup** - Fastest integration
 ✅ **High conversion** - Most users have PayPal
@@ -599,9 +451,11 @@ PAYPAL_CLIENT_SECRET=your_live_secret
 - Check backend logs
 
 ### "Tokens not credited"
-- Check that `execute_payment` endpoint was called
-- Verify `token_service.top_up()` is working
-- Check database for updated token_balance
+- A 202 "pending" answer is normal when PayPal has not settled the sale yet. Wait: `reconcile_payments` runs every 2 minutes and credits it once PayPal marks the sale completed.
+- Look at the row in `payment_orders`: `status` (`created`, `captured`, `credited`, `expired`) and `error_message` (why the last attempt failed).
+- A 503 means the capture did not reach PayPal. Call execute again.
+- If PayPal is slow, raise `PAYPAL_TIMEOUT_SECONDS` (default 30).
+- Check that the ledger has a `purchase` row with key `paypal:<payment id>`.
 
 ## Next Steps
 
