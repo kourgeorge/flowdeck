@@ -1,7 +1,7 @@
 """
 A failed LLM call (or a failed company lookup) must not pin the weaker fallback
 keyword list on a ticker for 24h: the fallback is cached only briefly, a run
-without company_info is not cached, and a real LLM list is cached for 24h.
+without company_info skips the LLM and is not cached, and a real LLM list is cached for 24h.
 """
 
 from services import polymarket_keyword_generator as gen
@@ -82,14 +82,15 @@ def test_fallback_cached_for_at_most_five_minutes(monkeypatch):
     assert 0 < ttl <= 300
 
 
-def test_no_company_info_is_not_cached(monkeypatch):
+def test_no_company_info_is_not_cached_and_skips_llm(monkeypatch):
     store, llm = _setup(monkeypatch)
 
-    gen.generate_search_keywords("NVDA", None)
-    gen.generate_search_keywords("NVDA", {})
+    first = gen.generate_search_keywords("NVDA", None)
+    second = gen.generate_search_keywords("NVDA", {})
 
+    assert first == second == ["semiconductor"]
     assert store.sets == []
-    assert llm.calls == 2
+    assert llm.calls == 0
 
 
 def test_llm_success_cached_for_24h(monkeypatch):

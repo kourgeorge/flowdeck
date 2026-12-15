@@ -10,6 +10,7 @@ from typing import Dict, Any, Literal, Optional
 from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel, Field
 
+from api_docs import is_valid_ticker
 from auth import get_current_user_optional
 from data_layer import get_data_gateway
 from models.db_models import User
@@ -62,6 +63,7 @@ router = APIRouter(prefix="/api/polymarket", tags=["Prediction Markets"])
 
 POLYMARKET_UNAVAILABLE_DETAIL = "Polymarket data temporarily unavailable"
 POLYMARKET_RETRY_AFTER_SEC = 30
+POLYMARKET_TICKER_ERROR_DETAIL = "Error fetching Polymarket data"
 # Bounds on a Retry-After copied from Polymarket's own 429, so a 0 or a huge
 # value from them doesn't make clients hammer us or give up for hours (T-227).
 POLYMARKET_RETRY_AFTER_MIN_SEC = 1
@@ -176,6 +178,13 @@ async def get_ticker_predictions(
     - Industry (AI stocks, semiconductor sector)
     - Macro factors (Fed rates, tech sector outlook)
     """
+    # This route is public, and every request may cost a paid LLM call plus
+    # several Polymarket searches, with the ticker pasted into the prompt. So
+    # refuse anything that isn't a ticker before any lookup (T-419).
+    ticker = ticker.upper()
+    if not is_valid_ticker(ticker):
+        raise HTTPException(status_code=422, detail="Invalid ticker symbol")
+
     try:
         service = get_polymarket_service()
 
@@ -197,11 +206,13 @@ async def get_ticker_predictions(
         
         return result
         
-    except Exception as e:
-        logger.error(f"Error fetching Polymarket data for {ticker}: {e}")
+    except Exception:
+        # The raw error can carry vendor URLs, LLM provider messages or config
+        # details, so it goes to the log only, never to the anonymous caller.
+        logger.exception(f"Error fetching Polymarket data for {ticker}")
         raise HTTPException(
             status_code=500,
-            detail=f"Error fetching Polymarket data: {str(e)}"
+            detail=POLYMARKET_TICKER_ERROR_DETAIL,
         )
 
 

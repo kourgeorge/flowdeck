@@ -155,7 +155,7 @@ Environment=FLOWDECK_ANALYSIS_WORKERS=5
 Environment=FLOWDECK_ANALYSIS_QUEUE_SIZE=unlimited
 # If you used the pip fallback, use /opt/flowdeck/venv/bin/python. With conda, use the conda path.
 # scripts/deploy.sh is the easier way: it fills in this path for you.
-ExecStart=/opt/flowdeck/.venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8002 --workers 1
+ExecStart=/opt/flowdeck/.venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8002 --workers 1 --log-config /opt/flowdeck/backend/uvicorn_logging.json
 
 Restart=always
 RestartSec=5
@@ -165,6 +165,8 @@ KillMode=control-group
 [Install]
 WantedBy=multi-user.target
 ```
+
+The `--log-config` option loads a filter that hides login tokens from uvicorn's access log. Without it, the 7-day WebSocket tokens are written to the logs.
 
 Enable and start:
 

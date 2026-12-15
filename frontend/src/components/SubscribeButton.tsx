@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { subscriptionApi } from '../services/subscriptionApi';
 import AuthModal from './AuthModal';
+import { getErrorMessage } from '../utils/errorHandling';
 
 interface SubscribeButtonProps {
   ticker: string;
@@ -16,6 +17,7 @@ export default function SubscribeButton({ ticker, onSubscribed, onUnsubscribed, 
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const checkSubscription = useCallback(async () => {
     if (!user || !ticker) {
@@ -43,6 +45,7 @@ export default function SubscribeButton({ ticker, onSubscribed, onUnsubscribed, 
       return;
     }
     setLoading(true);
+    setError(null);
     try {
       if (isSubscribed) {
         await subscriptionApi.unsubscribe(ticker);
@@ -53,8 +56,10 @@ export default function SubscribeButton({ ticker, onSubscribed, onUnsubscribed, 
         setIsSubscribed(true);
         onSubscribed?.();
       }
-    } catch {
-      // Show feedback on error
+    } catch (err) {
+      // The server's detail carries the reason, e.g. the 409 for the
+      // 20-stock watchlist limit; a silent failure left the button looking broken.
+      setError(getErrorMessage(err, 'Could not update your watchlist. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -86,6 +91,11 @@ export default function SubscribeButton({ ticker, onSubscribed, onUnsubscribed, 
       >
         {loading ? (isSubscribed ? 'Unsubscribing...' : 'Subscribing...') : isSubscribed ? 'Unsubscribe' : 'Subscribe'}
       </button>
+      {error && (
+        <p role="alert" className="mt-1 text-xs text-red-400">
+          {error}
+        </p>
+      )}
       {authModalOpen && <AuthModal onClose={() => setAuthModalOpen(false)} />}
     </>
   );
