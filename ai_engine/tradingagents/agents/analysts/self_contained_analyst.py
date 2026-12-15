@@ -386,6 +386,56 @@ def _run_tool_calls(
     return tool_results
 
 
+def _think(
+    chain: Any,
+    local_messages: List[Any],
+    llm: Any,
+    total_usage: Dict[str, Any],
+    agent_steps: List[Dict[str, Any]],
+    *,
+    agent_name: str,
+    report_field: str,
+    iteration: int,
+    summary_requested: str,
+    summary_done: str,
+) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """One LLM decision step, shared by the main loop and the calculator nudge.
+
+    Kept in one place because T-444 had to fix invalid_tool_calls in both copies by
+    hand; missing one brought the 400 back on that path only.
+    ``{n}`` in ``summary_requested`` is replaced with the number of calls requested.
+    """
+    # The prompt is a ChatPromptTemplate, which takes a dict; the history goes in
+    # its "messages" placeholder. A bare list raises INVALID_PROMPT_INPUT
+    # (NVDA 4152, META 4151/4146).
+    result = chain.invoke({"messages": local_messages})
+
+    usage = _capture_usage(result, llm)
+    _add_usage(total_usage, usage)
+    local_messages.append(result)
+
+    tool_calls = getattr(result, "tool_calls", None) or []
+    # Calls whose arguments weren't valid JSON land here instead of tool_calls,
+    # but are still sent back to the API, so they need replies too.
+    invalid_calls = getattr(result, "invalid_tool_calls", None) or []
+    requested = len(tool_calls) + len(invalid_calls)
+    agent_steps.append(
+        make_agent_step(
+            agent=agent_name,
+            phase="analysis",
+            kind="llm_decision",
+            report_key=report_field,
+            iteration=iteration,
+            status="tool_calls_requested" if requested else "final_answer_ready",
+            summary=summary_requested.replace("{n}", str(requested)) if requested else summary_done,
+            message_preview=getattr(result, "content", ""),
+            tool_calls=tool_calls,
+            usage=usage,
+        )
+    )
+    return tool_calls, invalid_calls
+
+
 def run_self_contained_analyst(
     state: Dict[str, Any],
     llm: Any,
@@ -460,42 +510,15 @@ def run_self_contained_analyst(
         logger.info(f"{agent_name} iteration {iteration + 1}/{max_iterations}")
         
         # Think: Ask LLM what to do next
-        chain_with_tools = prompt | llm.bind_tools(tools)
-        # The prompt is a ChatPromptTemplate, which takes a dict; the history goes in
-        # its "messages" placeholder. A bare list raises INVALID_PROMPT_INPUT
-        # (NVDA 4152, META 4151/4146).
-        result = chain_with_tools.invoke({"messages": local_messages})
-
-        # Track usage
-        usage = _capture_usage(result, llm)
-        _add_usage(total_usage, usage)
-
-        local_messages.append(result)
-        
-        # Check if LLM wants to use tools
-        tool_calls = getattr(result, "tool_calls", None) or []
-        # Calls whose arguments weren't valid JSON land here instead of tool_calls,
-        # but are still sent back to the API, so they need replies too.
-        invalid_calls = getattr(result, "invalid_tool_calls", None) or []
-        requested = len(tool_calls) + len(invalid_calls)
-        agent_steps.append(
-            make_agent_step(
-                agent=agent_name,
-                phase="analysis",
-                kind="llm_decision",
-                report_key=report_field,
-                iteration=iteration + 1,
-                status="tool_calls_requested" if requested else "final_answer_ready",
-                summary=(
-                    f"{agent_name} requested {requested} tool call(s)"
-                    if requested
-                    else f"{agent_name} completed tool gathering"
-                ),
-                message_preview=getattr(result, "content", ""),
-                tool_calls=tool_calls,
-                usage=usage,
-            )
+        tool_calls, invalid_calls = _think(
+            prompt | llm.bind_tools(tools), local_messages, llm, total_usage, agent_steps,
+            agent_name=agent_name,
+            report_field=report_field,
+            iteration=iteration + 1,
+            summary_requested=f"{agent_name} requested {{n}} tool call(s)",
+            summary_done=f"{agent_name} completed tool gathering",
         )
+        requested = len(tool_calls) + len(invalid_calls)
 
         if not requested:
             # No more tools needed - generate final report
@@ -528,36 +551,16 @@ def run_self_contained_analyst(
             "writing any report."
         )))
 
-        chain_with_tools = prompt | llm.bind_tools(tools)
-        result = chain_with_tools.invoke({"messages": local_messages})
-
-        usage = _capture_usage(result, llm)
-        _add_usage(total_usage, usage)
-        local_messages.append(result)
-
-        tool_calls = getattr(result, "tool_calls", None) or []
-        invalid_calls = getattr(result, "invalid_tool_calls", None) or []
-        requested = len(tool_calls) + len(invalid_calls)
-        agent_steps.append(
-            make_agent_step(
-                agent=agent_name,
-                phase="analysis",
-                kind="llm_decision",
-                report_key=report_field,
-                iteration=max_iterations + 1,
-                status="tool_calls_requested" if requested else "final_answer_ready",
-                summary=(
-                    f"{agent_name} requested {requested} tool call(s) after nudge"
-                    if requested
-                    else f"{agent_name} ignored the calculator nudge"
-                ),
-                message_preview=getattr(result, "content", ""),
-                tool_calls=tool_calls,
-                usage=usage,
-            )
+        tool_calls, invalid_calls = _think(
+            prompt | llm.bind_tools(tools), local_messages, llm, total_usage, agent_steps,
+            agent_name=agent_name,
+            report_field=report_field,
+            iteration=max_iterations + 1,
+            summary_requested=f"{agent_name} requested {{n}} tool call(s) after nudge",
+            summary_done=f"{agent_name} ignored the calculator nudge",
         )
 
-        if requested:
+        if tool_calls or invalid_calls:
             local_messages.extend(_run_tool_calls(
                 tool_calls,
                 tool_map,

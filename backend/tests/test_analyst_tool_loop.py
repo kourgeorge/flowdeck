@@ -38,11 +38,11 @@ class _FakeLLM:
         self.seen_inputs: List[Any] = []
 
     def bind_tools(self, tools):
-        response = self._think.pop(0)
-
+        # Pop per invoke, not per bind, so the fake works whether the analyst binds
+        # the tools once or before every think step.
         def _respond(prompt_value, **kwargs):
             self.seen_inputs.append(list(prompt_value.to_messages()))
-            return response
+            return self._think.pop(0)
 
         return RunnableLambda(_respond)
 
@@ -306,6 +306,56 @@ def test_invalid_tool_call_gets_a_retry_reply_and_loop_continues(patched):
     # The loop kept going after the invalid-only turn: all three think calls ran.
     assert len(llm.seen_inputs) == 3
     assert result["valuation_report"] == "Real report."
+
+
+def test_invalid_tool_call_in_nudge_gets_a_reply(patched):
+    # The main loop stops without tools, so the nudge runs; the model answers it with
+    # only an unreadable call. That call must still get a reply, or the next API call
+    # (the structured output) 400s on the nudge path alone.
+    invalid = AIMessage(
+        content="",
+        invalid_tool_calls=[{
+            "name": "calculate_multi_method_valuation",
+            "args": '{"ticker": "TE',
+            "id": "broken_nudge",
+            "error": "Unterminated string",
+            "type": "invalid_tool_call",
+        }],
+        response_metadata={"n": 2},
+    )
+    llm = _FakeLLM([_msg(1), invalid])
+    result = _run(llm, _good_tool(), max_iterations=2)
+
+    payload = _assert_every_tool_call_answered(patched["messages"])
+    replies = {e["tool_call_id"]: e["content"] for e in payload if e["role"] == "tool"}
+    assert "could not be read" in replies["broken_nudge"]
+    assert "valid JSON" in replies["broken_nudge"]
+
+    decisions = [
+        s for s in result["report_steps_by_report"]["valuation_report"]
+        if s.get("kind") == "llm_decision"
+    ]
+    assert [(s["iteration"], s["status"], s["summary"]) for s in decisions] == [
+        (1, "final_answer_ready", "Valuation Analyst completed tool gathering"),
+        (3, "tool_calls_requested", "Valuation Analyst requested 1 tool call(s) after nudge"),
+    ]
+    # The calculator never ran, so the report is refused rather than guessed.
+    assert result["valuation_score"] is None
+    assert "unavailable" in result["valuation_report"].lower()
+
+
+def test_ignored_nudge_records_its_decision_step(patched):
+    llm = _FakeLLM([_msg(1), _msg(2, content="no")])
+    result = _run(llm, _good_tool(), max_iterations=2)
+    decisions = [
+        s for s in result["report_steps_by_report"]["valuation_report"]
+        if s.get("kind") == "llm_decision"
+    ]
+    assert [(s["iteration"], s["status"], s["summary"]) for s in decisions] == [
+        (1, "final_answer_ready", "Valuation Analyst completed tool gathering"),
+        (3, "final_answer_ready", "Valuation Analyst ignored the calculator nudge"),
+    ]
+    assert len(llm.seen_inputs) == 2
 
 
 def _expected_total(ns):
