@@ -155,6 +155,25 @@ class TestWatchlistUpdates(unittest.TestCase):
         with self.assertRaises(ValueError):
             service.set_preferences(self.db, 1, enabled=False, timezone_name="Not/AZone")
 
+    def test_old_saved_folder_or_overlong_zone_falls_back_to_utc(self):
+        # Digest schedules saved 2026-03-16..2026-11-16 skipped the zone check, so
+        # rows like "America" (IsADirectoryError) or very long names (OSError) exist.
+        for bad in ("America", "A" * 300):
+            with self.subTest(zone=bad[:10]):
+                self.db.query(WatchlistUpdate).delete()
+                self.db.query(UserSchedule).delete()
+                self.db.add(UserSchedule(user_id=1, schedule_type="daily_digest", cron_expression="0 8 * * *",
+                                         timezone=bad))
+                self.db.commit()
+                self.assertEqual(service.get_preferences(self.db, 1)["timezone"], "UTC")
+                self.assertEqual(self.run_updates()["sent"], 1)
+                result = service.set_preferences(self.db, 1, enabled=False, timezone_name=None)
+                self.assertEqual(result, {"enabled": False, "timezone": "UTC", "hour": service.MORNING_HOUR})
+
+    def test_bad_default_timezone_env_falls_back_to_utc(self):
+        with patch.dict("os.environ", {"DIGEST_DEFAULT_TIMEZONE": "America"}):
+            self.assertEqual(service.get_preferences(self.db, 1)["timezone"], "UTC")
+
     def test_research_failure_retries_with_limit_and_no_mail(self):
         self.researcher.side_effect = RuntimeError("model unavailable")
         for minutes in (0, 1, 15, 30, 45):
