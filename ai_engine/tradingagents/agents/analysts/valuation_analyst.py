@@ -24,6 +24,7 @@ from ..utils.valuation_tools import (
     get_dcf_inputs,
 )
 from ..utils.market_rates_tools import get_market_rates
+from ..utils.valuation.scoring import valuation_score_band_lines
 from .self_contained_analyst import create_self_contained_analyst
 from .output_schema import analyst_key_takeaways_field
 from .prompts import build_valuation_analyst_prompt
@@ -160,13 +161,11 @@ class ValuationAnalysisOutput(BaseModel):
     )
     valuation_score: int = Field(
         ge=1, le=5,
+        # Built from the bands _deterministic_score uses (T-428); hand-written
+        # ±5% bands here used to disagree with the tool.
         description=(
-            "Valuation score from 1-5 based on upside/downside to fair value. "
-            "1: Significantly overvalued (>20% downside), "
-            "2: Moderately overvalued (5-20% downside), "
-            "3: Fairly valued (±5%), "
-            "4: Undervalued (5-25% upside), "
-            "5: Significantly undervalued (>25% upside)"
+            "Valuation score from 1-5, same bands as the valuation tool. "
+            + "; ".join(valuation_score_band_lines())
         )
     )
     valuation_score_breakdown: ValuationScoreBreakdown = Field(

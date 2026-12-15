@@ -1,6 +1,8 @@
 from typing import Optional
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 
+from ..utils.valuation.scoring import valuation_score_band_lines
+
 # Shared instruction for all pipeline agents: no fabricated data; all claims must be grounded in provided data.
 DATA_INTEGRITY_INSTRUCTION = (
     "Never make up data. All claims must be clearly based on the data provided. If you are unable to provide a value for an indicator, state that clearly instead of assuming."
@@ -649,12 +651,8 @@ Justify premium/discount based on growth, margins, quality.
 
 ### 7. Valuation Score & Conviction
 **valuation_score: <1-5>**
-Calculate based on **weighted average fair value** vs current price:
-- 1: Significantly overvalued (>20% downside to weighted avg fair value)
-- 2: Moderately overvalued (5-20% downside to weighted avg fair value)
-- 3: Fairly valued (±5% of weighted avg fair value)
-- 4: Undervalued (5-25% upside to weighted avg fair value)
-- 5: Significantly undervalued (>25% upside to weighted avg fair value)
+Calculate from current_discount_pct = (weighted avg fair value - current price) / weighted avg fair value x 100, using the same bands as the valuation tool:
+__VALUATION_SCORE_BANDS__
 
 **Conviction: <high|medium|low>**
 **CRITICAL: Conviction MUST account for method divergence:**
@@ -834,6 +832,13 @@ Suggested uses:
 - **Revenue/segment mix** (`pie`): revenue breakdown by business segment
 Keep diagrams concise (max ~15 nodes). Add a plain-text caption directly below each fence.
 """
+
+# Filled in from the same constant _deterministic_score uses (T-428), so the bands
+# the model reads cannot drift from the ones the tool applies.
+VALUATION_ANALYST_SYSTEM_MESSAGE = VALUATION_ANALYST_SYSTEM_MESSAGE.replace(
+    "__VALUATION_SCORE_BANDS__",
+    "\n".join(f"- {line}" for line in valuation_score_band_lines()),
+)
 
 
 SEC_ANALYST_SYSTEM_MESSAGE = """

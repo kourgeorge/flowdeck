@@ -318,36 +318,69 @@ def _interpret_scenarios(
     return result
 
 
+# The one place the valuation score bands live. The valuation prompt and the
+# valuation_score schema description are built from these (T-428): they used to
+# carry their own hand-written ±5% / 5-25% bands, so the model scored a stock
+# 7% below fair value as 4 while this function said 3, and the saved score
+# flipped between runs. Each row is (lowest current_discount_pct, score, label),
+# checked top-down; anything below the last row scores 1.
+VALUATION_SCORE_BANDS = (
+    (25.0, 5, "Significantly undervalued"),
+    (10.0, 4, "Undervalued"),
+    (-10.0, 3, "Fairly valued"),
+    (-20.0, 2, "Moderately overvalued"),
+)
+VALUATION_SCORE_FLOOR = (1, "Significantly overvalued")
+
+
+def _pct(value: float) -> str:
+    return f"{value:g}%"
+
+
+def valuation_score_band_lines() -> List[str]:
+    """One line per score (5 down to 1), in current_discount_pct terms, plus the conviction rule."""
+    lines = []
+    upper = None
+    for lower, score, label in VALUATION_SCORE_BANDS:
+        if upper is None:
+            rng = f"current_discount_pct >= {_pct(lower)}"
+        else:
+            rng = f"{_pct(lower)} <= current_discount_pct < {_pct(upper)}"
+        lines.append(f"{score}: {label} ({rng})")
+        upper = lower
+    floor_score, floor_label = VALUATION_SCORE_FLOOR
+    lines.append(f"{floor_score}: {floor_label} (current_discount_pct < {_pct(upper)})")
+    lines.append(VALUATION_SCORE_CONVICTION_RULE)
+    return lines
+
+
+# Kept in words next to the code below that applies it, so the text the model
+# reads matches what _deterministic_score does.
+VALUATION_SCORE_CONVICTION_RULE = (
+    "Then adjust for conviction: low conviction lowers the score by 1 (never below 1); "
+    "high conviction raises a score of 4 or more by 1 (never above 5); medium leaves it unchanged."
+)
+
+
 def _deterministic_score(current_discount_pct: float, conviction: str = "medium") -> int:
     """
     Calculate valuation score based on discount/premium and conviction level.
-    
+
     Args:
         current_discount_pct: Percentage discount (positive) or premium (negative)
             Formula: ((fair_value - current_price) / fair_value) × 100
             - Positive value: Trading BELOW fair value (discount/undervalued) = Good opportunity
             - Negative value: Trading ABOVE fair value (premium/overvalued) = Caution
         conviction: Conviction level ("high", "medium", "low")
-    
+
     Returns:
-        Score from 1-5 where:
-        - 1: Significantly overvalued (>20% premium to fair value)
-        - 2: Moderately overvalued (10-20% premium to fair value)
-        - 3: Fairly valued (±10% of fair value)
-        - 4: Undervalued (10-25% discount to fair value)
-        - 5: Significantly undervalued (>25% discount to fair value)
+        Score from 1-5 per VALUATION_SCORE_BANDS, then the conviction adjustment.
     """
-    # Base score from discount/premium
-    if current_discount_pct >= 25:
-        base = 5   # Significant discount - excellent value
-    elif current_discount_pct >= 10:
-        base = 4   # Moderate discount - undervalued
-    elif current_discount_pct >= -10:
-        base = 3   # Fairly valued
-    elif current_discount_pct >= -20:
-        base = 2   # Moderate premium - overvalued
-    else:
-        base = 1   # Significant premium - significantly overvalued
+    base = VALUATION_SCORE_FLOOR[0]
+    for lower, score, _label in VALUATION_SCORE_BANDS:
+        if current_discount_pct >= lower:
+            base = score
+            break
 
     # Adjust for conviction level
     if conviction == "low":
