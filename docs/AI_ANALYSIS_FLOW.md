@@ -139,7 +139,7 @@ State written per turn: `investment_debate_state` (`bull_history`, `bear_history
 
 ### Trader — Model step
 
-- **Inputs** (what goes into its prompt): the live price (fetched inside the node; if it fails, the prompt says the price is unavailable), `events_report`, and the text of the Research Manager's `investment_plan`. It does not get the analyst reports, the Research Manager's `recommendation` field, or the valuation fair values.
+- **Inputs** (what goes into its prompt): the live price (fetched inside the node; if it fails, the prompt says the price is unavailable), `events_report`, the text of the Research Manager's `investment_plan`, and the Research Manager's `recommendation` as a line "Research Manager's call: <BUY|SELL|HOLD>; build the plan for this call." (left out when the state has no valid call). It does not get the analyst reports or the valuation fair values. A plan whose side goes against the Research Manager's call (long vs SELL, short vs BUY) is withheld, as is one that goes against the Trader's own call; HOLD has no side rule.
 - **Outputs** (structured `TraderOutput`):
   - `trader_investment_plan` — detailed narrative with execution rationale.
   - `trader_recommendation` — **BUY / SELL / HOLD**.

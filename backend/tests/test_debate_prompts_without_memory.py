@@ -220,6 +220,8 @@ _EXPECTED_TRADER_MESSAGES = [
             "\n"
             "CURRENT MARKET PRICE: 151 USD\n"
             "\n"
+            "Research Manager's call: BUY; build the plan for this call.\n"
+            "\n"
             "Deterministic event summary:\n"
             "Events data\n"
             "\n"
@@ -236,7 +238,12 @@ def test_trader_prompt_says_no_past_memories(monkeypatch):
     monkeypatch.setattr(trader_mod, "structured_output", _capturing_structured_output(captured))
     monkeypatch.setattr(trader_mod, "require_info_service", lambda: None)
     monkeypatch.setattr(trader_mod, "get_quote", lambda ticker: {"current_price": 151.0, "currency": "USD"})
-    state = {"company_of_interest": "ACME", "investment_plan": "Plan text", "events_report": "Events data"}
+    state = {
+        "company_of_interest": "ACME",
+        "investment_plan": "Plan text",
+        "events_report": "Events data",
+        "recommendation": "BUY",
+    }
 
     llm = _StubLLM()
     trader_mod.create_trader(llm)(state)

@@ -293,6 +293,7 @@ def _tps_sanity_warnings(
     current_price: Optional[float],
     recommendation: Optional[str] = None,
     ticker: Optional[str] = None,
+    manager_recommendation: Optional[str] = None,
 ) -> List[str]:
     """Flag TPS levels that are internally incoherent or detached from the live price.
 
@@ -324,6 +325,14 @@ def _tps_sanity_warnings(
         warnings.append("plan side long contradicts SELL")
     elif rec == "BUY" and side == "short":
         warnings.append("plan side short contradicts BUY")
+    # The headline users see is the Research Manager's call, not the Trader's (the report
+    # and signal code read state["recommendation"] first), so a Trader that flipped to BUY
+    # got a long plan published next to a SELL headline. Same HOLD exemption as above.
+    manager_rec = str(manager_recommendation or "").strip().upper()
+    if manager_rec == "SELL" and side == "long":
+        warnings.append("plan side long contradicts the Research Manager's SELL")
+    elif manager_rec == "BUY" and side == "short":
+        warnings.append("plan side short contradicts the Research Manager's BUY")
     plan_ticker = str(getattr(plan, "instrument", "") or "").strip().upper()
     report_ticker = str(ticker or "").strip().upper()
     if report_ticker and not _same_ticker(plan_ticker, report_ticker):
@@ -386,6 +395,16 @@ def create_trader(llm):
         company_name = state["company_of_interest"]
         investment_plan = state["investment_plan"]
         events_report = state.get("events_report", "")
+        # The Research Manager's call is the report headline; tell the Trader which side the
+        # plan must be on. Left out when the call is missing rather than guessing one.
+        manager_rec = str(state.get("recommendation") or "").strip().upper()
+        if manager_rec not in ("BUY", "SELL", "HOLD"):
+            manager_rec = None
+        manager_line = (
+            f"Research Manager's call: {manager_rec}; build the plan for this call.\n\n"
+            if manager_rec
+            else ""
+        )
 
         # Ground the trade plan in the live price. Without this the Trader (which has no
         # tools) invents entry/stop/take-profit levels anchored on stale/remembered prices.
@@ -419,6 +438,7 @@ def create_trader(llm):
                 f"market trends, macroeconomic indicators, and social media sentiment. Use this plan as "
                 f"a foundation for evaluating your next trading decision.\n\n"
                 f"{price_line}\n\n"
+                f"{manager_line}"
                 f"Deterministic event summary:\n{events_report or 'No deterministic event summary available.'}\n\n"
                 f"Proposed Investment Plan: {investment_plan}\n\n"
                 f"Leverage these insights to make an informed and strategic decision."
@@ -478,7 +498,7 @@ def create_trader(llm):
             ]
             if tps_obj is not None:
                 tps_sanity_warnings = _tps_sanity_warnings(
-                    tps_obj, current_price, recommendation, company_name
+                    tps_obj, current_price, recommendation, company_name, manager_rec
                 )
                 # Refuse rather than guess: a plan built without a live price has levels the
                 # model invented (the schema forces a stop even when told not to), and a plan

@@ -59,7 +59,7 @@ def _output(entry=150.0, stop=140.0, tp1="165 sell 50%", side="long", rec="BUY")
     )
 
 
-def _run(monkeypatch, output, quote=None, quote_error=None, ticker="ACME"):
+def _run(monkeypatch, output, quote=None, quote_error=None, ticker="ACME", manager_rec=None):
     monkeypatch.setattr(trader_mod, "require_info_service", lambda: None)
 
     def fake_get_quote(ticker):
@@ -75,6 +75,8 @@ def _run(monkeypatch, output, quote=None, quote_error=None, ticker="ACME"):
         "investment_plan": "The team favours a long position.",
         "events_report": "",
     }
+    if manager_rec is not None:
+        state["recommendation"] = manager_rec
     return node(state), llm
 
 
@@ -495,3 +497,73 @@ def test_prompt_names_the_exact_ticker(monkeypatch):
         ticker="ACME",
     )
     assert "instrument: exactly 'ACME'" in llm.messages[0]["content"]
+
+
+def test_long_plan_against_research_manager_sell_is_withheld(monkeypatch):
+    # The Research Manager's SELL is the headline users see; a Trader that flipped to BUY
+    # used to get its long plan published right next to it.
+    out, _ = _run(
+        monkeypatch,
+        _output(rec="BUY", side="long"),
+        quote={"current_price": 150.0, "currency": "USD"},
+        manager_rec="SELL",
+    )
+    reason = "plan side long contradicts the Research Manager's SELL"
+    assert not out["trader_tps_plan"]
+    assert f"Trade plan withheld: {reason}" in out["trader_investment_plan"]
+    assert _step_extra(out)["tps_sanity_warnings"] == [reason]
+
+
+def test_short_plan_against_research_manager_buy_is_withheld(monkeypatch):
+    out, _ = _run(
+        monkeypatch,
+        _output(rec="SELL", side="short", stop=160.0, tp1="135"),
+        quote={"current_price": 150.0, "currency": "USD"},
+        manager_rec="BUY",
+    )
+    reason = "plan side short contradicts the Research Manager's BUY"
+    assert not out["trader_tps_plan"]
+    assert _step_extra(out)["tps_sanity_warnings"] == [reason]
+
+
+@pytest.mark.parametrize("manager_rec", ["BUY", "HOLD", "hold "])
+def test_long_plan_with_research_manager_buy_or_hold_is_published(monkeypatch, manager_rec):
+    out, _ = _run(
+        monkeypatch,
+        _output(rec="BUY", side="long"),
+        quote={"current_price": 150.0, "currency": "USD"},
+        manager_rec=manager_rec,
+    )
+    assert json.loads(out["trader_tps_plan"])["side"] == "long"
+    assert "withheld" not in out["trader_investment_plan"].lower()
+    assert _step_extra(out)["tps_sanity_warnings"] is None
+
+
+def test_trader_own_call_is_still_checked_with_research_manager_present(monkeypatch):
+    out, _ = _run(
+        monkeypatch,
+        _output(rec="SELL", side="long"),
+        quote={"current_price": 150.0, "currency": "USD"},
+        manager_rec="HOLD",
+    )
+    assert not out["trader_tps_plan"]
+    assert _step_extra(out)["tps_sanity_warnings"] == ["plan side long contradicts SELL"]
+
+
+@pytest.mark.parametrize("manager_rec", ["BUY", "SELL", "HOLD"])
+def test_prompt_contains_research_manager_call(monkeypatch, manager_rec):
+    _, llm = _run(
+        monkeypatch,
+        _output(),
+        quote={"current_price": 150.0, "currency": "USD"},
+        manager_rec=manager_rec,
+    )
+    assert (
+        f"Research Manager's call: {manager_rec}; build the plan for this call."
+        in llm.messages[1]["content"]
+    )
+
+
+def test_prompt_omits_research_manager_call_when_missing(monkeypatch):
+    _, llm = _run(monkeypatch, _output(), quote={"current_price": 150.0, "currency": "USD"})
+    assert "Research Manager's call" not in llm.messages[1]["content"]
