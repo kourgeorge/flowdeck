@@ -713,11 +713,15 @@ Response:
       "generated_at": "2026-03-04T10:30:00Z",
       "days_ago": 0,
       "models_used": {"provider": "azure", "deep_think": "gpt-5", "quick_think": "gpt-5-mini"},
-      "tps_plan": "Entry, target and stop levels as narrative text...",
       "bull_viewpoint": ["Bull point one", "Bull point two"],
       "bear_viewpoint": ["Bear point one"],
       "resources": [],
       "agent_steps": []
+    },
+    "trader_investment_plan": {
+      "content": "Execution rationale...",
+      "recommendation": "BUY",
+      "tps_plan": "{\"instrument\": \"AAPL\", \"timeframe\": \"1D\", \"side\": \"long\", \"entry\": {\"near\": \"231.4 ±1%\"}}"
     },
     "market_report": {"content": "...", "score": 4, "key_takeaways": ["..."]},
     "valuation_report": {"content": "...", "fair_value_base": 245.0, "current_discount_pct": 5.6}
@@ -817,7 +821,7 @@ For the headline call (`recommendation`, `confidence`, `days_ago`), read **`inve
 | `currency` | string | Currency of the price figures |
 | `confidence` | number | 0 to 1 (score divided by 5, so score 4 gives 0.8) |
 | `key_takeaways` | array of strings | Key insights |
-| `tps_plan` | **string** | Target/entry/stop plan as narrative text |
+| `tps_plan` | **string** | Entry/stop/target plan as a compact JSON string (parse it yourself). Only on `trader_investment_plan`. Left out when the Trader withholds the plan; the reason is then in `content` and `key_takeaways` as "Trade plan withheld: ..." |
 | `bull_viewpoint`, `bear_viewpoint`, `neutral_viewpoint`, `risky_viewpoint`, `safe_viewpoint` | array of strings | Debate positions — **fields inside a report, not separate report keys** |
 | `analysis_date` | string | YYYY-MM-DD |
 | `generated_at` | string | ISO timestamp |

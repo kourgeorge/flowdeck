@@ -138,7 +138,7 @@ The `metadata_json` field stores a JSON object with the following possible field
 ```json
 {
   "recommendation": "BUY",         // BUY, SELL, or HOLD
-  "tps_plan": "..."               // TPS (Take Profit/Stop Loss) YAML plan
+  "tps_plan": "..."               // Trade plan as a compact JSON string; empty when the plan is withheld
 }
 ```
 

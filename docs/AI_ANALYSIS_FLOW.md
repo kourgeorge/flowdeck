@@ -143,7 +143,7 @@ State written per turn: `investment_debate_state` (`bull_history`, `bear_history
 - **Outputs** (structured `TraderOutput`):
   - `trader_investment_plan` — detailed narrative with execution rationale.
   - `trader_recommendation` — **BUY / SELL / HOLD**.
-  - `trader_tps_plan` — structured **TPS-YAML v0.1** trade plan (instrument, timeframe, side, entry, risk.stop, risk.max_loss, take_profit, vol_guard, add_if).
+  - `trader_tps_plan` — structured **TPS-YAML v0.1** trade plan (instrument, timeframe, side, entry, risk.stop, risk.max_loss, take_profit, vol_guard, add_if). Can be empty when the Trader withholds the plan; the reason is then in the report text and takeaways ("Trade plan withheld: ...").
   - `trader_key_takeaways`.
 - **Edge**: deterministic → `END`.
 
