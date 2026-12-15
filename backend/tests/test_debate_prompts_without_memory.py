@@ -176,6 +176,9 @@ Here are your past reflections on mistakes:
 Deterministic event context:
 Events data
 
+Valuation figures: not available
+Do NOT invent return percentages from fair values: none were computed. Base the three return figures on the debate alone and keep them modest.
+
 Here is the debate:
 Debate History:
 Debate history"""
