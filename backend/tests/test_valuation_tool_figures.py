@@ -113,6 +113,88 @@ def test_no_tool_result_keeps_model_values():
     assert _enforce_tool_na_scenarios(dict(state), {"valuation_available": True}) == state
 
 
+_TOOL_BRIDGE = {
+    "current_price": 125.0, "growth_premium": -10.0, "multiple_expansion": -5.0,
+    "risk_discount": -10.0, "fair_value": 100.0,
+}
+
+
+def _tool_range(name, low, high):
+    return {
+        "parameter_name": name, "base_value": 0.1, "delta_absolute": 0.01,
+        "delta_percent": 10.0, "low_value": 0.09, "high_value": 0.11,
+        "fair_value_low": low, "fair_value_high": high, "fair_value_range_pct": 20.0,
+    }
+
+
+def test_bridge_sensitivity_and_methods_are_the_calculators():
+    # The model's copies (_healthy_valuation_output) differ on all five: bridge ends at
+    # 150, sensitivity has all four ranges, dcf/pe_comps/ev_ebitda are 110-195.
+    tool_sensitivity = {
+        "fcf_growth_rate": _tool_range("fcf_growth_rate", 90.0, 110.0),
+        "wacc": _tool_range("wacc", 85.0, 115.0),
+        "terminal_growth": None,
+        "exit_multiple": None,
+    }
+    result = _run({
+        "valuation_available": True,
+        "fair_value_base": 100.0,
+        "fair_value_bear": None,
+        "fair_value_bull": 120.0,
+        "current_discount_pct": -25.0,
+        "dcf": {"bear": None, "base": 95.0, "bull": 118.0},
+        "pe_comps": {"bear": 82.0, "base": 102.0, "bull": 121.0},
+        "ev_ebitda": {"bear": None, "base": None, "bull": None},
+        "valuation_bridge": _TOOL_BRIDGE,
+        "valuation_sensitivity": tool_sensitivity,
+        "valuation_conviction": "high",
+        "valuation_score": 1,
+    })
+
+    assert result["valuation_bridge"] == _TOOL_BRIDGE
+    assert result["valuation_bridge"]["fair_value"] == result["fair_value_base"]
+    assert result["valuation_sensitivity"] == tool_sensitivity
+    # Ranges the calculator refused to compute stay empty, not the model's numbers.
+    assert result["valuation_sensitivity"]["terminal_growth"] is None
+    assert result["valuation_sensitivity"]["exit_multiple"] is None
+    assert result["dcf"] == {"bear": None, "base": 95.0, "bull": 118.0}
+    assert result["pe_comps"] == {"bear": 82.0, "base": 102.0, "bull": 121.0}
+    assert result["ev_ebitda"] == {"bear": None, "base": None, "bull": None}
+    # Conviction and score stay the model's (owner's open choice).
+    assert result["valuation_conviction"] == "medium"
+    assert result["valuation_score"] == 3
+
+
+def test_tool_empty_bridge_and_sensitivity_win():
+    state = {
+        "valuation_bridge": dict(_TOOL_BRIDGE, fair_value=150.0),
+        "valuation_sensitivity": {"wacc": _tool_range("wacc", 140.0, 160.0)},
+        "dcf": {"bear": 110.0, "base": 150.0, "bull": 190.0},
+    }
+    out = _enforce_tool_na_scenarios(
+        dict(state), {"valuation_bridge": {}, "valuation_sensitivity": None, "dcf": None}
+    )
+    assert out["valuation_bridge"] == {}
+    assert out["valuation_sensitivity"] is None
+    assert out["dcf"] is None
+
+
+def test_no_tool_result_keeps_model_bridge_sensitivity_and_methods():
+    state = {
+        "valuation_bridge": dict(_TOOL_BRIDGE, fair_value=150.0),
+        "valuation_sensitivity": {"wacc": _tool_range("wacc", 140.0, 160.0)},
+        "dcf": {"bear": 110.0, "base": 150.0, "bull": 190.0},
+        "pe_comps": {"bear": 115.0, "base": 155.0, "bull": 195.0},
+        "ev_ebitda": {"bear": 105.0, "base": 145.0, "bull": 185.0},
+        "valuation_conviction": "medium",
+    }
+    expected = json.loads(json.dumps(state))
+    assert _enforce_tool_na_scenarios(json.loads(json.dumps(state)), None) == expected
+    assert _enforce_tool_na_scenarios(
+        json.loads(json.dumps(state)), {"valuation_available": True}
+    ) == expected
+
+
 def test_prompt_asks_model_to_copy_discount_not_recompute():
     text = VALUATION_ANALYST_SYSTEM_MESSAGE
     assert "Calculate from current_discount_pct" not in text
