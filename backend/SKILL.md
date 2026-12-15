@@ -517,6 +517,12 @@ Content-Type: application/json
 
 `email_updates` defaults to `true`. Response: `{id, ticker, email_updates, created_at}`.
 
+**Limit: 20 stocks per user.** Subscribing to a 21st ticker answers **409** with
+`{"detail": "You can follow up to 20 stocks. Remove one to add another."}` and adds nothing.
+Subscribing again to a ticker you already follow still answers 201 with the existing row, even at
+the limit. Accounts that were already above 20 keep their rows but cannot add more until they are
+back below 20; unsubscribing always works.
+
 Update preferences:
 ```bash
 PATCH /api/subscriptions/AAPL
@@ -999,6 +1005,9 @@ list of relevant markets with their probabilities and volume. It deliberately co
 confidence or trend: `overall_sentiment` and `confidence` are `null` and the trend is `"unknown"`, because an
 event probability has no stock-return direction. Read each market on its own. Ticker lookup scans up to 100 markets and
 keeps the top 30 by relevance.
+The ticker is upper-cased and must match `[A-Z0-9.^=-]{1,32}`; anything else (for example a space, or
+more than 32 characters) is a **422** and nothing is looked up. An unexpected server error is a **500** with
+`{"detail": "Error fetching Polymarket data"}`.
 
 If Polymarket itself is down, the answer means "try later", not "no markets":
 `/markets/relevant/{ticker}`, `/markets/trending`, `/market/{market_id}` and
@@ -1160,7 +1169,7 @@ API keys do **not** work on the analysis WebSocket — its `?token=` parameter i
 | PATCH | `/api/me` | Yes | Update name / password |
 | GET/PATCH | `/api/me/investor-profile` | Yes | Investor profile used by AI features |
 | GET | `/api/subscriptions` | Yes | List subscriptions |
-| POST | `/api/subscriptions` | Yes | Subscribe (`ticker`, `email_updates`) |
+| POST | `/api/subscriptions` | Yes | Subscribe (`ticker`, `email_updates`); 409 past 20 stocks |
 | PATCH | `/api/subscriptions/{ticker}` | Yes | Update subscription preferences |
 | DELETE | `/api/subscriptions/{ticker}` | Yes | Unsubscribe (204) |
 | POST | `/api/chat` | Yes | Chat with AI analyst (variable tokens) |

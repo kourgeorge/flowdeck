@@ -330,10 +330,12 @@ Or with uvicorn directly:
 cd /opt/flowdeck
 source .venv/bin/activate
 cd backend
-uvicorn main:app --host 127.0.0.1 --port 8002
+uvicorn main:app --host 127.0.0.1 --port 8002 --log-config uvicorn_logging.json
 ```
 
-For production, use `--host 127.0.0.1` so only localhost can reach it. For development with auto-reload, run `python -m uvicorn main:app --host 127.0.0.1 --port 8002 --reload` (`python run.py` does not reload).
+The `--log-config` option loads a filter that hides login tokens from the access log. Without it, the 7-day WebSocket tokens end up in the logs.
+
+For production, use `--host 127.0.0.1` so only localhost can reach it. For development with auto-reload, run `python -m uvicorn main:app --host 127.0.0.1 --port 8002 --reload --log-config uvicorn_logging.json` (`python run.py` does not reload).
 
 Verify: `curl http://127.0.0.1:8002/health`
 
@@ -404,7 +406,7 @@ Environment=PYTHONPATH=/opt/flowdeck
 # the gateway; replace 192.168.1.1 with your gateway's LAN IP.
 # If you used the pip fallback, use /opt/flowdeck/venv/bin/python. With conda, use the conda path.
 # scripts/deploy.sh is the easier way: it fills in this path for you.
-ExecStart=/opt/flowdeck/.venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port 8002 --forwarded-allow-ips 192.168.1.1
+ExecStart=/opt/flowdeck/.venv/bin/python -m uvicorn main:app --host 0.0.0.0 --port 8002 --forwarded-allow-ips 192.168.1.1 --log-config /opt/flowdeck/backend/uvicorn_logging.json
 
 Restart=always
 RestartSec=5
@@ -412,6 +414,8 @@ RestartSec=5
 [Install]
 WantedBy=multi-user.target
 ```
+
+The `--log-config` option loads a filter that hides login tokens from uvicorn's access log. Without it, the 7-day WebSocket tokens are written to the logs.
 
 **Important:** Binding to `0.0.0.0` is required so Caddy on the gateway can proxy requests. Because that also opens port 8002 to the LAN, limit it to the gateway with the firewall (section 9). Adjust `User`/`Group` and paths to match your setup. Ensure the user has read access to `results/` and `backend/.env`. The app loads `backend/.env` itself, so the unit needs no `EnvironmentFile=` line.
 

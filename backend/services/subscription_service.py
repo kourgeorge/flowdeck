@@ -8,6 +8,28 @@ from sqlalchemy.orm import Session
 
 from models.db_models import Subscription
 
+# Briefs and the free morning watchlist job fetch provider data for every
+# subscribed ticker, so an unbounded watchlist turned one flat-priced brief
+# into thousands of provider calls (one user had 1,500 rows).
+MAX_SUBSCRIPTIONS_PER_USER = 20
+
+SUBSCRIPTION_LIMIT_MESSAGE = (
+    f"You can follow up to {MAX_SUBSCRIPTIONS_PER_USER} stocks. "
+    "Remove one to add another."
+)
+
+
+class SubscriptionLimitError(Exception):
+    """Adding the ticker would take the user past MAX_SUBSCRIPTIONS_PER_USER."""
+
+    def __init__(self, message: str = SUBSCRIPTION_LIMIT_MESSAGE):
+        super().__init__(message)
+        self.message = message
+
+
+def count_for_user(db: Session, user_id: int) -> int:
+    return db.query(Subscription).filter(Subscription.user_id == user_id).count()
+
 
 def list_for_user(db: Session, user_id: int) -> List[Subscription]:
     """List all subscriptions for the user."""
@@ -46,6 +68,11 @@ def subscribe(
     )
     if existing:
         return existing, False
+    # Checked after the existing-row lookup so re-subscribing to a followed
+    # ticker still answers normally at (or above) the limit. Users who were
+    # already over it before the limit existed keep their rows.
+    if count_for_user(db, user_id) >= MAX_SUBSCRIPTIONS_PER_USER:
+        raise SubscriptionLimitError()
     sub = Subscription(
         user_id=user_id,
         ticker=ticker_upper,
@@ -113,6 +140,10 @@ def subscribe_many(
     ]
     if not new_subscriptions:
         return []
+    # All or nothing: half-adding a batch would leave the user guessing which
+    # tickers made it in.
+    if count_for_user(db, user_id) + len(new_subscriptions) > MAX_SUBSCRIPTIONS_PER_USER:
+        raise SubscriptionLimitError()
 
     db.add_all(new_subscriptions)
     return new_subscriptions

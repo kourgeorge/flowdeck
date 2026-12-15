@@ -85,6 +85,7 @@ def generate_search_keywords(
     if store is None or not company_info:
         # No company info means the lookup failed upstream; the key ignores
         # company_info, so caching here would pin a nameless list on the ticker.
+        # Not caching is cheap now: that path never calls the LLM.
         return keywords
     ttl = _KEYWORD_CACHE_TTL if from_llm else _FALLBACK_CACHE_TTL
     try:
@@ -111,10 +112,15 @@ def _generate(
     list only briefly.
     """
     llm_keywords: List[str] = []
-    try:
-        llm_keywords = _generate_via_llm(ticker_upper, company_info, limit)
-    except Exception as e:
-        logger.warning(f"LLM keyword generation failed for {ticker_upper}: {e}")
+    if company_info:
+        try:
+            llm_keywords = _generate_via_llm(ticker_upper, company_info, limit)
+        except Exception as e:
+            logger.warning(f"LLM keyword generation failed for {ticker_upper}: {e}")
+    # Without company info the LLM could only guess from the symbol, and that
+    # case is uncached, so every public request for a made-up ticker (or any
+    # ticker during a Yahoo outage) was a paid LLM call (T-419). Use the
+    # deterministic list instead.
 
     if llm_keywords:
         # Guarantee exact-match terms are always searched regardless of the LLM's output.

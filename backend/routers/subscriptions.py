@@ -70,9 +70,12 @@ def subscribe(
     # admin notification, so junk must be stopped here.
     if not is_valid_ticker(ticker):
         raise HTTPException(status_code=400, detail="Invalid ticker symbol")
-    sub, created = subscription_service.subscribe(
-        db, current_user.id, ticker, email_updates=req.email_updates
-    )
+    try:
+        sub, created = subscription_service.subscribe(
+            db, current_user.id, ticker, email_updates=req.email_updates
+        )
+    except subscription_service.SubscriptionLimitError as exc:
+        raise HTTPException(status_code=409, detail=exc.message)
     if created:
         try:
             notify_admin_new_subscription(
