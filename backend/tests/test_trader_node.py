@@ -286,6 +286,7 @@ def test_leading_float_still_reads_plain_and_thousands_prices():
     assert trader_mod._leading_float("5,600 sell 50%") == 5600.0
     assert trader_mod._leading_float("sell 50% at 5,600.50") == 5600.5
     assert trader_mod._leading_float("2x ATR") is None
+    assert trader_mod._leading_float("2 x ATR") is None
     assert trader_mod._leading_float("sell 1/3") is None
 
 
@@ -301,3 +302,25 @@ def test_tps_sanity_short_tp1_above_entry_is_withheld():
     plan = _bkng_plan(entry=150.0, stop=160.0, tp1="TP1: 165", side="short")
     warnings = trader_mod._tps_sanity_warnings(plan, 150.0)
     assert any("short take-profit tp1 165 is not below entry 150" in w for w in warnings)
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("165.00 sell 50%, move stop to breakeven at 150", 165.0),
+        ("165 sell 50%, rest at 180", 165.0),
+        ("165 sell half at 170", 165.0),
+        ("Entry 150 (buy 100 shares at 151)", 150.0),
+        ("165.5 x 100 shares", 165.5),
+        ("sell 100 shares at 165", 165.0),
+    ],
+)
+def test_leading_float_price_written_first_beats_a_later_at(text, expected):
+    # The schema asks for the price first and the rule after it; an "at X" inside the
+    # rule (breakeven stop, where the rest goes) must not replace that price.
+    assert trader_mod._leading_float(text) == expected
+
+
+def test_tps_sanity_long_price_first_with_breakeven_at_passes():
+    plan = _bkng_plan(entry=150.0, stop=140.0, tp1="165.00 sell 50%, move stop to breakeven at 150")
+    assert trader_mod._tps_sanity_warnings(plan, 150.0) == []

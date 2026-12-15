@@ -173,7 +173,16 @@ _PRICE_ANCHOR_BEFORE = re.compile(r"(?:\bat|@|\$)\s*$", re.IGNORECASE)
 _PART_OF_WORD_BEFORE = re.compile(r"[A-Za-z]$")
 _FRACTION_BEFORE = re.compile(r"\d\s*/\s*$")
 _FRACTION_AFTER = re.compile(r"\s*/\s*\d")
-_MULTIPLE_AFTER = re.compile(r"\s*[RrxX]\b")
+# "x" only counts when written right against the number ("2x ATR") or before ATR
+# ("2 x ATR"): "165.5 x 100 shares" is a price times a quantity.
+_MULTIPLE_AFTER = re.compile(r"(?:\s*[Rr]|[xX]|\s*[xX]\s*ATR)\b", re.IGNORECASE)
+# The schema asks for the price first ("165.00 sell 50%, move stop to breakeven at
+# 150"); a number at the very start is the price even when the rule has its own "at".
+_AT_START_BEFORE = re.compile(r"^\s*\$?\s*$")
+# An "at" only names the price when it belongs to the same phrase as the first
+# number ("Target 1 @ 165", "sell 100 shares at 165"); after a comma, bracket or
+# semicolon it is part of a later rule ("Entry 150 (buy 100 shares at 151)").
+_CLAUSE_BREAK = re.compile(r"[,;()]")
 # "Target 1: 165" / "TP 2) 180": a small number right after the label is its index.
 _LABEL_BEFORE = re.compile(r"\b(?:target|tgt|tp)\s*#?\s*$", re.IGNORECASE)
 _LABEL_AFTER = re.compile(r"\s*[:)\-]")
@@ -200,8 +209,9 @@ def _is_not_a_price(text: str, match: "re.Match") -> bool:
 def _leading_float(value) -> Optional[float]:
     """Extract the price from a TPS field (number or string like '135.00 ±1%').
 
-    A number right after "at", "@" or "$" is preferred ("sell 1/3 at 165" -> 165).
-    Otherwise labels (TP1, Target 1), fractions (1/3), multiples (1.5R, 2x ATR) and
+    A number at the very start of the text is the price. Otherwise a number right
+    after "at", "@" or "$" in the same phrase as the first number is preferred
+    ("Target 1 @ 165" -> 165). Otherwise labels (TP1, Target 1), fractions (1/3), multiples (1.5R, 2x ATR) and
     percentages are skipped and the first number left is taken. Returns None when no
     price is left.
     """
@@ -211,12 +221,16 @@ def _leading_float(value) -> Optional[float]:
         return float(value)
     text = str(value)
     candidates = [m for m in _PRICE_NUMBER.finditer(text) if not _is_not_a_price(text, m)]
-    for match in candidates:
-        if _PRICE_ANCHOR_BEFORE.search(text[: match.start()]):
-            return float(match.group().replace(",", ""))
-    if candidates:
-        return float(candidates[0].group().replace(",", ""))
-    return None
+    if not candidates:
+        return None
+    first = candidates[0]
+    if not _AT_START_BEFORE.match(text[: first.start()]):
+        for match in candidates[1:]:
+            if _CLAUSE_BREAK.search(text, first.end(), match.start()):
+                break
+            if _PRICE_ANCHOR_BEFORE.search(text[: match.start()]):
+                return float(match.group().replace(",", ""))
+    return float(first.group().replace(",", ""))
 
 
 # Entry this far from the live price almost always means the plan was anchored on a
