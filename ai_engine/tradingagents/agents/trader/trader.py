@@ -158,14 +158,29 @@ def _tps_to_json(plan: TpsPlan) -> str:
     return json.dumps(d, indent=2, ensure_ascii=False)
 
 
+# Thousands commas must be read as one number: "5,120.00" used to read as 5, which
+# withheld the plan of every stock over $999 (BKNG, AZO, NVR, MELI). European
+# "5.120,00" is not handled.
+_PRICE_NUMBER = re.compile(r"-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
+_FOLLOWED_BY_PERCENT = re.compile(r"\s*%")
+
+
 def _leading_float(value) -> Optional[float]:
-    """Extract the first numeric value from a TPS field (number or string like '135.00 ±1%')."""
+    """Extract the first price from a TPS field (number or string like '135.00 ±1%').
+
+    Numbers followed by '%' are skipped: in "sell 50% at 640.64" the price is 640.64,
+    not 50. Returns None when no price is left.
+    """
     if value is None:
         return None
     if isinstance(value, (int, float)):
         return float(value)
-    match = re.search(r"-?\d+(?:\.\d+)?", str(value))
-    return float(match.group()) if match else None
+    text = str(value)
+    for match in _PRICE_NUMBER.finditer(text):
+        if _FOLLOWED_BY_PERCENT.match(text, match.end()):
+            continue
+        return float(match.group().replace(",", ""))
+    return None
 
 
 # Entry this far from the live price almost always means the plan was anchored on a

@@ -217,3 +217,49 @@ def test_zero_or_negative_entry_is_not_replaced_by_live_price(monkeypatch, entry
     )
     assert not out["trader_tps_plan"]
     assert "entry is not a positive price" in out["trader_investment_plan"]
+
+
+def _bkng_plan(entry, stop, tp1, side="long"):
+    return TpsPlan(
+        instrument="BKNG",
+        timeframe="1D",
+        side=side,
+        entry=TpsEntry(near=entry),
+        risk=TpsRisk(max_loss="1%", stop=stop),
+        take_profit=TpsTakeProfit(tp1=tp1),
+    )
+
+
+def test_tps_sanity_reads_thousands_separator(monkeypatch):
+    # "5,120.00" used to read as 5.0, so every stock over $999 had its plan withheld
+    # (stop 4900 "not below entry 5", tp1 "5,600" read as 5).
+    plan = _bkng_plan(entry="5,120.00 ±1%", stop=4900.0, tp1="5,600 sell 50%")
+    assert trader_mod._tps_sanity_warnings(plan, 5130.0) == []
+
+    out, _ = _run(
+        monkeypatch,
+        TraderOutput(
+            trader_investment_plan="Buy on strength with a tight stop.",
+            recommendation="BUY",
+            tps_plan=plan,
+            key_takeaways=["Momentum is improving."],
+        ),
+        quote={"current_price": 5130.0, "currency": "USD"},
+    )
+    published = json.loads(out["trader_tps_plan"])
+    # The published text is left exactly as the model wrote it.
+    assert published["entry"]["near"] == "5,120.00 ±1%"
+    assert published["take_profit"]["tp1"] == "5,600 sell 50%"
+    assert _step_extra(out)["tps_sanity_warnings"] is None
+
+
+def test_tps_sanity_tp1_skips_percent():
+    # "sell 50% at 640.64" used to read the 50 as the target price.
+    plan = _bkng_plan(entry=600.0, stop=580.0, tp1="sell 50% at 640.64")
+    assert trader_mod._tps_sanity_warnings(plan, 601.0) == []
+
+
+def test_tps_sanity_percent_only_tp1_has_no_price():
+    # With only a percentage there is no price left, so the plan is still refused.
+    plan = _bkng_plan(entry=600.0, stop=580.0, tp1="sell 50%")
+    assert any("tp1 is not a positive price" in w for w in trader_mod._tps_sanity_warnings(plan, 601.0))
