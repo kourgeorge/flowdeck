@@ -31,6 +31,8 @@ from data_layer import get_data_gateway
 from data_layer.vendors.quote import QuoteProviderUnavailable
 from services import token_service
 from services.share_service import get_share_url
+from utils.dates import today_utc_iso
+from routers._dates import is_strict_iso_date
 from routers._public_report import FAILED_STEP_PREVIEW, public_resources, public_step, viewer_is_admin
 from processing import (
     get_cached_ticker_event_summary,
@@ -132,7 +134,9 @@ def _get_ticker_widgets_sync(
     if tickers:
         ticker_list = _parse_ticker_list(tickers)
     else:
-        report_date = date or datetime.now().strftime("%Y-%m-%d")
+        # Reports are filed under the UTC date of Execution.created_at, so the
+        # server's local date picked the wrong day for hours each night.
+        report_date = date or today_utc_iso()
         recent_window_days = recent_days if recent_days and recent_days > 1 else None
         if latest_analyzed and limit is not None:
             ticker_list, total_count = gw.get_latest_analyzed_tickers_paginated(limit, offset)
@@ -604,6 +608,10 @@ async def get_ticker_widgets(
             # don't silently swap in the default major-stocks list.
             return WidgetsResponse(widgets=[])
         tickers = ",".join(parsed)
+    # Checked here too: a bad date reached strptime in the report service and came
+    # back as a 500 (with recent_days) or a silent empty list (without it).
+    if date is not None and not is_strict_iso_date(date):
+        raise HTTPException(status_code=422, detail="date must be YYYY-MM-DD")
     try:
         return await asyncio.to_thread(
             _get_ticker_widgets_sync,

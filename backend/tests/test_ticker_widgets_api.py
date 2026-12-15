@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import unittest
+from datetime import datetime as real_datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -283,3 +286,77 @@ class TestTickerWidgetsAPI(unittest.TestCase):
         self.assertEqual(len(payload["summaries"]["AAPL"]["events"]), 1)
         self.assertEqual(payload["summaries"]["AAPL"]["events"][0]["event_type"], "price_spike_up")
         self.assertEqual(payload["summaries"]["MSFT"]["event_count"], 0)
+
+
+# --- T-477: date checking and the UTC "today" default -------------------------
+
+
+def _empty_gateway() -> MagicMock:
+    gw = MagicMock()
+    gw.get_tickers_with_reports_for_date.return_value = []
+    gw.get_tickers_with_reports_for_recent_days.return_value = []
+    gw.get_quotes_batch.return_value = {}
+    gw.get_company_info_batch.return_value = {}
+    gw.get_latest_widget_data_for_tickers.return_value = {}
+    return gw
+
+
+@pytest.mark.parametrize("bad_date", ["12/16/2026", "2026-12-16x"])
+@pytest.mark.parametrize("extra", [{}, {"recent_days": 7}])
+def test_widgets_bad_date_is_422(bad_date, extra):
+    gw = _empty_gateway()
+    with patch("routers.tickers.get_data_gateway", return_value=gw):
+        response = TestClient(app).get(
+            "/api/tickers/widgets",
+            params={"date": bad_date, "only_date": "true", "include_events": "false", **extra},
+        )
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == "date must be YYYY-MM-DD"
+    gw.get_tickers_with_reports_for_date.assert_not_called()
+    gw.get_tickers_with_reports_for_recent_days.assert_not_called()
+
+
+@pytest.mark.parametrize("extra", [{}, {"recent_days": 7}])
+def test_widgets_valid_date_still_works(extra):
+    gw = _empty_gateway()
+    with patch("routers.tickers.get_data_gateway", return_value=gw):
+        response = TestClient(app).get(
+            "/api/tickers/widgets",
+            params={"date": "2026-12-16", "only_date": "true", "include_events": "false", **extra},
+        )
+    assert response.status_code == 200, response.text
+    assert response.json()["widgets"] == []
+    if extra:
+        gw.get_tickers_with_reports_for_recent_days.assert_called_once_with("2026-12-16", 7)
+    else:
+        gw.get_tickers_with_reports_for_date.assert_called_once_with("2026-12-16")
+
+
+def test_widgets_default_date_is_utc_date_not_local(monkeypatch):
+    """At 23:30 UTC on Dec 16 a server at UTC+2 already reads Dec 17 locally,
+    but the reports for "today" are stored under Dec 16 (Execution.created_at is UTC)."""
+    import routers.tickers as tickers_mod
+    import utils.dates as dates_mod
+
+    utc_now = real_datetime(2026, 12, 16, 23, 30, tzinfo=timezone.utc)
+    local_tz = timezone(timedelta(hours=2))
+
+    class FakeDatetime(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            if tz is None:
+                return utc_now.astimezone(local_tz).replace(tzinfo=None)
+            return utc_now.astimezone(tz)
+
+    monkeypatch.setattr(dates_mod, "datetime", FakeDatetime)
+    monkeypatch.setattr(tickers_mod, "datetime", FakeDatetime)
+    assert FakeDatetime.now().strftime("%Y-%m-%d") == "2026-12-17"
+
+    gw = _empty_gateway()
+    with patch("routers.tickers.get_data_gateway", return_value=gw):
+        response = TestClient(app).get(
+            "/api/tickers/widgets",
+            params={"only_date": "true", "include_events": "false"},
+        )
+    assert response.status_code == 200, response.text
+    gw.get_tickers_with_reports_for_date.assert_called_once_with("2026-12-16")
