@@ -2,6 +2,7 @@ from typing import Optional, List, Literal
 from pydantic import BaseModel, Field
 
 from ai_engine.llm_provider import structured_output
+from ai_engine.processing.numbers import to_finite_float, to_positive_price
 
 from ..analysts.helpers import _UsageCaptureCallback, _capture_usage
 from ..researchers._debate import NO_PAST_MEMORIES
@@ -50,6 +51,57 @@ class ResearchManagerOutput(BaseModel):
     )
 
 
+VALUATION_NOT_AVAILABLE = (
+    "Valuation figures: not available\n"
+    "Do NOT invent return percentages from fair values: none were computed. Base the three "
+    "return figures on the debate alone and keep them modest."
+)
+
+
+def _fmt(value) -> str:
+    return "n/a" if value is None else f"{value:,.2f}"
+
+
+def build_valuation_figures_block(state) -> str:
+    """The Valuation Analyst's headline numbers for the return-percentage instructions.
+
+    The prompt asks for returns built on the bear/base/bull fair values, but the debate
+    history never carries them, so without this block the model guessed them. Only the
+    headline numbers go in, not the whole valuation report.
+    """
+    base = to_positive_price(state.get("fair_value_base"))
+    if base is None:
+        # No base fair value means the valuation refused to compute (or never ran):
+        # say so plainly rather than let the model make up a number.
+        return VALUATION_NOT_AVAILABLE
+    bear = to_positive_price(state.get("fair_value_bear"))
+    bull = to_positive_price(state.get("fair_value_bull"))
+    score = state.get("valuation_score")
+    score_text = str(score) if isinstance(score, int) and not isinstance(score, bool) else "n/a"
+    # The state has no current-price field: the valuation_bridge that holds it is not part
+    # of AgentState, so LangGraph drops it. current_discount_pct is defined as
+    # (base - price) / base * 100, so the price the valuation used is recovered from it.
+    discount = to_finite_float(state.get("current_discount_pct"))
+    price = to_positive_price(base * (1 - discount / 100)) if discount is not None else None
+    lines = [
+        "Valuation Analyst figures:",
+        f"- Bear-case fair value: {_fmt(bear)}",
+        f"- Base-case fair value: {_fmt(base)}",
+        f"- Bull-case fair value: {_fmt(bull)}",
+        f"- Valuation score (1-5): {score_text}",
+        f"- Current price used by the valuation: {_fmt(price)}",
+    ]
+    if price is None:
+        lines.append(
+            "The current price is not available: do NOT invent return percentages from these fair values."
+        )
+    elif bear is None or bull is None:
+        lines.append(
+            "Where a fair value is n/a, do NOT invent one; estimate that scenario's return from the debate."
+        )
+    return "\n".join(lines)
+
+
 def create_research_manager(llm):
     def research_manager_node(state) -> dict:
         history = state["investment_debate_state"].get("history", "")
@@ -60,6 +112,7 @@ def create_research_manager(llm):
         events_report = state.get("events_report", "")
 
         investment_debate_state = state["investment_debate_state"]
+        valuation_block = build_valuation_figures_block(state)
 
         # Build on the prior investment plan for this ticker (cumulative continuity).
         # The prior plan is seeded into state["prior_reports"] alongside the analyst reports;
@@ -123,6 +176,8 @@ Here are your past reflections on mistakes:
 
 Deterministic event context:
 {events_report if events_report else "No deterministic event summary available."}
+
+{valuation_block}
 {prior_plan_block}
 Here is the debate:
 Debate History:

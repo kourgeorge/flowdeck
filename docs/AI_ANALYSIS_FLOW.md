@@ -127,7 +127,7 @@ State written per turn: `investment_debate_state` (`bull_history`, `bear_history
 
 ### Research Manager — Model step
 
-- **Inputs**: all analyst reports (`market_report`, `sentiment_report`, `fundamentals_report`, optional `sec_report`, `technical_report`, `valuation_report`, `events_report`), full debate `history`.
+- **Inputs** (what goes into its prompt): the full debate `history`, `events_report`, its prior `investment_plan` for the ticker when there is one, and a short "Valuation Analyst figures" block: `fair_value_bear` / `fair_value_base` / `fair_value_bull`, `valuation_score`, and the current price the valuation used (worked out from `fair_value_base` and `current_discount_pct`, since the state has no price field). It does not get the analyst reports themselves, including the full `valuation_report`. When there is no base fair value the block reads "Valuation figures: not available" and tells the model not to invent return percentages from fair values.
 - **Outputs** (structured `ResearchManagerOutput`):
   - `investment_plan` — comprehensive narrative for the Trader.
   - `recommendation` — **BUY / SELL / HOLD** (issued directly by the Research Manager).
