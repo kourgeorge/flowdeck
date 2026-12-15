@@ -324,3 +324,36 @@ def test_leading_float_price_written_first_beats_a_later_at(text, expected):
 def test_tps_sanity_long_price_first_with_breakeven_at_passes():
     plan = _bkng_plan(entry=150.0, stop=140.0, tp1="165.00 sell 50%, move stop to breakeven at 150")
     assert trader_mod._tps_sanity_warnings(plan, 150.0) == []
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("165/170", 165.0),
+        ("165 / 175 / 190", 165.0),
+        ("135/130", 135.0),
+        ("148.50/149.00", 148.5),
+        ("100/102", 100.0),
+        ("sell 1/3 at 165", 165.0),
+        ("sell 2/3 at 165", 165.0),
+    ],
+)
+def test_leading_float_slash_list_of_prices_reads_first_price(text, expected):
+    # Only a small whole-number fraction with the smaller number first (1/3) is a
+    # portion to sell; "165/170" is a list of targets and must not read as None.
+    assert trader_mod._leading_float(text) == expected
+
+
+@pytest.mark.parametrize(
+    "side, stop, tp1",
+    [("long", 140.0, "165/170"), ("long", 140.0, "165 / 175 / 190"), ("short", 160.0, "135/130")],
+)
+def test_tps_sanity_slash_list_of_targets_passes(side, stop, tp1):
+    plan = _bkng_plan(entry=150.0, stop=stop, tp1=tp1, side=side)
+    assert trader_mod._tps_sanity_warnings(plan, 150.0) == []
+
+
+def test_tps_sanity_entry_band_keeps_stale_entry_warning():
+    plan = _bkng_plan(entry="100/102", stop=90.0, tp1="120")
+    warnings = trader_mod._tps_sanity_warnings(plan, 150.0)
+    assert any("entry 100 is 33% from current price 150" in w for w in warnings)

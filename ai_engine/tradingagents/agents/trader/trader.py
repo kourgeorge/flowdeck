@@ -171,8 +171,11 @@ _FOLLOWED_BY_PERCENT = re.compile(r"\s*%")
 # its target above entry pass. These patterns pick out the numbers that are not prices.
 _PRICE_ANCHOR_BEFORE = re.compile(r"(?:\bat|@|\$)\s*$", re.IGNORECASE)
 _PART_OF_WORD_BEFORE = re.compile(r"[A-Za-z]$")
-_FRACTION_BEFORE = re.compile(r"\d\s*/\s*$")
-_FRACTION_AFTER = re.compile(r"\s*/\s*\d")
+# Only a small whole-number fraction with the smaller number first (1/3, 2/3, 1/2)
+# is a portion to sell. Anything else with "/" is a list of prices or a band
+# ("165/170", "165 / 175 / 190", "148.50/149.00") and its first number is the price.
+_FRACTION_BEFORE = re.compile(r"(?<![\d.,])(\d{1,2})\s*/\s*$")
+_FRACTION_AFTER = re.compile(r"\s*/\s*(\d{1,2})(?!\d|[.,]\d)")
 # "x" only counts when written right against the number ("2x ATR") or before ATR
 # ("2 x ATR"): "165.5 x 100 shares" is a price times a quantity.
 _MULTIPLE_AFTER = re.compile(r"(?:\s*[Rr]|[xX]|\s*[xX]\s*ATR)\b", re.IGNORECASE)
@@ -193,8 +196,13 @@ def _is_not_a_price(text: str, match: "re.Match") -> bool:
     number = match.group()
     if _FOLLOWED_BY_PERCENT.match(text, end) or _MULTIPLE_AFTER.match(text, end):
         return True
-    if _FRACTION_BEFORE.search(before) or _FRACTION_AFTER.match(text, end):
-        return True
+    if re.fullmatch(r"\d{1,2}", number):
+        left = _FRACTION_BEFORE.search(before)
+        if left and int(left.group(1)) < int(number):
+            return True
+        right = _FRACTION_AFTER.match(text, end)
+        if right and int(number) < int(right.group(1)):
+            return True
     if _PART_OF_WORD_BEFORE.search(before):
         return True
     if (
