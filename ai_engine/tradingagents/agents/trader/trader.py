@@ -59,7 +59,10 @@ class TpsTakeProfit(BaseModel):
     """take_profit block — all optional."""
     tp1: Optional[str] = Field(
         default=None,
-        description="First target and partial reduction rule, e.g. '640.64 sell 50%'."
+        description=(
+            "First target price, written first, then the partial reduction rule, "
+            "e.g. '165.00 sell 50%'. Start with the price; no 'TP1:' label."
+        ),
     )
     trail: Optional[str] = Field(
         default=None,
@@ -163,23 +166,56 @@ def _tps_to_json(plan: TpsPlan) -> str:
 # "5.120,00" is not handled.
 _PRICE_NUMBER = re.compile(r"-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
 _FOLLOWED_BY_PERCENT = re.compile(r"\s*%")
+# Models write tp1 as "TP1: 165", "sell 1/3 at 165" or "2R target 165"; taking the
+# first number read these as 1 or 2, which withheld sound longs and let a short with
+# its target above entry pass. These patterns pick out the numbers that are not prices.
+_PRICE_ANCHOR_BEFORE = re.compile(r"(?:\bat|@|\$)\s*$", re.IGNORECASE)
+_PART_OF_WORD_BEFORE = re.compile(r"[A-Za-z]$")
+_FRACTION_BEFORE = re.compile(r"\d\s*/\s*$")
+_FRACTION_AFTER = re.compile(r"\s*/\s*\d")
+_MULTIPLE_AFTER = re.compile(r"\s*[RrxX]\b")
+# "Target 1: 165" / "TP 2) 180": a small number right after the label is its index.
+_LABEL_BEFORE = re.compile(r"\b(?:target|tgt|tp)\s*#?\s*$", re.IGNORECASE)
+_LABEL_AFTER = re.compile(r"\s*[:)\-]")
+
+
+def _is_not_a_price(text: str, match: "re.Match") -> bool:
+    before, end = text[: match.start()], match.end()
+    number = match.group()
+    if _FOLLOWED_BY_PERCENT.match(text, end) or _MULTIPLE_AFTER.match(text, end):
+        return True
+    if _FRACTION_BEFORE.search(before) or _FRACTION_AFTER.match(text, end):
+        return True
+    if _PART_OF_WORD_BEFORE.search(before):
+        return True
+    if (
+        _LABEL_BEFORE.search(before)
+        and _LABEL_AFTER.match(text, end)
+        and re.fullmatch(r"\d{1,2}", number)
+    ):
+        return True
+    return False
 
 
 def _leading_float(value) -> Optional[float]:
-    """Extract the first price from a TPS field (number or string like '135.00 ±1%').
+    """Extract the price from a TPS field (number or string like '135.00 ±1%').
 
-    Numbers followed by '%' are skipped: in "sell 50% at 640.64" the price is 640.64,
-    not 50. Returns None when no price is left.
+    A number right after "at", "@" or "$" is preferred ("sell 1/3 at 165" -> 165).
+    Otherwise labels (TP1, Target 1), fractions (1/3), multiples (1.5R, 2x ATR) and
+    percentages are skipped and the first number left is taken. Returns None when no
+    price is left.
     """
     if value is None:
         return None
     if isinstance(value, (int, float)):
         return float(value)
     text = str(value)
-    for match in _PRICE_NUMBER.finditer(text):
-        if _FOLLOWED_BY_PERCENT.match(text, match.end()):
-            continue
-        return float(match.group().replace(",", ""))
+    candidates = [m for m in _PRICE_NUMBER.finditer(text) if not _is_not_a_price(text, m)]
+    for match in candidates:
+        if _PRICE_ANCHOR_BEFORE.search(text[: match.start()]):
+            return float(match.group().replace(",", ""))
+    if candidates:
+        return float(candidates[0].group().replace(",", ""))
     return None
 
 

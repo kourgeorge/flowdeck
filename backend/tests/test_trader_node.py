@@ -263,3 +263,41 @@ def test_tps_sanity_percent_only_tp1_has_no_price():
     # With only a percentage there is no price left, so the plan is still refused.
     plan = _bkng_plan(entry=600.0, stop=580.0, tp1="sell 50%")
     assert any("tp1 is not a positive price" in w for w in trader_mod._tps_sanity_warnings(plan, 601.0))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "TP1: 165",
+        "Target 1 @ 165",
+        "sell 1/3 at 165",
+        "2R target 165",
+        "TP1 (1.5R): 165",
+        "$165 (sell half)",
+    ],
+)
+def test_leading_float_reads_common_take_profit_wording(text):
+    # These used to read as 1 or 2 (the label, the fraction or the R multiple).
+    assert trader_mod._leading_float(text) == 165.0
+
+
+def test_leading_float_still_reads_plain_and_thousands_prices():
+    assert trader_mod._leading_float("165.00 sell 50%") == 165.0
+    assert trader_mod._leading_float("5,600 sell 50%") == 5600.0
+    assert trader_mod._leading_float("sell 50% at 5,600.50") == 5600.5
+    assert trader_mod._leading_float("2x ATR") is None
+    assert trader_mod._leading_float("sell 1/3") is None
+
+
+def test_tps_sanity_long_tp1_sell_fraction_at_price_passes():
+    # "sell 1/3 at 165" used to read as 1 and withhold a sound long plan.
+    plan = _bkng_plan(entry=150.0, stop=140.0, tp1="sell 1/3 at 165")
+    assert trader_mod._tps_sanity_warnings(plan, 150.0) == []
+
+
+def test_tps_sanity_short_tp1_above_entry_is_withheld():
+    # "TP1: 165" used to read as 1, which is below entry, so a short whose target is
+    # above its entry passed silently.
+    plan = _bkng_plan(entry=150.0, stop=160.0, tp1="TP1: 165", side="short")
+    warnings = trader_mod._tps_sanity_warnings(plan, 150.0)
+    assert any("short take-profit tp1 165 is not below entry 150" in w for w in warnings)
