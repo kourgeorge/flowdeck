@@ -68,6 +68,15 @@ services:
       - ENABLE_DAILY_SYNC=${ENABLE_DAILY_SYNC:-false}
       - ENABLE_MARKET_OVERVIEW_CACHE_REFRESH=${ENABLE_MARKET_OVERVIEW_CACHE_REFRESH:-true}
       - ENABLE_DIGEST_SCHEDULER=${ENABLE_DIGEST_SCHEDULER:-false}
+      - ENABLE_EVENT_MONITOR=${ENABLE_EVENT_MONITOR:-true}
+      - ENABLE_WATCHLIST_UPDATES=${ENABLE_WATCHLIST_UPDATES:-true}
+
+      # Analysis capacity (backend/services/analysis_executor.py). Without
+      # these lines a value in docker/.env never reached the container, so the
+      # docs' advice to raise the worker count did nothing. Queue size is a
+      # whole number or "unlimited".
+      - FLOWDECK_ANALYSIS_WORKERS=${FLOWDECK_ANALYSIS_WORKERS:-5}
+      - FLOWDECK_ANALYSIS_QUEUE_SIZE=${FLOWDECK_ANALYSIS_QUEUE_SIZE:-unlimited}
     volumes:
       - ../data:/app/data
       - ../logs:/app/logs

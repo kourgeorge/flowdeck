@@ -72,3 +72,23 @@ def test_setup_writes_docker_env_and_drops_8002():
 def test_guides_copy_env_into_docker_folder():
     assert "cp .env.example docker/.env" in GUIDE.read_text()
     assert "`docker/.env`" in (REPO / "docker" / "README.md").read_text()
+
+
+def _enable_flags_read_by_main():
+    text = (REPO / "backend" / "main.py").read_text()
+    return set(re.findall(r"os\.environ\.get\(\s*[\"'](ENABLE_[A-Z0-9_]+)[\"']", text))
+
+
+def test_analysis_capacity_settings_reach_backend():
+    # The guide says to raise FLOWDECK_ANALYSIS_WORKERS, but compose once left
+    # it out, so Docker users always got analysis_executor.py's defaults.
+    names = _backend_env_names()
+    assert "FLOWDECK_ANALYSIS_WORKERS" in names
+    assert "FLOWDECK_ANALYSIS_QUEUE_SIZE" in names
+
+
+def test_every_enable_flag_in_main_reaches_backend():
+    flags = _enable_flags_read_by_main()
+    assert flags, "expected main.py to read at least one ENABLE_* flag"
+    missing = flags - _backend_env_names()
+    assert not missing, f"ENABLE_* flags not passed through compose.yml: {sorted(missing)}"

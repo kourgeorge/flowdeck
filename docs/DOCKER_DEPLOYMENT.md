@@ -120,7 +120,16 @@ The backend must run as one container. It takes a lock on its database, so a
 second backend would refuse to start. Do not scale the backend service.
 
 To run more analyses at the same time, raise `FLOWDECK_ANALYSIS_WORKERS`
-instead. See "Analysis capacity" in [DEPLOYMENT.md](DEPLOYMENT.md).
+instead (default 5). You can also cap waiting analyses with
+`FLOWDECK_ANALYSIS_QUEUE_SIZE` (a whole number, or `unlimited`, the default).
+Set both in `docker/.env`, then restart with
+`docker compose -f docker/compose.yml up -d`.
+
+The background jobs can be turned on or off the same way, in `docker/.env`:
+`ENABLE_DAILY_SYNC` (default `false` in Docker), `ENABLE_MARKET_OVERVIEW_CACHE_REFRESH`
+(default `true`), `ENABLE_DIGEST_SCHEDULER` (default `false`),
+`ENABLE_EVENT_MONITOR` (default `true`) and `ENABLE_WATCHLIST_UPDATES`
+(default `true`). See "Analysis capacity" in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ---
 
