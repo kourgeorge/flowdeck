@@ -66,7 +66,5 @@ class MarketMoversTool(BaseTool):
                     return ToolResult(ok=False, error={"code": "PROVIDER_UNAVAILABLE", "message": OUTAGE_MESSAGE})
                 raise
             return ToolResult(ok=True, data=json.dumps(data, default=str))
-        except ValueError as e:
-            return ToolResult(ok=False, error={"code": "CONFIG", "message": str(e)})
         except Exception as exc:
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)

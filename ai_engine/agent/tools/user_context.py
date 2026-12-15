@@ -68,8 +68,7 @@ class UserContextTool(BaseTool):
             result = _get_user_context((ctx.user_id if ctx.user_id is not None else self._user_id), (ctx.db if ctx.db is not None else self._db))
             return ToolResult(ok=True, data=result)
         except Exception as exc:
-            logger.exception("UserContextTool error: %s", exc)
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 
 def _require_user_store(user_store: Any) -> Any:
@@ -122,8 +121,7 @@ class UserSubscriptionsTool(BaseTool):
             result = _get_user_subscriptions((ctx.user_id if ctx.user_id is not None else self._user_id), (ctx.db if ctx.db is not None else self._db), self._user_store)
             return ToolResult(ok=True, data=result)
         except Exception as exc:
-            logger.exception("UserSubscriptionsTool error: %s", exc)
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 
 def _get_user_subscriptions(user_id: int, db: Any, user_store: Any = None) -> str:
@@ -178,8 +176,7 @@ class PortfolioOverviewTool(BaseTool):
             result = _get_portfolio_overview((ctx.user_id if ctx.user_id is not None else self._user_id), (ctx.db if ctx.db is not None else self._db), self._user_store)
             return ToolResult(ok=True, data=result)
         except Exception as exc:
-            logger.exception("PortfolioOverviewTool error: %s", exc)
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 
 def _get_portfolio_overview(user_id: int, db: Any, user_store: Any = None) -> str:
@@ -289,8 +286,7 @@ class UpdateUserMemoryTool(BaseTool):
             result = _update_user_memory((ctx.user_id if ctx.user_id is not None else self._user_id), (ctx.db if ctx.db is not None else self._db), memory_note, self._user_store)
             return ToolResult(ok=True, data=result)
         except Exception as exc:
-            logger.exception("UpdateUserMemoryTool error: %s", exc)
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 
 def _update_user_memory(user_id: int, db: Any, memory_note: str, user_store: Any = None) -> str:

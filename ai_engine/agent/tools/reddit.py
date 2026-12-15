@@ -79,4 +79,4 @@ class RedditCompanySocialTool(BaseTool):
             # so the chat never shows a Reddit outage as a bare tool error (T-365).
             if is_service_unavailable(exc):
                 return ToolResult(ok=True, data=reddit_unavailable_note(ticker))
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)

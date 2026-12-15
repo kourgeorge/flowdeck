@@ -23,7 +23,7 @@ from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from typing import Any, Optional
 
-from ai_engine.agent.tool import BaseTool, ExecutionContext, ToolResult
+from ai_engine.agent.tool import BaseTool, ExecutionContext, ToolResult, tool_error_message
 
 logger = logging.getLogger(__name__)
 
@@ -135,11 +135,8 @@ class ToolExecutor:
             )
         except Exception as exc:
             elapsed_ms = (time.monotonic() - start) * 1000
-            logger.exception("tool=%s unhandled_exception | error=%s", tool_name, exc)
-            return ToolResult(
-                ok=False,
-                error={"code": "EXECUTION_ERROR", "message": str(exc)},
-                metrics={"latency_ms": elapsed_ms},
+            return ToolResult.from_exception(
+                exc, tool_name, code="EXECUTION_ERROR", metrics={"latency_ms": elapsed_ms}
             )
 
         elapsed_ms = (time.monotonic() - start) * 1000
@@ -239,7 +236,9 @@ class SkillExecutor:
             logger.exception("skill=%s unhandled_exception | error=%s", skill_name, exc)
             return SkillResult(
                 ok=False,
-                error={"code": "EXECUTION_ERROR", "message": str(exc)},
+                # Same reason as ToolResult.from_exception: the raw text is
+                # streamed and saved with the chat, so it stays in the log.
+                error={"code": "EXECUTION_ERROR", "message": tool_error_message(skill_name)},
                 metrics={"latency_ms": elapsed_ms},
             )
 

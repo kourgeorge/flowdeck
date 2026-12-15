@@ -45,7 +45,7 @@ class NewsTool(BaseTool):
             data = get_news.invoke({"ticker": ticker.upper(), "start_date": start, "end_date": end})
             return ToolResult(ok=True, data=data)
         except Exception as exc:
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 
 # ---------------------------------------------------------------------------
@@ -88,6 +88,6 @@ class GlobalNewsTool(BaseTool):
             data = get_global_news.invoke(payload)
             return ToolResult(ok=True, data=data)
         except Exception as exc:
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 

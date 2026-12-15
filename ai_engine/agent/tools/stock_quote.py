@@ -48,6 +48,6 @@ class StockQuoteTool(BaseTool):
             # and the skills' "unavailable" branches never ran.
             return ToolResult(ok=False, error={"code": "DATA_UNAVAILABLE", "message": QUOTE_OUTAGE_TEXT})
         except Exception as exc:
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 

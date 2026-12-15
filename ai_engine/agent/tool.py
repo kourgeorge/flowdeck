@@ -107,6 +107,60 @@ class ToolResult:
         msg = (self.error or {}).get("message", "Unknown error")
         return f"[{code}] {msg}"
 
+    @classmethod
+    def from_exception(
+        cls,
+        exc: BaseException,
+        tool_name: str,
+        code: str = "TOOL_ERROR",
+        metrics: Optional[Dict[str, Any]] = None,
+    ) -> "ToolResult":
+        """Failed result for an unexpected error, safe to show the user.
+
+        to_str() is streamed to the browser as tool_call output and saved in
+        chat history, and exception text carries internal details: urllib3's
+        "HTTPConnectionPool(host='info-service.internal', port=8000) ... url:
+        /api/data/news?..." or SQLAlchemy's statement with its SQL. So the real
+        error only goes to the log and the result gets a fixed sentence.
+        """
+        logger.error(
+            "tool=%s failed | error_type=%s | error=%s",
+            tool_name, type(exc).__name__, exc, exc_info=exc,
+        )
+        return cls(
+            ok=False,
+            error={"code": code, "message": tool_error_message(tool_name)},
+            metrics=metrics,
+        )
+
+
+# Codes whose message used to be raw exception text. Everything else (outage
+# notes, bad-parameter messages, timeouts) is a sentence we wrote on purpose.
+REDACTED_ERROR_CODES = frozenset({"TOOL_ERROR", "EXECUTION_ERROR"})
+
+
+def tool_error_message(tool_name: str) -> str:
+    """The fixed sentence shown for a tool that failed unexpectedly."""
+    return f"{tool_name or 'The tool'} couldn't get data right now."
+
+
+def redact_tool_output(output: Any, tool_name: str) -> Any:
+    """Replace a saved "[TOOL_ERROR] <raw text>" output with the fixed sentence.
+
+    Chat rows saved before from_exception existed still hold raw exception
+    text, so history passes every tool output through here. Outputs with any
+    other code, and successful outputs, come back unchanged.
+    """
+    if not isinstance(output, str) or not output.startswith("["):
+        return output
+    end = output.find("]")
+    if end == -1:
+        return output
+    code = output[1:end]
+    if code not in REDACTED_ERROR_CODES:
+        return output
+    return f"[{code}] {tool_error_message(tool_name)}"
+
 
 # ---------------------------------------------------------------------------
 # Base tool

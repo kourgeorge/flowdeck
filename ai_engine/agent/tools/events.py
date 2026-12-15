@@ -45,7 +45,7 @@ class EventsTool(BaseTool):
             result = _fetch_events(ticker)
             return ToolResult(ok=True, data=result)
         except Exception as exc:
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 
 def _fetch_events(ticker: str) -> str:

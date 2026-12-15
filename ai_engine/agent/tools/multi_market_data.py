@@ -14,8 +14,11 @@ from __future__ import annotations
 
 import datetime
 import json
+import logging
 
 from ai_engine.agent.tool import BaseTool, ExecutionContext, ToolResult, ToolSpec
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # MultiHistoricalPricesTool
@@ -81,7 +84,7 @@ class MultiHistoricalPricesTool(BaseTool):
             data = _fetch_multi_historical_prices(tickers, start_date, end_date)
             return ToolResult(ok=True, data=data)
         except Exception as exc:
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 
 def _fetch_multi_historical_prices(
@@ -142,7 +145,10 @@ def _fetch_multi_historical_prices(
             w.writerows(rows)
             results[ticker] = out.getvalue()
         except Exception as e:
-            errors[ticker] = str(e)
+            # The exception text names internal hosts and URLs and this dict is
+            # shown in chat, so only the log gets it.
+            logger.error("multi_historical_prices ticker=%s failed: %s", ticker, e, exc_info=e)
+            errors[ticker] = "Couldn't get data right now."
 
     output = {
         "period": {"start": start_dt.isoformat(), "end": end_dt.isoformat()},

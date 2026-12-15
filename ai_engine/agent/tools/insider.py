@@ -57,4 +57,4 @@ class InsiderTransactionsTool(BaseTool):
             # message gave the model nothing to say, so name it as a temporary outage.
             if _is_outage(exc):
                 return ToolResult(ok=False, error={"code": "DATA_UNAVAILABLE", "message": INSIDER_OUTAGE_TEXT})
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)

@@ -43,4 +43,4 @@ class AnalystRecommendationsTool(BaseTool):
                 return ToolResult(ok=False, error={"code": "DATA_UNAVAILABLE", "message": ANALYST_OUTAGE_TEXT})
             return ToolResult(ok=True, data=data)
         except Exception as exc:
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)

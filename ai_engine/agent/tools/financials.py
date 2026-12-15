@@ -52,7 +52,7 @@ class FundamentalsTool(BaseTool):
             data = get_fundamentals.invoke({"ticker": ticker.upper()})
             return ToolResult(ok=True, data=data)
         except Exception as exc:
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 
 # ---------------------------------------------------------------------------
@@ -87,7 +87,7 @@ class BalanceSheetTool(BaseTool):
             data = get_balance_sheet.invoke({"ticker": ticker.upper()})
             return _statement_result(data)
         except Exception as exc:
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 
 # ---------------------------------------------------------------------------
@@ -122,7 +122,7 @@ class CashflowTool(BaseTool):
             data = get_cashflow.invoke({"ticker": ticker.upper()})
             return _statement_result(data)
         except Exception as exc:
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 
 # ---------------------------------------------------------------------------
@@ -157,6 +157,6 @@ class IncomeStatementTool(BaseTool):
             data = get_income_statement.invoke({"ticker": ticker.upper()})
             return _statement_result(data)
         except Exception as exc:
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 

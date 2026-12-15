@@ -53,7 +53,7 @@ class WebSearchTool(BaseTool):
             result = _do_web_search(query)
             return ToolResult(ok=True, data=result)
         except Exception as exc:
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 
 def _do_web_search(query: str) -> str:

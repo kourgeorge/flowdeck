@@ -17,6 +17,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
+from ai_engine.agent.tool import redact_tool_output
 from api_docs import is_valid_ticker
 from auth import get_current_user
 from database import get_db
@@ -233,6 +234,35 @@ class SessionDetailResponse(BaseModel):
     active_turn: Optional[ChatTurnStatusOut] = None
 
 
+def _redact_saved_tool_events(events: Any) -> Any:
+    # Rows saved before T-472 hold raw exception text in failed tool outputs
+    # (internal hosts, URLs, SQL), so history rewrites them on the way out.
+    if not isinstance(events, list):
+        return events
+    out = []
+    for ev in events:
+        if isinstance(ev, dict) and "output" in ev:
+            ev = {**ev, "output": redact_tool_output(ev["output"], str(ev.get("name") or ""))}
+        out.append(ev)
+    return out
+
+
+def _redact_saved_skill_events(events: Any) -> Any:
+    if not isinstance(events, list):
+        return events
+    out = []
+    for ev in events:
+        if isinstance(ev, dict) and isinstance(ev.get("steps"), list):
+            steps = []
+            for step in ev["steps"]:
+                if isinstance(step, dict) and "output" in step:
+                    step = {**step, "output": redact_tool_output(step["output"], str(step.get("tool") or ""))}
+                steps.append(step)
+            ev = {**ev, "steps": steps}
+        out.append(ev)
+    return out
+
+
 def _message_to_out(m: ChatMessage) -> ChatMessageOut:
     """Convert DB ChatMessage to API schema with parsed JSON fields."""
     tool_call_events = None
@@ -280,6 +310,8 @@ def _message_to_out(m: ChatMessage) -> ChatMessageOut:
             cost_usd = model_metadata.get("cost_usd")
         except Exception as e:
             logger.warning("Failed to parse model_metadata_json for message id=%s: %s", getattr(m, "id", None), e)
+    tool_call_events = _redact_saved_tool_events(tool_call_events)
+    skill_activation_events = _redact_saved_skill_events(skill_activation_events)
     return ChatMessageOut(
         role=m.role,
         content=m.content or "",

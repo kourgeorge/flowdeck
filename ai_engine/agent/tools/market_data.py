@@ -8,8 +8,11 @@ Market data tools:
 from __future__ import annotations
 
 import datetime
+import logging
 
 from ai_engine.agent.tool import BaseTool, ExecutionContext, ToolResult, ToolSpec
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # StockDataTool
@@ -58,7 +61,7 @@ class StockDataTool(BaseTool):
             # Backend 503 on a Yahoo outage (T-272): not "no price data".
             return ToolResult(ok=False, error={"code": "DATA_UNAVAILABLE", "message": PRICE_HISTORY_OUTAGE_TEXT})
         except Exception as exc:
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 
 # ---------------------------------------------------------------------------
@@ -122,7 +125,7 @@ class HistoricalPricesTool(BaseTool):
             # Backend 503 on a Yahoo outage (T-272): not "no price data".
             return ToolResult(ok=False, error={"code": "DATA_UNAVAILABLE", "message": PRICE_HISTORY_OUTAGE_TEXT})
         except Exception as exc:
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 
 def _fetch_historical_prices(ticker: str, start_date: str, end_date: str) -> str:
@@ -221,18 +224,19 @@ class IndicatorsTool(BaseTool):
                     )
                     parts.append(result)
                 except Exception as ind_exc:
-                    errors.append(f"{ind}: {ind_exc}")
+                    # Only the indicator name goes into the note shown in chat;
+                    # the exception text names internal hosts and URLs.
+                    logger.error("indicator=%s ticker=%s failed: %s", ind, ticker, ind_exc, exc_info=ind_exc)
+                    errors.append(ind)
             if not parts:
-                raise RuntimeError(
-                    f"All indicators failed for {ticker}: " + "; ".join(errors)
-                )
+                raise RuntimeError(f"All indicators failed for {ticker}")
             combined = f"# Technical Indicators for {ticker.upper()} (as of {today})\n\n"
             combined += "\n\n---\n\n".join(parts)
             if errors:
                 combined += f"\n\n_Note: the following indicators could not be fetched: {', '.join(errors)}_"
             return ToolResult(ok=True, data=combined)
         except Exception as exc:
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 # ---------------------------------------------------------------------------
 # SpecificIndicatorTool
@@ -298,6 +302,6 @@ class SpecificIndicatorTool(BaseTool):
             )
             return ToolResult(ok=True, data=result)
         except Exception as exc:
-            return ToolResult(ok=False, error={"code": "TOOL_ERROR", "message": str(exc)})
+            return ToolResult.from_exception(exc, self.spec.name)
 
 
