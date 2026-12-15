@@ -321,6 +321,31 @@ def test_leading_float_price_written_first_beats_a_later_at(text, expected):
     assert trader_mod._leading_float(text) == expected
 
 
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("sell half at 165 and move stop to breakeven at 150", 165.0),
+        ("target 165 then stop at 150", 165.0),
+        ("sell half @ 165 / rest @ 180", 165.0),
+        ("sell 1/3 at 165 then trail stop at 148", 165.0),
+        ("sell 1/3 at 165 and 2/3 at 180", 165.0),
+    ],
+)
+def test_leading_float_first_price_beats_a_later_at_in_the_rule(text, expected):
+    # Once the first price is found (after "at" or as a plain number), a later "at X"
+    # is the stop or the next target, not tp1.
+    assert trader_mod._leading_float(text) == expected
+
+
+@pytest.mark.parametrize(
+    "tp1",
+    ["sell half at 165 and move stop to breakeven at 150", "target 165 then stop at 150"],
+)
+def test_tps_sanity_long_first_price_with_later_stop_at_passes(tp1):
+    plan = _bkng_plan(entry=150.0, stop=140.0, tp1=tp1)
+    assert trader_mod._tps_sanity_warnings(plan, 150.0) == []
+
+
 def test_tps_sanity_long_price_first_with_breakeven_at_passes():
     plan = _bkng_plan(entry=150.0, stop=140.0, tp1="165.00 sell 50%, move stop to breakeven at 150")
     assert trader_mod._tps_sanity_warnings(plan, 150.0) == []

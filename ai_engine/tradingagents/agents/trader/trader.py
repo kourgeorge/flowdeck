@@ -217,9 +217,9 @@ def _is_not_a_price(text: str, match: "re.Match") -> bool:
 def _leading_float(value) -> Optional[float]:
     """Extract the price from a TPS field (number or string like '135.00 ±1%').
 
-    A number at the very start of the text is the price. Otherwise a number right
-    after "at", "@" or "$" in the same phrase as the first number is preferred
-    ("Target 1 @ 165" -> 165). Otherwise labels (TP1, Target 1), fractions (1/3), multiples (1.5R, 2x ATR) and
+    A number at the very start of the text, or right after "at", "@" or "$", is the
+    price. Otherwise the next number is preferred when it follows "at", "@" or "$"
+    with at most one word between ("Target 1 @ 165" -> 165). Otherwise labels (TP1, Target 1), fractions (1/3), multiples (1.5R, 2x ATR) and
     percentages are skipped and the first number left is taken. Returns None when no
     price is left.
     """
@@ -232,12 +232,23 @@ def _leading_float(value) -> Optional[float]:
     if not candidates:
         return None
     first = candidates[0]
-    if not _AT_START_BEFORE.match(text[: first.start()]):
-        for match in candidates[1:]:
-            if _CLAUSE_BREAK.search(text, first.end(), match.start()):
-                break
-            if _PRICE_ANCHOR_BEFORE.search(text[: match.start()]):
-                return float(match.group().replace(",", ""))
+    before_first = text[: first.start()]
+    if (
+        len(candidates) > 1
+        and not _AT_START_BEFORE.match(before_first)
+        and not _PRICE_ANCHOR_BEFORE.search(before_first)
+    ):
+        # Only the very next number, with at most one word before its "at" ("Target 1
+        # @ 165", "sell 100 shares at 165"), names the price. A longer gap is a later
+        # rule: in "target 165 then stop at 150" the 150 is the stop, not tp1.
+        nxt = candidates[1]
+        gap = text[first.end() : nxt.start()]
+        if (
+            not _CLAUSE_BREAK.search(gap)
+            and _PRICE_ANCHOR_BEFORE.search(gap)
+            and len(re.findall(r"[A-Za-z]+", _PRICE_ANCHOR_BEFORE.sub("", gap))) <= 1
+        ):
+            return float(nxt.group().replace(",", ""))
     return float(first.group().replace(",", ""))
 
 
