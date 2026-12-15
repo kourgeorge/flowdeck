@@ -22,17 +22,33 @@ async def web_search(
 ) -> str:
     """Run a web search and return snippets. Uses DuckDuckGo when Tavily is not configured."""
     try:
-        from duckduckgo_search import AsyncDDGS
-    except ImportError:
+        import duckduckgo_search
+    except ImportError as e:
+        # Only a genuinely missing package gets the install hint. A package that is
+        # installed but lacks the class we need (AsyncDDGS was dropped in v8) used to
+        # land here too and told researchers to install what was already installed.
+        if getattr(e, "name", None) not in (None, "duckduckgo_search"):
+            logger.warning("duckduckgo-search import failed: %s", e)
+            return f"Web search failed: {e}; do not invent web findings."
         return (
             "Web search is not available: install duckduckgo-search with `pip install duckduckgo-search`. "
             "Or set TAVILY_API_KEY and use search_api=tavily."
         )
     try:
-        async with AsyncDDGS() as ddgs:
-            results = await ddgs.text(query, max_results=max_results)
-        if not results:
-            return "No results found. Try a different query."
+        # duckduckgo-search 8 only ships the sync DDGS client; run it off the event
+        # loop so parallel researchers are not blocked by each other's HTTP calls.
+        ddgs = duckduckgo_search.DDGS()
+        results = await asyncio.to_thread(ddgs.text, query, max_results=max_results)
+    except Exception as e:
+        # The researcher must see the failure plainly; otherwise it writes the
+        # report from model memory as if web findings backed it.
+        logger.warning("DuckDuckGo search failed: %s", e)
+        return f"Web search failed: {e}; do not invent web findings."
+    if not results:
+        return (
+            "No web results for this query. Try a different query, and do not invent web findings."
+        )
+    try:
         out = []
         for i, r in enumerate(results, 1):
             title = r.get("title", "")
@@ -41,8 +57,8 @@ async def web_search(
             out.append(f"--- Result {i}: {title} ---\nURL: {href}\n{body}\n")
         return "\n".join(out)
     except Exception as e:
-        logger.warning("DuckDuckGo search failed: %s", e)
-        return f"Search failed: {e}"
+        logger.warning("DuckDuckGo result formatting failed: %s", e)
+        return f"Web search failed: {e}; do not invent web findings."
 
 
 # --- Tavily (optional, when API key is set) ---

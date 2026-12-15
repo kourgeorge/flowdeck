@@ -53,15 +53,15 @@ From the repo root:
 export OPENAI_API_KEY=sk-...
 pip install duckduckgo-search langgraph langchain-openai langchain-core
 
-python scripts/run_stock_deep_research.py "Research Amazon (AMZN)"
-python scripts/run_stock_deep_research.py "Full report on Microsoft, focus on cloud and competition"
+python backend/run_stock_deep_research.py "Research Amazon (AMZN)"
+python backend/run_stock_deep_research.py "Full report on Microsoft, focus on cloud and competition"
 ```
 
 With SEC EDGAR (Flowdeck backend must be running):
 
 ```bash
 export INFO_SERVICE_URL=http://localhost:8002
-python scripts/run_stock_deep_research.py "Competitive analysis of Apple"
+python backend/run_stock_deep_research.py "Competitive analysis of Apple"
 ```
 
 The script prints the report to stdout and saves it to `results/stock_deep_research/latest_report.md`.
@@ -105,7 +105,7 @@ report = result["final_report"]
 | `stock_deep_research/prompts.py` | Stock-specific prompts (brief, supervisor, researcher, compression, final report). |
 | `stock_deep_research/tools.py` | Web search (DuckDuckGo/Tavily), optional EDGAR, `think_tool`; `get_all_tools()`. |
 | `stock_deep_research/graph.py` | Main graph: write_research_brief → supervisor subgraph → final_report_generation. |
-| `scripts/run_stock_deep_research.py` | CLI entry point. |
+| `backend/run_stock_deep_research.py` | CLI entry point. |
 
 ## Optional: API endpoint
 
