@@ -87,9 +87,14 @@ _TOOL_NULL_FIELDS = ("fair_value_bear", "fair_value_bull")
 # retypes them freely). The calculator's value always wins, None included.
 _TOOL_FIGURE_FIELDS = ("fair_value_base", "fair_value_bear", "fair_value_bull", "current_discount_pct")
 _TOOL_EMPTY_DICT_FIELDS = ("probability_distribution", "scenario_interpretation")
+# The ticker page rebuilds the report's bridge and sensitivity sections from these
+# (ReportViewer). Once the headline fair values became the calculator's (T-451), the
+# model's copies could show a bridge ending at $150 under a $100 fair value, or
+# sensitivity ranges the calculator refused to compute. Copied whole, None and {} too.
+_TOOL_WHOLE_FIELDS = ("valuation_bridge", "valuation_sensitivity")
 # Per-method scenarios can be None on their own (a bear DCF that does not cover net
-# debt). Blanking only the headline fair_value_bear (T-240) still let the model's
-# invented dcf.bear reach the report card and the API.
+# debt), and a model's copy of a computed one can be misquoted as easily as the
+# headline figures. The calculator's value wins for every scenario it returned.
 _TOOL_METHOD_FIELDS = ("dcf", "pe_comps", "ev_ebitda")
 _SCENARIO_KEYS = ("bear", "base", "bull")
 # calculate_valuation_summary builds these deterministically from the method values,
@@ -114,14 +119,24 @@ def _enforce_tool_na_scenarios(extra_state: Dict[str, Any], snapshot: Any) -> Di
     for field in _TOOL_EMPTY_DICT_FIELDS:
         if field in snapshot and not snapshot[field] and field in extra_state:
             extra_state[field] = {}
+    for field in _TOOL_WHOLE_FIELDS:
+        if field in snapshot and field in extra_state:
+            extra_state[field] = _json_safe(snapshot[field])
     for field in _TOOL_METHOD_FIELDS:
-        tool_method = snapshot.get(field)
-        model_method = extra_state.get(field)
-        if not isinstance(tool_method, dict) or not isinstance(model_method, dict):
+        if field not in snapshot or field not in extra_state:
             continue
+        tool_method = snapshot[field]
+        if not isinstance(tool_method, dict):
+            extra_state[field] = _json_safe(tool_method)
+            continue
+        model_method = extra_state[field]
+        if not isinstance(model_method, dict):
+            model_method = extra_state[field] = {}
+        # Per scenario key, so a tool dict missing a key leaves the model's value for
+        # it rather than guessing one.
         for scenario in _SCENARIO_KEYS:
-            if scenario in tool_method and tool_method[scenario] is None:
-                model_method[scenario] = None
+            if scenario in tool_method:
+                model_method[scenario] = _json_safe(tool_method[scenario])
     tool_summary = snapshot.get("valuation_summary")
     model_summary = extra_state.get("valuation_summary")
     if isinstance(tool_summary, dict) and isinstance(model_summary, dict):
