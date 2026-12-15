@@ -30,6 +30,38 @@ _cache_lock = threading.Lock()
 _load_locks: dict = {}
 
 
+# Limits on what one tool call may return. A 20-F/40-F can be 5M+ chars, and
+# the SEC prompt has the model rebuild sections with get_sec_toc +
+# read_sec_lines, so it does ask for huge ranges: read_sec_lines(1, 10**9)
+# used to return the whole filing and grep(max_results=100000, context=50)
+# built a 440 MB string, either of which overflows the model's context.
+# Big reads are served in pages instead, with a note saying where to resume.
+MAX_TOOL_OUTPUT_CHARS = 30_000
+MAX_GREP_CONTEXT = 10
+MAX_GREP_RESULTS = 50
+MAX_SECTION_CHARS = 20_000
+MAX_LINES_PER_READ = 400
+
+
+def _clamp(value, low: int, high: int) -> int:
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        value = low
+    return max(low, min(high, value))
+
+
+def _cap_output(text: str) -> str:
+    """Cut any tool's final text at MAX_TOOL_OUTPUT_CHARS, saying so plainly."""
+    if not isinstance(text, str) or len(text) <= MAX_TOOL_OUTPUT_CHARS:
+        return text
+    note = (
+        f"\n\n[Output cut at {MAX_TOOL_OUTPUT_CHARS:,} of {len(text):,} chars. "
+        f"Ask for a smaller piece, e.g. read_sec_lines on a narrower line range.]"
+    )
+    return text[: MAX_TOOL_OUTPUT_CHARS - len(note)] + note
+
+
 def _clear_explorer_cache() -> None:
     with _cache_lock:
         _explorers.clear()
@@ -141,8 +173,8 @@ def grep_sec_filing(
     ticker: Annotated[str, "ticker symbol"],
     form: Annotated[str, "filing type to search: '10-K'/'10-Q' (US) or '20-F'/'6-K'/'40-F' (foreign private issuer)"],
     pattern: Annotated[str, "search pattern (regex)"],
-    context: Annotated[int, "context lines (default 3)"] = 3,
-    max_results: Annotated[int, "max results (default 10)"] = 10,
+    context: Annotated[int, "context lines (default 3, max 10)"] = 3,
+    max_results: Annotated[int, "max results (default 10, max 50)"] = 10,
 ) -> str:
     """
     Search SEC filing for pattern (like grep -C).
@@ -156,6 +188,8 @@ def grep_sec_filing(
         explorer = _get_explorer(ticker, form)
     except FilingUnavailable as e:
         return e.message()
+    context = _clamp(context, 0, MAX_GREP_CONTEXT)
+    max_results = _clamp(max_results, 1, MAX_GREP_RESULTS)
     matches = explorer.grep(pattern, context, max_results)
     
     if not matches:
@@ -178,7 +212,7 @@ def grep_sec_filing(
             lines.append(f"  {ctx}")
         lines.append("")
     
-    return '\n'.join(lines)
+    return _cap_output('\n'.join(lines))
 
 
 @tool
@@ -186,7 +220,7 @@ def read_sec_section(
     ticker: Annotated[str, "ticker symbol"],
     form: Annotated[str, "filing type to read from: '10-K'/'10-Q' (US) or '20-F'/'6-K'/'40-F' (foreign private issuer)"],
     section: Annotated[str, "section: risk_factors, mda, business, competition, legal_proceedings, market_risk"],
-    max_chars: Annotated[int, "max chars (default 20000)"] = 20000,
+    max_chars: Annotated[int, "max chars (default 20000, max 20000)"] = 20000,
 ) -> str:
     """
     Read specific section from SEC filing.
@@ -196,10 +230,11 @@ def read_sec_section(
         explorer = _get_explorer(ticker, form)
     except FilingUnavailable as e:
         return e.message()
+    max_chars = _clamp(max_chars, 1, MAX_SECTION_CHARS)
     content = explorer.find_section(section, max_chars)
     
     if content:
-        return f"Section: {section}\n\n{content}"
+        return _cap_output(f"Section: {section}\n\n{content}")
     return f"Section '{section}' not found"
 
 
@@ -230,7 +265,7 @@ def get_sec_toc(
         lines.append(f"  Lines {sec['line_start']}-{sec['line_end']} ({sec['char_count']:,} chars)")
         lines.append(f"  {sec['preview']}\n")
     
-    return '\n'.join(lines)
+    return _cap_output('\n'.join(lines))
 
 
 @tool
@@ -252,7 +287,7 @@ def get_sec_stats(
     for term, count in stats['top_terms'][:10]:
         lines.append(f"  {term}: {count}")
     
-    return '\n'.join(lines)
+    return _cap_output('\n'.join(lines))
 
 
 @tool
@@ -265,12 +300,56 @@ def read_sec_lines(
     """
     Read specific line range from filing.
     Like reading lines X-Y from a code file.
+    Returns at most 400 lines per call; when the range is longer the reply
+    ends with the line to continue from, so read on with another call.
     """
     try:
         explorer = _get_explorer(ticker, form)
     except FilingUnavailable as e:
         return e.message()
-    return explorer.get_lines(start, end)
+    return _read_lines_page(explorer, start, end)
+
+
+def _read_lines_page(explorer: SECFilingExplorer, start: int, end: int) -> str:
+    """
+    Return at most MAX_LINES_PER_READ lines and MAX_TOOL_OUTPUT_CHARS chars of
+    start..end, ending with the line to continue from when the range was cut,
+    so the model can page through a whole 20-F section.
+    """
+    start = max(1, int(start))
+    end = int(end)
+    total = len(explorer.lines)
+    stop = min(end, total, start + MAX_LINES_PER_READ - 1)
+    if stop < start:
+        return explorer.get_lines(start, end)
+
+    # Leave room for the note so the whole reply stays under the limit.
+    budget = MAX_TOOL_OUTPUT_CHARS - 300
+    shown: list = []
+    used = 0
+    for n in range(start, stop + 1):
+        line = explorer.lines[n - 1]
+        if used + len(line) + 1 > budget:
+            if not shown:
+                # One line longer than the whole budget (some filings put a
+                # full table on one line): show its start rather than nothing.
+                shown.append(line[:budget] + " ...(line cut)")
+                n += 1
+            break
+        shown.append(line)
+        used += len(line) + 1
+    else:
+        n = stop + 1
+    text = '\n'.join(shown)
+
+    wanted_end = min(end, total)
+    if n <= wanted_end:
+        text += (
+            f"\n\n[Showed lines {start}-{n - 1} of the {start}-{wanted_end} asked for "
+            f"(at most {MAX_LINES_PER_READ} lines or {MAX_TOOL_OUTPUT_CHARS:,} chars per call). "
+            f"To read on, continue from line {n}.]"
+        )
+    return text
 
 
 @tool
@@ -300,7 +379,7 @@ def extract_competitors(
         explorer = _get_explorer(ticker, form)
     except FilingUnavailable as e:
         return e.message()
-    return explorer.extract_competitors()
+    return _cap_output(explorer.extract_competitors())
 
 
 @tool
@@ -331,7 +410,7 @@ def extract_tam_disclosures(
         explorer = _get_explorer(ticker, form)
     except FilingUnavailable as e:
         return e.message()
-    return explorer.extract_tam_disclosures()
+    return _cap_output(explorer.extract_tam_disclosures())
 
 
 @tool
@@ -359,7 +438,7 @@ def extract_customer_concentration(
         explorer = _get_explorer(ticker, form)
     except FilingUnavailable as e:
         return e.message()
-    return explorer.extract_customer_concentration()
+    return _cap_output(explorer.extract_customer_concentration())
 
 
 @tool
@@ -391,6 +470,6 @@ def extract_porter_signals(
         explorer = _get_explorer(ticker, form)
     except FilingUnavailable as e:
         return e.message()
-    return explorer.extract_porter_signals()
+    return _cap_output(explorer.extract_porter_signals())
 
 # Made with Bob
