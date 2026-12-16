@@ -24,6 +24,7 @@ from models.schemas import (
     WidgetsResponse,
     Recommendation,
     HistoricalAnalysis,
+    RunComparison,
 )
 from ai_engine.report_meta import pick_recommendation_meta
 from api_docs import (
@@ -38,6 +39,7 @@ from api_docs import (
 from data_layer import get_data_gateway
 from data_layer.vendors.quote import QuoteProviderUnavailable
 from services import token_service
+from services.report_service import diff_run_reports
 from services.share_service import get_share_url
 from utils.dates import today_utc_iso
 from routers._dates import is_strict_iso_date
@@ -552,8 +554,10 @@ def _get_ticker_page_sync(ticker: str, include_cost: bool = False) -> TickerPage
 
     historical = gw.get_historical_analyses(ticker)
     historical_analyses = []
+    reports_by_run = {}
     for h in historical:
         reports_with_scores = gw.get_reports_with_scores(h["analysis_run_id"], execution_type="ticker")
+        reports_by_run[h["analysis_run_id"]] = reports_with_scores
         rec = pick_recommendation_meta(reports_with_scores)[1].get("recommendation")
         historical_analyses.append(HistoricalAnalysis(
             analysis_run_id=h["analysis_run_id"],
@@ -561,6 +565,25 @@ def _get_ticker_page_sync(ticker: str, include_cost: bool = False) -> TickerPage
             available_reports=h["available_reports"],
             recommendation=rec
         ))
+
+    # History is completed runs, newest first by created_at then id, so the
+    # previous run is the entry right after the shown one. While generating,
+    # the shown run is the unfinished one and has nothing settled to compare.
+    run_comparison = None
+    if not is_generating and latest_analysis_run_id is not None:
+        run_ids = [h["analysis_run_id"] for h in historical]
+        if latest_analysis_run_id in run_ids:
+            idx = run_ids.index(latest_analysis_run_id)
+            if idx + 1 < len(historical):
+                previous = historical[idx + 1]
+                diff = diff_run_reports(
+                    latest_reports_with_scores_raw,
+                    reports_by_run.get(previous["analysis_run_id"]),
+                    previous_run_id=previous["analysis_run_id"],
+                    previous_date=previous.get("date"),
+                )
+                if diff is not None:
+                    run_comparison = RunComparison(**diff)
 
     investment_plan_meta = latest_reports_with_scores_raw.get("investment_plan") or {}
     expected_return_pct = investment_plan_meta.get("expected_return_pct")
@@ -593,6 +616,7 @@ def _get_ticker_page_sync(ticker: str, include_cost: bool = False) -> TickerPage
         bear_case_return_pct=bear_case_return_pct,
         bull_case_return_pct=bull_case_return_pct,
         share_url=share_url,
+        run_comparison=run_comparison,
     )
 
 

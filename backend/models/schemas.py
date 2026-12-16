@@ -161,6 +161,37 @@ class HistoricalAnalysis(BaseModel):
     recommendation: Optional[str] = None
 
 
+class RunScoreChange(BaseModel):
+    """One section whose score moved between two runs (both scores known)."""
+    report_type: str
+    name: str
+    previous: float
+    current: float
+
+
+class RunSection(BaseModel):
+    """A section present in only one of the two compared runs."""
+    report_type: str
+    name: str
+
+
+class RunComparison(BaseModel):
+    """What changed from the previous completed run to this one.
+
+    Absent (null) when there is no earlier completed run. A score missing in
+    either run is not listed; a section in only one run is new / dropped, never
+    a change from 0.
+    """
+    previous_run_id: Optional[int] = None
+    previous_date: Optional[str] = None  # YYYY-MM-DD
+    previous_call: Optional[str] = None
+    current_call: Optional[str] = None
+    call_changed: bool = False
+    score_changes: List[RunScoreChange] = []
+    new_reports: List[RunSection] = []
+    dropped_reports: List[RunSection] = []
+
+
 class ModelsUsed(BaseModel):
     """AI model names used for this analysis run."""
     provider: Optional[str] = None
@@ -240,6 +271,8 @@ class TickerPageData(BaseModel):
     report_earned_tokens: Optional[int] = None
     # Shareable link for this report run (viewable without login)
     share_url: Optional[str] = None
+    # Changes since the previous completed run (null for a first run or while generating)
+    run_comparison: Optional[RunComparison] = None
 
     @field_validator('expected_return_pct', 'bear_case_return_pct', 'bull_case_return_pct', mode='before')
     @classmethod
