@@ -1,8 +1,10 @@
+import pandas as pd
+
 from ai_engine.processing.numbers import to_finite_float
 
 
 def test_to_finite_float_rejects_unusable_values():
-    for bad in (None, "", True, False, float("nan"), float("inf"), float("-inf"), "nan", "abc", {}):
+    for bad in (None, "", pd.NA, True, False, float("nan"), float("inf"), float("-inf"), "nan", "abc", {}):
         assert to_finite_float(bad) is None
 
 

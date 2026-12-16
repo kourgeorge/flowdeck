@@ -9,7 +9,9 @@ def to_finite_float(value: Any) -> Optional[float]:
     None, "", bool, NaN and +/-inf all give None (never 0): a NaN stored as a score or
     summed into a usage total poisons everything after it, so we refuse rather than guess.
     """
-    if value is None or value == "" or isinstance(value, bool):
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, str) and value == "":
         return None
     try:
         out = float(value)
