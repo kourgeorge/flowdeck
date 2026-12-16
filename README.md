@@ -68,8 +68,9 @@ cp backend/.env.example backend/.env
 
 Required keys:
 - `OPENAI_API_KEY` — enough on its own: with `LLM_PROVIDER` unset, chat and analyses both use OpenAI. To use Azure instead, set `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_API_KEY` (Azure is then picked automatically); for another provider set `LLM_PROVIDER` (e.g. `cerebras` with `CEREBRAS_API_KEY`). Keep only one `LLM_PROVIDER` line in `backend/.env`.
-- `ALPHA_VANTAGE_API_KEY` — for fundamentals and news ([free key](https://www.alphavantage.co/support/#api-key))
 - `JWT_SECRET` — signs login tokens. It must be at least 32 characters, or the backend will not start ("Set JWT_SECRET to a strong random secret of at least 32 characters"). Make one with `openssl rand -hex 32` and paste it into `backend/.env`. Keep it the same across restarts; changing it logs everyone out.
+
+Optional: `ALPHA_VANTAGE_API_KEY` ([free key](https://www.alphavantage.co/support/#api-key)) is a backup source for price history and technical indicators when Yahoo fails. Leave it unset unless you have a real key: any value turns the backup on.
 
 For quick local use only, you can skip `JWT_SECRET` by setting `FLOWDECK_ENV=development`. The backend then makes a random secret each time it starts, so logins are lost on every restart. Do not use this in production.
 

@@ -508,7 +508,7 @@ sudo chmod 640 /opt/flowdeck/backend/.env
 |----------|----------|------------|-------------|
 | `JWT_SECRET` | Backend `.env` | Required | At least 32 characters (`openssl rand -hex 32`). The backend refuses to start without it. |
 | `OPENAI_API_KEY` | Backend `.env` | Required | Required for agents |
-| `ALPHA_VANTAGE_API_KEY` | Backend `.env` | Required | Market/fundamental data |
+| `ALPHA_VANTAGE_API_KEY` | Backend `.env` | Optional | Backup source for price history and technical indicators when Yahoo fails. Leave it unset unless you have a real key: any value turns the backup on. |
 | `CORS_ORIGINS` | Backend `.env` | `https://your-domain.com,...` | **Required.** Comma-separated frontend origins. Do not use localhost. |
 | `FRONTEND_URL` | Backend `.env` | `https://your-domain.com` | **Required in production.** Public website address, used for Google login and PayPal redirects and for share and email links. Defaults to `http://localhost:3003`. |
 | `BACKEND_URL` | Backend `.env` | `http://127.0.0.1:8002` | Internal URL for analysis service and cron (loopback on same server) |
