@@ -98,14 +98,14 @@ def test_route_falls_through_after_alpha_vantage_timeout(monkeypatch):
     monkeypatch.setattr(alpha_vantage_common.requests, "get", _raise_timeout)
     _route_with(
         monkeypatch,
-        "get_insider_transactions",
+        "get_ticker_data",
         "alpha_vantage",
         {
-            "alpha_vantage": interface.get_alpha_vantage_insider_transactions,
-            "yfinance": lambda *_a, **_k: "yfinance insider data",
+            "alpha_vantage": interface.get_alpha_vantage_stock,
+            "yfinance": lambda *_a, **_k: "yfinance price data",
         },
     )
-    assert interface._route("get_insider_transactions", "AAPL") == "yfinance insider data"
+    assert interface._route("get_ticker_data", "AAPL", "2026-01-01", "2026-01-07") == "yfinance price data"
 
 
 def test_route_falls_through_after_google_news_timeout(monkeypatch):
@@ -113,11 +113,11 @@ def test_route_falls_through_after_google_news_timeout(monkeypatch):
     monkeypatch.setattr(googlenews_utils.requests, "get", _raise_timeout)
     _route_with(
         monkeypatch,
-        "get_news",
+        "get_global_news",
         "google",
         {
-            "google": interface.get_google_news,
+            "google": interface.get_global_news_google,
             "yfinance": lambda *_a, **_k: "yfinance news",
         },
     )
-    assert interface._route("get_news", "AAPL", "2026-01-01", "2026-01-07") == "yfinance news"
+    assert interface._route("get_global_news", "2026-01-07", 7, 10) == "yfinance news"

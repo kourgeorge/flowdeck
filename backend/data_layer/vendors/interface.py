@@ -3,23 +3,15 @@ import os
 from typing import Annotated, Optional
 
 # Import from vendor-specific modules
-from .reddit_utils import get_reddit_global_news_online, get_reddit_company_social_online
+from .reddit_utils import get_reddit_global_news_online
 from .yfinance_quotes import get_YFin_data_online, get_stock_stats_indicators_window
-from .yfinance_fundamentals import get_balance_sheet as get_yfinance_balance_sheet, get_cashflow as get_yfinance_cashflow, get_income_statement as get_yfinance_income_statement, get_insider_transactions as get_yfinance_insider_transactions, get_fundamentals as get_yfinance_fundamentals
-from .yfinance_news_events import get_yfinance_news
-from .google import get_google_news, get_global_news_google
-from .openai import get_stock_news_openai, get_global_news_openai, get_fundamentals_openai
+from .google import get_global_news_google
+from .openai import get_global_news_openai
 from .serpapi_news import get_global_news_serpapi
 from .yahoo_news import get_global_news_yahoo
 from .alpha_vantage import (
     get_stock as get_alpha_vantage_stock,
     get_indicator as get_alpha_vantage_indicator,
-    get_fundamentals as get_alpha_vantage_fundamentals,
-    get_balance_sheet as get_alpha_vantage_balance_sheet,
-    get_cashflow as get_alpha_vantage_cashflow,
-    get_income_statement as get_alpha_vantage_income_statement,
-    get_insider_transactions as get_alpha_vantage_insider_transactions,
-    get_news as get_alpha_vantage_news
 )
 from .alpha_vantage_common import AlphaVantageRateLimitError
 from .quote import QuoteProviderUnavailable
@@ -54,22 +46,11 @@ TOOLS_CATEGORIES = {
             "get_indicators"
         ]
     },
-    "fundamental_data": {
-        "description": "Company fundamentals",
-        "tools": [
-            "get_fundamentals",
-            "get_balance_sheet",
-            "get_cashflow",
-            "get_income_statement"
-        ]
-    },
     "news_data": {
         "description": "News (public/insiders, original/processed)",
         "tools": [
-            "get_news",
             "get_global_news",
             "get_insider_sentiment",
-            "get_insider_transactions",
         ]
     }
 }
@@ -92,29 +73,9 @@ VENDOR_METHODS = {
         "alpha_vantage": get_alpha_vantage_indicator,
         "yfinance": get_stock_stats_indicators_window,
     },
-    # fundamental_data
-    "get_fundamentals": {
-        # "alpha_vantage": get_alpha_vantage_fundamentals,  # Commented out - not using Alpha Vantage for fundamentals
-        # "openai": get_fundamentals_openai,
-        "yfinance": get_yfinance_fundamentals,
-    },
-    "get_balance_sheet": {
-        "yfinance": get_yfinance_balance_sheet,
-    },
-    "get_cashflow": {
-        "yfinance": get_yfinance_cashflow,
-    },
-    "get_income_statement": {
-        "yfinance": get_yfinance_income_statement,
-    },
-    # news_data
-    "get_news": {
-        "alpha_vantage": get_alpha_vantage_news,
-        "openai": get_stock_news_openai,
-        "google": get_google_news,
-        "yfinance": get_yfinance_news,
-        "reddit_online": get_reddit_company_social_online,
-    },
+    # news_data. Company fundamentals, statements, news and insider transactions are not
+    # routed here: they go through market.py (*_app_format, get_fundamentals_core,
+    # get_financial_statements) and the data gateway (T-277).
     "get_global_news": {
         "yfinance": get_global_news_yahoo,
         "serpapi": get_global_news_serpapi,
@@ -125,10 +86,6 @@ VENDOR_METHODS = {
     # No data source exists for insider sentiment; the HTTP endpoint answers 503
     # before reaching here, so an empty map only makes direct callers fail loudly.
     "get_insider_sentiment": {},
-    "get_insider_transactions": {
-        "alpha_vantage": get_alpha_vantage_insider_transactions,
-        "yfinance": get_yfinance_insider_transactions,
-    },
 }
 
 def get_category_for_method(method: str) -> str:
@@ -270,8 +227,8 @@ def _route(method: str, *args, **kwargs):
 
         # Add this vendor's results
         if vendor_results:
-            # For string-returning news methods, treat empty/whitespace as no result and try next vendor
-            if method in ("get_global_news", "get_news") and len(vendor_results) == 1:
+            # For global news, treat an empty/whitespace string as no result and try next vendor
+            if method == "get_global_news" and len(vendor_results) == 1:
                 single = vendor_results[0]
                 if isinstance(single, str) and not single.strip():
                     logger.info(

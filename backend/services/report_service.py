@@ -9,6 +9,7 @@ from ai_engine.llm_usage import set_cost
 from ai_engine.tradingagents.agents.utils.trace_utils import sort_agent_steps
 from services.cost_facts import known_cost, parse_metadata, unknown_call_count
 from utils.dates import is_strict_iso_date
+from utils.time_utils import as_utc
 
 logger = logging.getLogger(__name__)
 
@@ -155,9 +156,7 @@ def _days_ago(report_date: Optional[str], generated_at: Optional[str]) -> Option
     ref = None
     if generated_at:
         try:
-            ref = datetime.fromisoformat(generated_at.replace("Z", "+00:00"))
-            if ref.tzinfo is None:
-                ref = ref.replace(tzinfo=timezone.utc)
+            ref = as_utc(datetime.fromisoformat(generated_at.replace("Z", "+00:00")))
         except Exception:
             pass
     if ref is None and report_date:
@@ -238,6 +237,90 @@ def _report_row_to_dict(row: Report, date: str) -> Dict[str, Any]:
     out["resources"] = meta.get("resources") or []
     out["agent_steps"] = sort_agent_steps(meta.get("agent_steps") or [])
     return out
+
+
+# final_trade_decision only exists on old runs and its score is the decision
+# itself, so the email's score table already leaves it out; the diff does too.
+_NOT_COMPARED_REPORTS = {"final_trade_decision"}
+
+
+def report_display_name(report_type: str) -> str:
+    """Reader-facing section name, the same wording the report email uses."""
+    name = report_type.replace("_", " ").title().replace(" Report", "")
+    return "Research" if name == "Investment Plan" else name
+
+
+def _run_call(reports: Optional[Dict[str, Dict[str, Any]]]) -> Optional[str]:
+    from ai_engine.report_meta import pick_recommendation_meta
+
+    call = pick_recommendation_meta(reports)[1].get("recommendation")
+    if not call:
+        return None
+    return str(call).strip().upper() or None
+
+
+def _scored_reports(reports: Optional[Dict[str, Dict[str, Any]]]) -> Dict[str, Optional[float]]:
+    """{report_type: score or None} for every compared section of a run."""
+    from ai_engine.processing.numbers import to_finite_float
+
+    out: Dict[str, Optional[float]] = {}
+    for report_type, data in (reports or {}).items():
+        if report_type in _NOT_COMPARED_REPORTS or not isinstance(data, dict):
+            continue
+        out[report_type] = to_finite_float(data.get("score"))
+    return out
+
+
+def diff_run_reports(
+    current_reports: Optional[Dict[str, Dict[str, Any]]],
+    previous_reports: Optional[Dict[str, Dict[str, Any]]],
+    *,
+    previous_run_id: Optional[int] = None,
+    previous_date: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """What changed between two runs' reports (both as get_reports_with_scores returns them).
+
+    Returns None when there is no earlier run (or it has no reports): a first
+    run has nothing to compare with, and "changed from nothing" would be a guess.
+
+    Never guesses a change: a section whose score is missing in either run gets
+    no arrow, and a section that exists in only one run is listed as new / not
+    in this run rather than as a move from 0.
+    """
+    if not previous_reports or current_reports is None:
+        return None
+    current_call = _run_call(current_reports)
+    previous_call = _run_call(previous_reports)
+    current_scores = _scored_reports(current_reports)
+    previous_scores = _scored_reports(previous_reports)
+
+    score_changes = []
+    for report_type, current in current_scores.items():
+        if report_type not in previous_scores:
+            continue
+        previous = previous_scores[report_type]
+        if current is None or previous is None or current == previous:
+            continue
+        score_changes.append({
+            "report_type": report_type,
+            "name": report_display_name(report_type),
+            "previous": previous,
+            "current": current,
+        })
+    new_reports = [r for r in current_scores if r not in previous_scores]
+    dropped_reports = [r for r in previous_scores if r not in current_scores]
+
+    return {
+        "previous_run_id": previous_run_id,
+        "previous_date": previous_date,
+        "previous_call": previous_call,
+        "current_call": current_call,
+        # Only a real flip counts: a run with no call is not "changed to nothing".
+        "call_changed": bool(current_call and previous_call and current_call != previous_call),
+        "score_changes": score_changes,
+        "new_reports": [{"report_type": r, "name": report_display_name(r)} for r in new_reports],
+        "dropped_reports": [{"report_type": r, "name": report_display_name(r)} for r in dropped_reports],
+    }
 
 
 _EMPTY = {
@@ -674,12 +757,87 @@ class ReportService:
                     "available_reports": report_types,
                 })
             
-            # Sort by date descending
-            result.sort(key=lambda x: x["date"], reverse=True)
-            
+            # Newest first by full timestamp, then id. Sorting on the YYYY-MM-DD
+            # string alone left same-day runs (event re-runs) in random order,
+            # so "the run before this one" could be the later run.
+            created_by_id = {ex_id: created for ex_id, (created, _) in by_run.items()}
+            result.sort(
+                key=lambda x: (created_by_id[x["analysis_run_id"]] or datetime.min, x["analysis_run_id"]),
+                reverse=True,
+            )
+
             return result
         finally:
             db.close()
+
+    def get_previous_completed_run(self, current_id: int) -> Optional[tuple[int, str]]:
+        """(execution_id, YYYY-MM-DD) of the newest completed run of the same ticker before ``current_id``.
+
+        "Before" is by created_at, then id, so two runs on the same day (an
+        event re-run after the morning run) still have a clear order.
+        Returns None for a first-ever run or an id that is not a ticker run.
+        """
+        from sqlalchemy import and_, or_
+
+        db = SessionLocal()
+        try:
+            current = (
+                db.query(Execution)
+                .filter(Execution.id == current_id, Execution.execution_type == "ticker")
+                .first()
+            )
+            if current is None or current.created_at is None:
+                return None
+            row = (
+                db.query(Execution.id, Execution.created_at)
+                .filter(
+                    Execution.execution_type == "ticker",
+                    Execution.subject_type == current.subject_type,
+                    Execution.subject_id == current.subject_id,
+                    Execution.status == "completed",
+                    Execution.id != current.id,
+                    or_(
+                        Execution.created_at < current.created_at,
+                        and_(Execution.created_at == current.created_at, Execution.id < current.id),
+                    ),
+                )
+                .order_by(Execution.created_at.desc(), Execution.id.desc())
+                .first()
+            )
+            if not row:
+                return None
+            ex_id, created = row
+            return (ex_id, created.strftime("%Y-%m-%d") if created else "")
+        finally:
+            db.close()
+
+    def compare_runs(self, current_id: int, previous_id: Optional[int]) -> Optional[Dict[str, Any]]:
+        """Call and score changes from run ``previous_id`` to run ``current_id`` (see diff_run_reports).
+
+        None when there is no earlier run to compare with.
+        """
+        if previous_id is None:
+            return None
+        current = self.get_reports_with_scores(current_id, execution_type="ticker")
+        previous = self.get_reports_with_scores(previous_id, execution_type="ticker")
+        previous_date = None
+        db = SessionLocal()
+        try:
+            created = db.query(Execution.created_at).filter(Execution.id == previous_id).scalar()
+            if created is not None:
+                previous_date = created.strftime("%Y-%m-%d")
+        finally:
+            db.close()
+        return diff_run_reports(
+            current, previous, previous_run_id=previous_id, previous_date=previous_date
+        )
+
+    def compare_with_previous_run(self, current_id: int) -> Optional[Dict[str, Any]]:
+        """compare_runs against the newest completed run before ``current_id``, or None."""
+        previous = self.get_previous_completed_run(current_id)
+        if previous is None:
+            return None
+        return self.compare_runs(current_id, previous[0])
 
     def list_report_dates(self, ticker: str) -> List[str]:
         """Return dates (YYYY-MM-DD, newest first) with a completed run for this ticker.

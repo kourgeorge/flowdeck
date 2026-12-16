@@ -14,6 +14,7 @@ from models.db_models import Execution, Report
 from services import token_service
 from services.cost_facts import parse_metadata
 from services.subscription_service import subscriptions_for_user
+from utils.time_utils import as_utc, utc_iso
 
 
 logger = logging.getLogger(__name__)
@@ -69,26 +70,6 @@ class DigestBriefItem:
         self.raw_metadata = raw_metadata
 
 
-def _to_utc_iso(value: Optional[datetime]) -> str:
-    """Serialize DB datetimes as explicit UTC so clients convert correctly."""
-    if value is None:
-        return ""
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    else:
-        value = value.astimezone(timezone.utc)
-    return value.isoformat()
-
-
-def _as_utc(value: Optional[datetime]) -> Optional[datetime]:
-    """Normalize DB datetimes to aware UTC for downstream timezone conversion."""
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
-
-
 def _get_zone(timezone_name: Optional[str]) -> Optional[ZoneInfo]:
     """Return a validated ZoneInfo or None when the timezone is absent/invalid."""
     if not timezone_name:
@@ -108,7 +89,7 @@ def _local_day_for_execution(subject_id: str, created_at: Optional[datetime], ti
     if slot.startswith("w:"):
         return slot
 
-    ts = _as_utc(created_at)
+    ts = as_utc(created_at)
     tz = _get_zone(timezone_name)
     if ts is not None and tz is not None:
         return ts.astimezone(tz).date().isoformat()
@@ -530,7 +511,7 @@ def get_digest_dates(
         if date_str:
             count_by_date[date_str] = count_by_date.get(date_str, 0) + 1
             # Keep the latest created_at for this slot (for ordering)
-            ts = _as_utc(created_at)
+            ts = as_utc(created_at)
             if ts:
                 prev = latest_created_by_slot.get(date_str)
                 if prev is None or ts > prev:
@@ -573,7 +554,7 @@ def _report_to_brief_item(ex: Execution, report: Report, slot: str) -> DigestBri
         agent_steps = None
     elif isinstance(agent_steps, list):
         agent_steps = sort_agent_steps(agent_steps)
-    created_at = _to_utc_iso(ex.created_at)
+    created_at = utc_iso(ex.created_at) or ""
     return DigestBriefItem(
         execution_id=ex.id,
         created_at=created_at,

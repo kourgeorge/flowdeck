@@ -25,6 +25,23 @@ def _close_orphaned_price_history_session(ticker_obj):
 def _provider_unavailable(what: str, ticker: str, exc: BaseException) -> FundamentalsProviderUnavailable:
     return FundamentalsProviderUnavailable(f"{what} unavailable for {ticker.upper()}: {type(exc).__name__}: {exc}")
 
+def _ticker_info(ticker: str, what: str) -> tuple[Any, dict] | tuple[None, None]:
+    """Build the yf.Ticker and read .info; (None, None) means "Yahoo has nothing for it".
+
+    Yahoo's own 404 is an unknown symbol, a real empty answer. Anything else is an outage
+    and must raise, or the caller's empty answer gets cached as "no data" (T-211, T-275,
+    T-279 each fixed one copy of this rule; keeping it here means there is only one)."""
+    try:
+        ticker_obj = yf.Ticker(ticker.upper(), session=_get_yf_session())
+        info = ticker_obj.info
+    except Exception as e:
+        if _is_not_found_error(e):
+            return None, None
+        raise _provider_unavailable(what, ticker, e) from e
+    if not isinstance(info, dict):
+        return None, None
+    return ticker_obj, info
+
 class _YahooEmptyError(Exception):
     """Yahoo answered 200 but with an error body and no result."""
 
@@ -57,117 +74,13 @@ _FUND_LIKE_QUOTE_TYPES = frozenset({"ETF", "ETN", "INDEX", "MUTUALFUND", "FUND"}
 def _is_fund_like(info: dict) -> bool:
     return (info or {}).get("quoteType", "").upper() in _FUND_LIKE_QUOTE_TYPES
 
-def get_balance_sheet(
-    ticker: Annotated[str, "ticker symbol of the company"],
-    freq: Annotated[str, "frequency of data: 'annual' or 'quarterly'"] = "quarterly",
-    curr_date: Annotated[str, "current date (not used for yfinance)"] = None
-):
-    """Get balance sheet data from yfinance."""
-    try:
-        ticker_obj = yf.Ticker(ticker.upper(), session=_get_yf_session())
-
-        if _is_fund_like(ticker_obj.info):
-            return f"No balance sheet data found for symbol '{ticker}'"
-
-        if freq.lower() == "quarterly":
-            data = ticker_obj.quarterly_balance_sheet
-        else:
-            data = ticker_obj.balance_sheet
-
-        if data.empty:
-            return f"No balance sheet data found for symbol '{ticker}'"
-
-        # Convert to CSV string for consistency with other functions
-        csv_string = data.to_csv()
-
-        # Add header information
-        header = f"# Balance Sheet data for {ticker.upper()} ({freq})\n"
-        header += f"# Data retrieved on: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
-
-        return header + csv_string
-
-    except Exception as e:
-        return f"Error retrieving balance sheet for {ticker}: {str(e)}"
-
-def get_cashflow(
-    ticker: Annotated[str, "ticker symbol of the company"],
-    freq: Annotated[str, "frequency of data: 'annual' or 'quarterly'"] = "quarterly",
-    curr_date: Annotated[str, "current date (not used for yfinance)"] = None
-):
-    """Get cash flow data from yfinance."""
-    try:
-        ticker_obj = yf.Ticker(ticker.upper(), session=_get_yf_session())
-
-        if _is_fund_like(ticker_obj.info):
-            return f"No cash flow data found for symbol '{ticker}'"
-
-        if freq.lower() == "quarterly":
-            data = ticker_obj.quarterly_cashflow
-        else:
-            data = ticker_obj.cashflow
-
-        if data.empty:
-            return f"No cash flow data found for symbol '{ticker}'"
-
-        # Convert to CSV string for consistency with other functions
-        csv_string = data.to_csv()
-
-        # Add header information
-        header = f"# Cash Flow data for {ticker.upper()} ({freq})\n"
-        header += f"# Data retrieved on: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
-
-        return header + csv_string
-
-    except Exception as e:
-        return f"Error retrieving cash flow for {ticker}: {str(e)}"
-
-def get_income_statement(
-    ticker: Annotated[str, "ticker symbol of the company"],
-    freq: Annotated[str, "frequency of data: 'annual' or 'quarterly'"] = "quarterly",
-    curr_date: Annotated[str, "current date (not used for yfinance)"] = None
-):
-    """Get income statement data from yfinance."""
-    try:
-        ticker_obj = yf.Ticker(ticker.upper(), session=_get_yf_session())
-
-        if _is_fund_like(ticker_obj.info):
-            return f"No income statement data found for symbol '{ticker}'"
-
-        if freq.lower() == "quarterly":
-            data = ticker_obj.quarterly_income_stmt
-        else:
-            data = ticker_obj.income_stmt
-
-        if data.empty:
-            return f"No income statement data found for symbol '{ticker}'"
-
-        # Convert to CSV string for consistency with other functions
-        csv_string = data.to_csv()
-
-        # Add header information
-        header = f"# Income Statement data for {ticker.upper()} ({freq})\n"
-        header += f"# Data retrieved on: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
-
-        return header + csv_string
-
-    except Exception as e:
-        return f"Error retrieving income statement for {ticker}: {str(e)}"
-
 def get_fundamentals_core(
     ticker: Annotated[str, "ticker symbol of the company"],
     curr_date: Annotated[str, "current date (not used for yfinance)"] = None
 ) -> dict:
     """Get fundamental data (overview) from yfinance as a JSON dictionary."""
 
-    try:
-        ticker_obj = yf.Ticker(ticker.upper(), session=_get_yf_session())
-        info = ticker_obj.info
-    except Exception as e:
-        # Yahoo's own 404 means the symbol is unknown, a real "no data". Anything else is
-        # an outage and must not look like an empty ticker (T-211).
-        if _is_not_found_error(e):
-            return {}
-        raise _provider_unavailable("fundamentals", ticker, e) from e
+    _, info = _ticker_info(ticker, "fundamentals")
 
     try:
         if not info:
@@ -275,154 +188,6 @@ def get_fundamentals_core(
         print(f"Error retrieving fundamentals core for {ticker}: {e}")
         return {}
 
-def get_fundamentals(
-    ticker: Annotated[str, "ticker symbol of the company"],
-    curr_date: Annotated[str, "current date (not used for yfinance)"] = None
-):
-    """Get fundamental data (overview) from yfinance as a formatted string."""
-    try:
-        # Get JSON data from core function
-        fundamentals_dict = get_fundamentals_core(ticker, curr_date)
-
-        if not fundamentals_dict:
-            return f"No fundamental data found for symbol '{ticker}'"
-
-        # Build formatted output
-        result = f"# Fundamental Data Overview for {ticker.upper()}\n"
-        result += f"# Data retrieved on: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
-
-        # Company Information
-        result += "## Company Information\n"
-        result += f"Name: {fundamentals_dict.get('Name', 'N/A')}\n"
-        result += f"Sector: {fundamentals_dict.get('Sector', 'N/A')}\n"
-        result += f"Industry: {fundamentals_dict.get('Industry', 'N/A')}\n"
-        if fundamentals_dict.get('Description'):
-            result += f"\nBusiness Summary:\n{fundamentals_dict.get('Description', 'N/A')}\n\n"
-
-        # Valuation Metrics
-        result += "## Valuation Metrics\n"
-        valuation_metrics = {
-            'Market Cap': fundamentals_dict.get('MarketCapitalization'),
-            'Enterprise Value': fundamentals_dict.get('EnterpriseValue'),
-            'Trailing P/E': fundamentals_dict.get('TrailingPE'),
-            'Forward P/E': fundamentals_dict.get('ForwardPE'),
-            'PEG Ratio': fundamentals_dict.get('PEGRatio'),
-            'Price to Sales (TTM)': fundamentals_dict.get('PriceToSalesRatioTTM'),
-            'Price to Book': fundamentals_dict.get('PriceToBookRatio'),
-            'Enterprise to Revenue': fundamentals_dict.get('EVToRevenue'),
-            'Enterprise to EBITDA': fundamentals_dict.get('EVToEBITDA'),
-        }
-        for key, value in valuation_metrics.items():
-            if value is not None:
-                if isinstance(value, (int, float)):
-                    if abs(value) >= 1e9:
-                        result += f"{key}: ${value/1e9:.2f}B\n"
-                    elif abs(value) >= 1e6:
-                        result += f"{key}: ${value/1e6:.2f}M\n"
-                    else:
-                        result += f"{key}: {value:.2f}\n"
-                else:
-                    result += f"{key}: {value}\n"
-
-        # Profitability Metrics
-        result += "\n## Profitability Metrics\n"
-        profitability_metrics = {
-            'Profit Margins': fundamentals_dict.get('ProfitMargin'),
-            'Gross Profit (TTM)': fundamentals_dict.get('GrossProfitTTM'),
-            'Operating Margins': fundamentals_dict.get('OperatingMarginTTM'),
-            'Return on Assets': fundamentals_dict.get('ReturnOnAssetsTTM'),
-            'Return on Equity': fundamentals_dict.get('ReturnOnEquityTTM'),
-        }
-        for key, value in profitability_metrics.items():
-            if value is not None:
-                if isinstance(value, (int, float)):
-                    if 'Margin' in key or 'Return' in key:
-                        result += f"{key}: {value*100:.2f}%\n"
-                    else:
-                        if abs(value) >= 1e9:
-                            result += f"{key}: ${value/1e9:.2f}B\n"
-                        elif abs(value) >= 1e6:
-                            result += f"{key}: ${value/1e6:.2f}M\n"
-                        else:
-                            result += f"{key}: ${value:.2f}\n"
-                else:
-                    result += f"{key}: {value}\n"
-
-        # Growth Metrics
-        result += "\n## Growth Metrics\n"
-        growth_metrics = {
-            'Revenue Growth (Quarterly YOY)': fundamentals_dict.get('QuarterlyRevenueGrowthYOY'),
-            'Earnings Growth (Quarterly YOY)': fundamentals_dict.get('QuarterlyEarningsGrowthYOY'),
-        }
-        for key, value in growth_metrics.items():
-            if value is not None:
-                if isinstance(value, (int, float)):
-                    result += f"{key}: {value*100:.2f}%\n"
-                else:
-                    result += f"{key}: {value}\n"
-
-        # Financial Data
-        result += "\n## Financial Data\n"
-        financial_data = {
-            'Total Revenue (TTM)': fundamentals_dict.get('RevenueTTM'),
-            'EBITDA': fundamentals_dict.get('EBITDA'),
-            'Book Value': fundamentals_dict.get('BookValue'),
-            'Shares Outstanding': fundamentals_dict.get('SharesOutstanding'),
-            'Float Shares': fundamentals_dict.get('SharesFloat'),
-        }
-        for key, value in financial_data.items():
-            if value is not None:
-                if isinstance(value, (int, float)):
-                    if abs(value) >= 1e9:
-                        result += f"{key}: ${value/1e9:.2f}B\n"
-                    elif abs(value) >= 1e6:
-                        result += f"{key}: ${value/1e6:.2f}M\n"
-                    else:
-                        result += f"{key}: {value:.2f}\n"
-                else:
-                    result += f"{key}: {value}\n"
-
-        # Dividend Information
-        result += "\n## Dividend Information\n"
-        dividend_metrics = {
-            'Dividend Yield': fundamentals_dict.get('DividendYield'),
-            'Dividend per Share': fundamentals_dict.get('DividendPerShare'),
-        }
-        for key, value in dividend_metrics.items():
-            if value is not None:
-                if isinstance(value, (int, float)):
-                    if key == 'Dividend Yield':
-                        result += f"{key}: {value*100:.2f}%\n"
-                    else:
-                        result += f"{key}: ${value:.2f}\n"
-                else:
-                    result += f"{key}: {value}\n"
-
-        return result
-
-    except Exception as e:
-        return f"Error retrieving fundamentals for {ticker}: {str(e)}"
-
-def get_insider_transactions(
-    ticker: Annotated[str, "ticker symbol of the company"],
-    curr_date: Annotated[str, "current date (not used for yfinance)"] = None,
-):
-    """Get insider transactions data from yfinance (string format for agents)."""
-    try:
-        ticker_obj = yf.Ticker(ticker.upper(), session=_get_yf_session())
-        data = ticker_obj.insider_transactions
-
-        if data is None or data.empty:
-            return f"No insider transactions data found for symbol '{ticker}'"
-
-        csv_string = data.to_csv()
-        header = f"# Insider Transactions data for {ticker.upper()}\n"
-        header += f"# Data retrieved on: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
-        return header + csv_string
-
-    except Exception as e:
-        return f"Error retrieving insider transactions for {ticker}: {str(e)}"
-
 def get_insider_transactions_app_format(ticker: str, limit: int = 50) -> dict:
     """Get insider transactions from yfinance. App API shape: {ticker, date, transactions, count}."""
     from typing import Any, Dict, List
@@ -498,16 +263,10 @@ def get_company_info(ticker: str) -> dict:
         "website": "N/A",
         "quoteType": "INDEX" if ticker.startswith("^") else None,
     }
-    try:
-        t = yf.Ticker(ticker, session=_get_yf_session())
-        info = t.info
-    except Exception as e:
-        # The N/A defaults are for a real answer without those fields. An outage returned
-        # them too, and market.py cached "name = ticker, sector N/A" for 24h (T-275).
-        if _is_not_found_error(e):
-            return default
-        raise _provider_unavailable("company profile", ticker, e) from e
-    if not isinstance(info, dict):
+    # The N/A defaults are for a real answer without those fields; an outage raises
+    # instead, or market.py would cache "name = ticker, sector N/A" for 24h (T-275).
+    _, info = _ticker_info(ticker, "company profile")
+    if info is None:
         return default
     quote_type = info.get("quoteType")
     if quote_type is None and ticker.startswith("^"):
@@ -528,16 +287,10 @@ def get_extended_info(ticker: str) -> dict:
     empty = {"beta": None, "market_cap": None, "revenue": None, "gross_margin": None, "dividend_yield": None,
              "trailing_eps": None, "forward_eps": None, "average_volume": None, "enterprise_value": None,
              "profit_margin": None, "operating_margin": None, "ebitda": None, "pe_ratio": None, "forward_pe": None}
-    try:
-        t = yf.Ticker(ticker, session=_get_yf_session())
-        info = t.info
-    except Exception as e:
-        # Same as get_company_info: an outage cached as all-None metrics for 1h read as
-        # "no market cap, no margins" on every page that used them (T-275).
-        if _is_not_found_error(e):
-            return empty
-        raise _provider_unavailable("extended info", ticker, e) from e
-    if not isinstance(info, dict):
+    # Same as get_company_info: an outage cached as all-None metrics for 1h read as
+    # "no market cap, no margins" on every page that used them (T-275).
+    t, info = _ticker_info(ticker, "extended info")
+    if info is None:
         return empty
     try:
         hist = t.history(period="3mo")
@@ -568,17 +321,11 @@ def get_company_officers(ticker: str) -> dict:
     """Get company officers from yfinance. App API shape."""
     ticker = ticker.upper()
     empty = {"ticker": ticker, "officers": [], "count": 0}
-    try:
-        t = yf.Ticker(ticker, session=_get_yf_session())
-        info = t.info
-    except Exception as e:
-        # An outage used to return "no officers", which market.py cached for 24h: the
-        # officers box went empty and the Polymarket keyword model lost the current
-        # executives for a day (T-279).
-        if _is_not_found_error(e):
-            return empty
-        raise _provider_unavailable("company officers", ticker, e) from e
-    if not isinstance(info, dict):
+    # An outage used to return "no officers", which market.py cached for 24h: the
+    # officers box went empty and the Polymarket keyword model lost the current
+    # executives for a day (T-279).
+    _, info = _ticker_info(ticker, "company officers")
+    if info is None:
         return empty
     officers = []
     for officer in info.get("companyOfficers") or []:
@@ -606,16 +353,10 @@ def get_fund_info(ticker: str) -> dict:
     out = {"ticker": ticker, "totalAssets": None, "yield": None, "category": None, "fundInception": None,
            "expenseRatio": None, "description": None, "fund_overview": None, "top_holdings": None,
            "sector_weightings": None, "asset_classes": None}
-    try:
-        t = yf.Ticker(ticker, session=_get_yf_session())
-        info = t.info
-    except Exception as e:
-        # Same as get_company_officers: an outage came back as an all-None fund box that
-        # was cached for 24h, so ETF pages showed no AUM or expense ratio all day (T-279).
-        if _is_not_found_error(e):
-            return out
-        raise _provider_unavailable("fund info", ticker, e) from e
-    if not isinstance(info, dict):
+    # Same as get_company_officers: an outage came back as an all-None fund box that
+    # was cached for 24h, so ETF pages showed no AUM or expense ratio all day (T-279).
+    t, info = _ticker_info(ticker, "fund info")
+    if info is None:
         return out
     out["totalAssets"] = info.get("totalAssets")
     out["yield"] = info.get("yield")

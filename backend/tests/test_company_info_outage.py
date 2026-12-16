@@ -20,6 +20,7 @@ import config
 import routers.data_api as data_api
 from data_layer import market
 from data_layer.vendors import y_finance
+from data_layer.vendors import yfinance_fundamentals as yff
 from data_layer.vendors.y_finance import FundamentalsProviderUnavailable
 from routers import polymarket as polymarket_router
 from routers import share as share_router
@@ -165,3 +166,41 @@ def test_polymarket_company_lookup_falls_back_during_outage(monkeypatch, fresh_c
     monkeypatch.setattr(polymarket_router, "get_data_gateway", lambda: layer)
     monkeypatch.setattr(y_finance, "get_company_officers", lambda t: {"officers": []})
     assert asyncio.run(polymarket_router._fetch_company_info("MSFT")) is None
+
+
+# _ticker_info is the one place the "outage vs unknown ticker" rule lives (T-497); the five
+# info readers above only map its answer to their own empty shape.
+
+
+class _Info:
+    def __init__(self, info):
+        self._info = info
+
+    def __call__(self, *_a, **_k):
+        return SimpleNamespace(info=self._info)
+
+
+def test_ticker_info_returns_ticker_and_info(monkeypatch):
+    monkeypatch.setattr(yff, "_get_yf_session", lambda: None)
+    monkeypatch.setattr(yff.yf, "Ticker", _Info({"longName": "Microsoft"}))
+    t, info = yff._ticker_info("msft", "company profile")
+    assert info == {"longName": "Microsoft"} and t.info is info
+
+
+def test_ticker_info_not_found_and_non_dict_are_empty(monkeypatch):
+    monkeypatch.setattr(yff, "_get_yf_session", lambda: None)
+
+    def not_found(*_a, **_k):
+        raise RuntimeError("HTTP Error 404: Not Found")
+
+    monkeypatch.setattr(yff.yf, "Ticker", not_found)
+    assert yff._ticker_info("NOPE", "fund info") == (None, None)
+    monkeypatch.setattr(yff.yf, "Ticker", _Info(None))
+    assert yff._ticker_info("NOPE", "fund info") == (None, None)
+
+
+def test_ticker_info_outage_raises_with_what(monkeypatch):
+    monkeypatch.setattr(yff, "_get_yf_session", lambda: None)
+    monkeypatch.setattr(yff.yf, "Ticker", _down)
+    with pytest.raises(FundamentalsProviderUnavailable, match="company officers unavailable for MSFT"):
+        yff._ticker_info("msft", "company officers")

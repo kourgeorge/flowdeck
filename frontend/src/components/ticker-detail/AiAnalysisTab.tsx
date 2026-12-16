@@ -10,6 +10,39 @@ import { parseReportDate } from '../../utils/date';
 import AspectSpiderChart, { getAnalysisScoreEntries } from '../AspectSpiderChart';
 import ReturnScenarioBar from '../ReturnScenarioBar';
 
+// Mirrors backend RunComparison (TickerPageData.run_comparison). Null for a
+// first run or while generating; the backend leaves out any score missing in
+// either run, so every arrow shown here compares two real scores.
+interface RunComparison {
+  previous_run_id: number | null;
+  previous_date: string | null;
+  previous_call: string | null;
+  current_call: string | null;
+  call_changed: boolean;
+  score_changes: { report_type: string; name: string; previous: number; current: number }[];
+  new_reports: { report_type: string; name: string }[];
+  dropped_reports: { report_type: string; name: string }[];
+}
+
+function RunChanges({ comparison }: { comparison: RunComparison }) {
+  const { previous_call, previous_date, call_changed, score_changes, new_reports, dropped_reports } = comparison;
+  const since = previous_date ? ` on ${previous_date}` : '';
+  return (
+    <div className="mt-1 text-xs text-gray-400 space-y-0.5">
+      {previous_call && (
+        <div>{call_changed ? `Was ${previous_call}${since}` : `Same call as${since || ' last run'}`}</div>
+      )}
+      {score_changes.map((c) => (
+        <div key={c.report_type}>
+          {c.name} {c.previous} <span className={c.current > c.previous ? 'text-green-400' : 'text-red-400'}>{'\u2192'}</span> {c.current}
+        </div>
+      ))}
+      {new_reports.map((r) => <div key={`new-${r.report_type}`}>{r.name}: new</div>)}
+      {dropped_reports.map((r) => <div key={`gone-${r.report_type}`}>{r.name}: not in this run</div>)}
+    </div>
+  );
+}
+
 interface AiAnalysisTabProps {
   stockData: TickerPageData;
   quote: TickerPageData['quote'] | null | undefined;
@@ -60,6 +93,7 @@ export default function AiAnalysisTab({
   reportScores, currentReportContent, currentReportScore, currentReportScoreLabel,
   currentReportData, analysisProgress,
 }: AiAnalysisTabProps) {
+  const runComparison = (stockData as TickerPageData & { run_comparison?: RunComparison | null }).run_comparison ?? null;
   // Only this tab uses these two, so they live here rather than in the shell.
   const [shareCopied, setShareCopied] = useState(false);
   const [confirmSource, setConfirmSource] = useState<'fresh' | 'generate' | null>(null);
@@ -171,6 +205,8 @@ export default function AiAnalysisTab({
                         {activeRecommendation || 'N/A'}
                       </div>
                       {activeConfidence != null && <div className="text-sm text-gray-400 mt-0.5">Confidence: {(activeConfidence * 100).toFixed(0)}%</div>}
+                      {/* Only for the latest run: the comparison is latest vs the run before it. */}
+                      {!selectedRunId && runComparison && <RunChanges comparison={runComparison} />}
                     </div>
                   </div>
                 </div>
