@@ -83,6 +83,51 @@ class PaymentNotCapturedError(Exception):
     """
 
 
+class PaymentConfirmationUnknownError(PaymentNotCapturedError):
+    """The capture was tried but the re-check lookup failed (timeout, PayPal 5xx).
+
+    The buyer may already be charged, so the router must not say "not charged".
+    Retrying /execute is still safe: its first lookup sees an approved payment
+    and credits it once, and reconcile_payments credits it otherwise.
+    """
+
+
+class PaymentNotFoundError(ValueError):
+    """PayPal answered 404 for the payment id; retrying will not change that."""
+
+
+def _find_payment(payment_id: str, *, after_capture: bool = False, executed: bool = False):
+    """Payment.find, sorted the same way as the capture call (T-328).
+
+    A lookup timeout or PayPal 5xx used to fall through to the router's
+    catch-all 500 "contact support", which the success page never retries: a
+    buyer whose first lookup timed out could not finish, and one whose capture
+    went through but whose re-check timed out was told it failed and might pay
+    again. A clear 4xx (not found, bad request) is a real refusal, not a reason
+    to retry.
+    """
+    try:
+        return paypalrestsdk.Payment.find(payment_id)
+    except Exception as exc:
+        if _capture_outcome_unknown(exc):
+            logging.getLogger(__name__).warning(
+                "PayPal lookup for %s raised %s (%s capture)", payment_id, type(exc).__name__,
+                "after" if after_capture else "before")
+            if executed:
+                # PayPal accepted the capture; only the re-check failed, so the
+                # buyer is charged and reconcile_payments credits it.
+                raise PaymentPendingError("Capture accepted; confirmation pending") from exc
+            if after_capture:
+                raise PaymentConfirmationUnknownError("Could not re-check the capture; retry /execute") from exc
+            raise PaymentNotCapturedError("Could not look up the payment at PayPal; retry /execute") from exc
+        if isinstance(exc, paypal_exceptions.ResourceNotFound):
+            raise PaymentNotFoundError("Payment not found at PayPal") from exc
+        if isinstance(exc, paypal_exceptions.ClientError):
+            # Fixed text: the SDK's message can carry PayPal's raw response body.
+            raise ValueError("PayPal refused the payment lookup") from exc
+        raise
+
+
 def _capture_outcome_unknown(exc: Exception) -> bool:
     """True when PayPal may or may not have seen the capture call.
 
@@ -225,7 +270,7 @@ def _credit_captured_payment(payment, order, db: Session):
 
 def execute_payment(payment_id: str, payer_id: str, db: Session, *, user_id: int) -> dict:
     """Verify remote settlement and commit one credit, including retry after a crash."""
-    payment = paypalrestsdk.Payment.find(payment_id)
+    payment = _find_payment(payment_id)
     order = _order_from_payment(payment, user_id, db)
     if order.status == 'credited':
         return {'success': True, 'tokens_credited': order.tokens, 'amount': order.amount}
@@ -243,7 +288,7 @@ def execute_payment(payment_id: str, payer_id: str, db: Session, *, user_id: int
             logging.getLogger(__name__).warning(
                 "PayPal capture for %s raised %s (outcome %s)", payment_id, type(exc).__name__,
                 "unknown" if outcome_unknown else "refused")
-        payment = paypalrestsdk.Payment.find(payment_id)
+        payment = _find_payment(payment_id, after_capture=True, executed=bool(executed))
         if not executed and payment.state != 'approved':
             if outcome_unknown:
                 # PayPal never applied the capture (e.g. a refused connection

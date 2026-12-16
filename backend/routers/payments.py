@@ -20,6 +20,11 @@ PENDING_DETAIL = "Payment received; your tokens will be added within a few minut
 NOT_CAPTURED_DETAIL = ("We couldn't confirm your payment with PayPal yet. Please wait a moment while we "
                        "retry; you have not been charged until this succeeds.")
 NOT_CAPTURED_RETRY_AFTER_SECONDS = 5
+# The capture was tried but the re-check failed, so the buyer may be charged:
+# never claim "not charged" here.
+CONFIRMING_DETAIL = ("We're confirming your payment with PayPal. If it went through, your tokens "
+                     "will be added shortly; please wait a moment while we retry.")
+NOT_FOUND_DETAIL = "This PayPal payment could not be found. Please start a new purchase."
 CREATE_FAILED_DETAIL = "Failed to create payment. Please try again."
 
 
@@ -56,6 +61,7 @@ async def create_payment(
 @router.post("/execute", responses={
     202: {"description": "Paid, but PayPal has not settled the sale yet; tokens are credited "
                          "automatically by reconciliation. Body: {\"status\": \"pending\", \"detail\": ...}"},
+    404: {"description": "PayPal has no payment with this id; retrying will not help."},
     400: {"description": "The payment does not match the signed-in account, package or amount."},
     503: {"description": "The capture call failed and PayPal has not applied it; the buyer is not "
                          "charged. Retry /execute after the Retry-After header."},
@@ -74,11 +80,19 @@ async def execute_payment(
     except paypal_service.PaymentPendingError:
         # Not a failure: reconcile_payments credits the order once PayPal settles.
         return JSONResponse(status_code=202, content={"status": "pending", "detail": PENDING_DETAIL})
+    except paypal_service.PaymentConfirmationUnknownError:
+        # Re-check after the capture failed; a retried /execute (or reconcile)
+        # credits it once if PayPal did capture.
+        logger.warning("PayPal re-check failed for %s after capture; client should retry", payment_id)
+        return JSONResponse(status_code=503, content={"status": "retry", "detail": CONFIRMING_DETAIL},
+                            headers={"Retry-After": str(NOT_CAPTURED_RETRY_AFTER_SECONDS)})
     except paypal_service.PaymentNotCapturedError:
         # reconcile_payments never captures, so the client must retry /execute.
         logger.warning("PayPal capture not applied for %s; client should retry", payment_id)
         return JSONResponse(status_code=503, content={"status": "retry", "detail": NOT_CAPTURED_DETAIL},
                             headers={"Retry-After": str(NOT_CAPTURED_RETRY_AFTER_SECONDS)})
+    except paypal_service.PaymentNotFoundError:
+        raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception:
