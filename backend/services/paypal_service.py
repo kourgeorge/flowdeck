@@ -286,8 +286,9 @@ def _credit_captured_payment(payment, order, db: Session):
 
 def execute_payment(payment_id: str, payer_id: str, db: Session, *, user_id: int) -> dict:
     """Verify remote settlement and commit one credit, including retry after a crash."""
-    # payer_id is stored just before the capture call, so a set one means an
-    # earlier /execute already sent a capture whose result we may not know.
+    # payer_id is stored just before the capture call and cleared again when
+    # the re-check shows nothing was captured, so a set one means an earlier
+    # /execute sent a capture whose result we still do not know.
     known = db.get(PaymentOrder, payment_id)
     capture_tried_before = known is not None and known.payer_id is not None
     payment = _find_payment(payment_id, capture_tried_before=capture_tried_before)
@@ -311,6 +312,13 @@ def execute_payment(payment_id: str, payer_id: str, db: Session, *, user_id: int
         payment = _find_payment(payment_id, after_capture=True, executed=bool(executed),
                                 capture_tried_before=capture_tried_before)
         if not executed and payment.state != 'approved':
+            # The re-check got through and shows nothing captured, so no
+            # capture is in doubt any more. Leaving payer_id set made a retry
+            # whose first lookup timed out answer "pending"; the page then
+            # stopped retrying and a buyer who was never charged waited while
+            # the order expired (T-516).
+            order.payer_id = None
+            db.commit()
             if outcome_unknown:
                 # PayPal never applied the capture (e.g. a refused connection
                 # it never saw), so the buyer is not charged. reconcile never

@@ -162,6 +162,27 @@ def test_retry_after_unknown_capture_never_claims_not_charged(runtime, monkeypat
     assert before.execute.call_count == 1
 
 
+def test_retry_after_confirmed_not_captured_stays_retryable(runtime, monkeypatch):
+    # The capture fails to connect but the re-check gets through and shows the
+    # payment still 'created': the buyer was told "not charged". If the retry's
+    # first lookup then times out it must stay a 503 retry, not 202 pending,
+    # or the page stops retrying and the unpaid order just expires.
+    before = _payment(runtime.subject, state='created', sale_state=None)
+    before.execute = Mock(side_effect=requests.exceptions.ConnectionError('connection refused'))
+    rechecked = _payment(runtime.subject, state='created', sale_state=None)
+    _lookups(monkeypatch, before, rechecked, requests.exceptions.ReadTimeout('read timed out'))
+
+    first = _post_execute(runtime)
+    assert first.status_code == 503, first.text
+    assert first.json()['status'] == 'retry'
+
+    retry = _post_execute(runtime)
+    assert retry.status_code == 503, retry.text
+    assert retry.json()['status'] == 'retry'
+    assert _state(runtime) == ('created', 0)
+    assert before.execute.call_count == 1
+
+
 def test_payment_not_found_is_404_not_retryable(runtime, monkeypatch):
     _lookups(monkeypatch, paypal_exceptions.ResourceNotFound(SimpleNamespace(status_code=404, reason='Not Found')))
 
