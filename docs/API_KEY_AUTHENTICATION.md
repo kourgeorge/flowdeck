@@ -311,7 +311,7 @@ Example: `fd_live_xK9mP2nQ7vR4sT8wY3zA1bC5dE6fG0hI1jK2lM3nO`
 ## Limitations & Quotas
 
 - **Token Economy**: API keys use the same token balance as JWT auth
-- **Rate Limits**: There are no per-request rate limits on API calls (with an API key or a JWT); spending is limited by the token balance. The only limits are on failed logins at `POST /api/auth/login` (10 per email or 30 per IP in 15 minutes, then 429 with `Retry-After`) and on the public contact form.
+- **Rate Limits**: There are no per-request rate limits on API calls (with an API key or a JWT); spending is limited by the token balance. Two things are limited. First, wrong passwords: `POST /api/auth/login`, `PATCH /api/me` (when it checks `current_password`) and `DELETE /api/auth/account` share one count of failed tries (10 per email or 30 per IP in 15 minutes, then 429 with `Retry-After`; while locked, the password change or account deletion is not done). Second, the public contact form.
 - **Permissions**: API keys have the same permissions as the user who created them
 - **Max Keys**: No hard limit, but recommend <10 keys per user
 

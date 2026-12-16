@@ -37,3 +37,14 @@ def test_rate_limits_are_documented():
     assert f"in {login_limiter.WINDOW_SECONDS // 60} minutes" in text
     assert "Retry-After" in text and "even the right password is refused" in text
     assert f"{contact.RATE_LIMIT_MAX} messages per IP" in text
+
+
+def test_429_row_names_every_password_limited_route():
+    # T-481 put password change and account deletion behind the login lock; the 429 row
+    # once said the lock message came from login only.
+    text = api_docs.API_DESCRIPTION
+    row = next(l for l in text.splitlines() if l.startswith("| 429"))
+    for route in ("POST /api/auth/login", "PATCH /api/me", "DELETE /api/auth/account"):
+        assert route in api_docs.PASSWORD_LIMITED_ROUTES
+        assert route in row
+        assert route in api_docs.RATE_LIMITS_TEXT
