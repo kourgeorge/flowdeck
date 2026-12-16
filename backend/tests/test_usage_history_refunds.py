@@ -114,3 +114,41 @@ def test_refunded_digest_counts_zero_and_shows_refunded(tmp_path):
     assert items[failed_id]["platform_tokens"] == 0
     assert items[kept_id]["status"] == "completed"
     assert items[kept_id]["platform_tokens"] == token_service.COST_PER_DIGEST
+
+
+def test_refunds_by_execution_filters_by_ids_and_since(tmp_path):
+    from datetime import datetime, timedelta
+
+    from models.db_models import Usage
+    from services.usage_service import refunds_by_execution
+
+    Session, _client_ = _client(tmp_path)
+    now = datetime(2026, 12, 16, 12, 0)
+    with Session() as db:
+        user = User(email="r@example.com", name="R")
+        other = User(email="o@example.com", name="O")
+        db.add_all([user, other])
+        db.commit()
+
+        def row(user_id, amount, ex_id, when, *, kind="refund", entity="execution"):
+            db.add(Usage(
+                user_id=user_id, amount=amount, balance_after=0,
+                transaction_type=kind, related_entity_type=entity,
+                related_entity_id=ex_id, created_at=when,
+            ))
+
+        row(user.id, 60, 1, now)
+        row(user.id, 40, 1, now - timedelta(days=40))  # two partial refunds, one old
+        row(user.id, 25, 2, now)
+        row(user.id, 30, 3, now - timedelta(days=40))  # old refund only
+        row(user.id, -100, 1, now, kind="analysis_cost")  # charges are not refunds
+        row(user.id, 50, 4, now, entity="chat_message")  # not an execution refund
+        row(other.id, 99, 1, now)  # another user's refund
+        db.commit()
+
+        assert refunds_by_execution(db, user.id) == {1: 100, 2: 25, 3: 30}
+        assert refunds_by_execution(db, user.id, execution_ids=[1, 3]) == {1: 100, 3: 30}
+        assert refunds_by_execution(db, user.id, execution_ids=[]) == {}
+        since = now - timedelta(days=30)
+        assert refunds_by_execution(db, user.id, since=since) == {1: 60, 2: 25}
+        assert refunds_by_execution(db, user.id, execution_ids=[1, 3], since=since) == {1: 60}

@@ -15,7 +15,7 @@ from auth import get_current_user
 from database import get_db
 from models.db_models import User, Usage
 from services import token_service
-from services.usage_service import get_user_usage_history
+from services.usage_service import get_user_usage_history, refunds_by_execution
 
 router = APIRouter(prefix="/api/tokens", tags=["Tokens"])
 
@@ -334,23 +334,10 @@ def get_usage_breakdown(
         elif tx_type == "view_reward":
             breakdown["rewards"] = total_amount or 0
 
-    # A failed run is refunded with a separate "refund" row, so without this a
-    # refunded analysis still showed as spent here while the balance and
-    # usage-stats said otherwise. Refunds are linked to their charge by the
-    # execution id (as in me_service.get_user_stats), not by Execution rows,
-    # because refund_for_execution deletes the Execution after refunding it.
-    refunds = db.query(
-        Usage.related_entity_id,
-        func.sum(Usage.amount),
-    ).filter(
-        Usage.user_id == current_user.id,
-        Usage.transaction_type == "refund",
-        Usage.related_entity_type == "execution",
-        Usage.related_entity_id.isnot(None),
-        Usage.created_at >= cutoff_date,
-    ).group_by(Usage.related_entity_id).all()
-    if refunds:
-        refund_by_execution = {ex_id: amount or 0 for ex_id, amount in refunds}
+    # Without this a refunded analysis still showed as spent here while the
+    # balance and usage-stats said otherwise.
+    refund_by_execution = refunds_by_execution(db, current_user.id, since=cutoff_date)
+    if refund_by_execution:
         # The charge may sit before the window; look it up without a date filter.
         charges = db.query(Usage.related_entity_id, Usage.transaction_type).filter(
             Usage.user_id == current_user.id,
