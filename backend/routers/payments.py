@@ -24,6 +24,10 @@ NOT_CAPTURED_RETRY_AFTER_SECONDS = 5
 # never claim "not charged" here.
 CONFIRMING_DETAIL = ("We're confirming your payment with PayPal. If it went through, your tokens "
                      "will be added shortly; please wait a moment while we retry.")
+# 202, not 503: the success page ends a run of 503s with "you have not been
+# charged", which is false once an earlier capture may have gone through.
+OUTCOME_PENDING_DETAIL = ("We're still confirming your payment with PayPal. If it went through, your "
+                          "tokens will be added within a few minutes.")
 NOT_FOUND_DETAIL = "This PayPal payment could not be found. Please start a new purchase."
 CREATE_FAILED_DETAIL = "Failed to create payment. Please try again."
 
@@ -63,8 +67,9 @@ async def create_payment(
                          "automatically by reconciliation. Body: {\"status\": \"pending\", \"detail\": ...}"},
     404: {"description": "PayPal has no payment with this id; retrying will not help."},
     400: {"description": "The payment does not match the signed-in account, package or amount."},
-    503: {"description": "The capture call failed and PayPal has not applied it; the buyer is not "
-                         "charged. Retry /execute after the Retry-After header."},
+    503: {"description": "PayPal could not be reached or did not apply the capture, and no credit was "
+                         "made. Retry /execute after the Retry-After header; the detail says whether "
+                         "the buyer may already be charged."},
 })
 async def execute_payment(
     payment_id: str = Query(...),
@@ -77,6 +82,9 @@ async def execute_payment(
         import asyncio
         result = await asyncio.to_thread(paypal_service.execute_payment, payment_id, payer_id, db, user_id=current_user.id)
         return result
+    except paypal_service.PaymentOutcomePendingError:
+        logger.warning("PayPal lookup failed for %s after an earlier capture; answering pending", payment_id)
+        return JSONResponse(status_code=202, content={"status": "pending", "detail": OUTCOME_PENDING_DETAIL})
     except paypal_service.PaymentPendingError:
         # Not a failure: reconcile_payments credits the order once PayPal settles.
         return JSONResponse(status_code=202, content={"status": "pending", "detail": PENDING_DETAIL})

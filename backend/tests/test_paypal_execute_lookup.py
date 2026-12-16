@@ -139,6 +139,29 @@ def test_recheck_timeout_after_failed_capture_is_503_without_not_charged_claim(r
     assert _state(runtime) == ('created', 0)
 
 
+def test_retry_after_unknown_capture_never_claims_not_charged(runtime, monkeypatch):
+    # Capture times out (PayPal may have taken the money), then every lookup
+    # times out. The success page turns a final 503 into "you have not been
+    # charged, try again", so retries must answer "pending", not 503.
+    from routers import payments
+    before = _payment(runtime.subject, state='created', sale_state=None)
+    before.execute = Mock(side_effect=requests.exceptions.ReadTimeout('read timed out'))
+    timeout = requests.exceptions.ReadTimeout('read timed out')
+    _lookups(monkeypatch, before, timeout, timeout, timeout, timeout)
+
+    first = _post_execute(runtime)
+    assert first.status_code == 503
+    assert first.json()['detail'] == payments.CONFIRMING_DETAIL
+
+    for _ in range(3):
+        retry = _post_execute(runtime)
+        assert retry.status_code == 202, retry.text
+        assert retry.json() == {'status': 'pending', 'detail': payments.OUTCOME_PENDING_DETAIL}
+        assert 'not been charged' not in retry.text
+    assert _state(runtime) == ('created', 0)
+    assert before.execute.call_count == 1
+
+
 def test_payment_not_found_is_404_not_retryable(runtime, monkeypatch):
     _lookups(monkeypatch, paypal_exceptions.ResourceNotFound(SimpleNamespace(status_code=404, reason='Not Found')))
 

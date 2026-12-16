@@ -92,11 +92,22 @@ class PaymentConfirmationUnknownError(PaymentNotCapturedError):
     """
 
 
+class PaymentOutcomePendingError(PaymentPendingError):
+    """A lookup failed and an earlier /execute already sent the capture.
+
+    The success page retries a 503 only a few times and then tells the buyer
+    "you have not been charged, try the purchase again". After a capture whose
+    outcome is unknown that may be false, so this answers "pending" instead
+    and leaves the credit to reconcile_payments (or a later /execute).
+    """
+
+
 class PaymentNotFoundError(ValueError):
     """PayPal answered 404 for the payment id; retrying will not change that."""
 
 
-def _find_payment(payment_id: str, *, after_capture: bool = False, executed: bool = False):
+def _find_payment(payment_id: str, *, after_capture: bool = False, executed: bool = False,
+                  capture_tried_before: bool = False):
     """Payment.find, sorted the same way as the capture call (T-328).
 
     A lookup timeout or PayPal 5xx used to fall through to the router's
@@ -117,6 +128,11 @@ def _find_payment(payment_id: str, *, after_capture: bool = False, executed: boo
                 # PayPal accepted the capture; only the re-check failed, so the
                 # buyer is charged and reconcile_payments credits it.
                 raise PaymentPendingError("Capture accepted; confirmation pending") from exc
+            if capture_tried_before:
+                # A retried /execute: an earlier call's capture may have gone
+                # through, so "not charged" could be false here.
+                raise PaymentOutcomePendingError("Earlier capture may have gone through; "
+                                                 "reconciliation will credit it") from exc
             if after_capture:
                 raise PaymentConfirmationUnknownError("Could not re-check the capture; retry /execute") from exc
             raise PaymentNotCapturedError("Could not look up the payment at PayPal; retry /execute") from exc
@@ -270,7 +286,11 @@ def _credit_captured_payment(payment, order, db: Session):
 
 def execute_payment(payment_id: str, payer_id: str, db: Session, *, user_id: int) -> dict:
     """Verify remote settlement and commit one credit, including retry after a crash."""
-    payment = _find_payment(payment_id)
+    # payer_id is stored just before the capture call, so a set one means an
+    # earlier /execute already sent a capture whose result we may not know.
+    known = db.get(PaymentOrder, payment_id)
+    capture_tried_before = known is not None and known.payer_id is not None
+    payment = _find_payment(payment_id, capture_tried_before=capture_tried_before)
     order = _order_from_payment(payment, user_id, db)
     if order.status == 'credited':
         return {'success': True, 'tokens_credited': order.tokens, 'amount': order.amount}
@@ -288,7 +308,8 @@ def execute_payment(payment_id: str, payer_id: str, db: Session, *, user_id: int
             logging.getLogger(__name__).warning(
                 "PayPal capture for %s raised %s (outcome %s)", payment_id, type(exc).__name__,
                 "unknown" if outcome_unknown else "refused")
-        payment = _find_payment(payment_id, after_capture=True, executed=bool(executed))
+        payment = _find_payment(payment_id, after_capture=True, executed=bool(executed),
+                                capture_tried_before=capture_tried_before)
         if not executed and payment.state != 'approved':
             if outcome_unknown:
                 # PayPal never applied the capture (e.g. a refused connection
