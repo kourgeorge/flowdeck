@@ -284,3 +284,19 @@ def test_request_examples_have_no_stale_analysis_date():
         if isinstance(value, dict) and "analysis_date" in value:
             d = value["analysis_date"]
             assert is_strict_iso_date(d) and is_analysis_date_today(d), f"{path} {where}: {d}"
+
+
+def test_widgets_documents_bad_date_422_and_utc_default():
+    """The widgets route answers 422 for a malformed date and defaults to today in UTC (T-477)."""
+    from api_docs import WIDGETS_BAD_DATE_DETAIL, build_public_openapi
+
+    op = build_public_openapi(main.app)["paths"]["/api/tickers/widgets"]["get"]
+    examples = op["responses"]["422"]["content"]["application/json"]["examples"]
+    values = [ex["value"] for ex in examples.values()]
+    assert {"detail": WIDGETS_BAD_DATE_DETAIL} in values
+    # The shared ticker 422s are still there alongside the new one.
+    assert {"too_many", "bad_symbol"} <= set(examples)
+
+    date_param = next(p for p in op["parameters"] if p["name"] == "date")
+    assert "UTC" in date_param["description"]
+    assert WIDGETS_BAD_DATE_DETAIL in API_DESCRIPTION

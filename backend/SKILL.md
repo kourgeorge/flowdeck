@@ -156,7 +156,7 @@ GET /api/tickers/widgets?latest_analyzed=true&limit=20&offset=0
 | Param | Description |
 |-------|-------------|
 | `tickers` | Comma-separated symbols, at most 100 after blanks and repeats are dropped (`AAPL,,aapl` is one). Each must match `[A-Z0-9.^=-]{1,32}` (case-insensitive). Otherwise `422` with `"At most 100 tickers per request"` or `"Invalid ticker symbol: '...'"` |
-| `date` | Report-of-day filter (YYYY-MM-DD) |
+| `date` | Report-of-day filter (YYYY-MM-DD; default: today's date in UTC, the date reports are stored under). Otherwise `422` with `"date must be YYYY-MM-DD"` |
 | `only_date` | Return only tickers with a report on `date` |
 | `recent_days` | Restrict to tickers analyzed within N days |
 | `latest_analyzed` | Order by most recently analyzed |
