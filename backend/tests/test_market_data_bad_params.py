@@ -28,9 +28,15 @@ class _FakeYahoo:
     def __init__(self, outage: bool = False):
         self.outage = outage
         self.calls = []
+        self.quote_calls = 0
 
     def get_quote(self, ticker):
+        self.quote_calls += 1
         return {"current_price": 100.0}
+
+    def get_historical(self, ticker, period, interval):
+        self.calls.append(("historical", ticker, period, interval))
+        return {"ticker": ticker, "data": [{"date": "2026-08-03", "close": 100.0}], "count": 1}
 
     def get_ticker_data(self, ticker, start_date, end_date):
         self.calls.append(("ticker_data", ticker, start_date, end_date))
@@ -140,6 +146,48 @@ def test_outage_still_503(monkeypatch):
     assert resp.status_code == 503, resp.text
     resp = client.get("/api/data/indicators/AAPL", params={"indicator": "rsi", "curr_date": "2026-08-19"})
     assert resp.status_code == 503, resp.text
+
+
+@pytest.mark.parametrize(
+    "params, name, allowed",
+    [
+        ({"period": "6m"}, "period", data_api.HISTORICAL_PERIODS),
+        ({"period": "1yr"}, "period", data_api.HISTORICAL_PERIODS),
+        ({"interval": "1day"}, "interval", data_api.HISTORICAL_INTERVALS),
+        ({"interval": "7d"}, "interval", data_api.HISTORICAL_INTERVALS),
+    ],
+)
+def test_historical_unknown_period_or_interval_is_422_listing_allowed(monkeypatch, params, name, allowed):
+    # yfinance turns these into an empty table, which used to be a cached 200 count 0 (T-507).
+    fake = _FakeYahoo()
+    resp = _client(monkeypatch, fake).get("/api/data/historical/AAPL", params=params)
+    assert resp.status_code == 422, resp.text
+    detail = resp.json()["detail"]
+    bad_value = next(iter(params.values()))
+    assert detail.startswith(f"{name} '{bad_value}' is not supported")
+    for value in allowed:
+        assert value in detail
+    assert fake.calls == []
+    assert fake.quote_calls == 0
+
+
+def test_historical_valid_period_and_interval_reach_gateway(monkeypatch):
+    fake = _FakeYahoo()
+    resp = _client(monkeypatch, fake).get(
+        "/api/data/historical/AAPL", params={"period": "6mo", "interval": "1d"}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["count"] == 1
+    assert fake.calls == [("historical", "AAPL", "6mo", "1d")]
+
+
+def test_historical_422_examples_in_openapi(monkeypatch):
+    spec = _client(monkeypatch, _FakeYahoo()).get("/openapi.json").json()
+    examples = spec["paths"]["/api/data/historical/{ticker}"]["get"]["responses"]["422"]["content"][
+        "application/json"
+    ]["examples"]
+    assert examples["bad_period"]["value"]["detail"] == data_api.HISTORICAL_BAD_PERIOD_EXAMPLE
+    assert examples["bad_interval"]["value"]["detail"] == data_api.HISTORICAL_BAD_INTERVAL_EXAMPLE
 
 
 def _http_422(detail: str) -> requests.HTTPError:
