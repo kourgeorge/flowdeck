@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from sqlalchemy import and_, func
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Query, Session, aliased
+from sqlalchemy.sql import ClauseElement
 
 from ai_engine.llm_usage import set_cost
 from ai_engine.processing.numbers import to_finite_float
@@ -21,6 +22,46 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 def _as_utc(value: Optional[datetime]) -> datetime:
     # Rows without a time sort first instead of breaking the comparison.
     return as_utc(value) or _EPOCH
+
+
+def refunds_by_execution(
+    db: Session,
+    user_id: int,
+    *,
+    execution_ids: Optional[Iterable[int] | Query | ClauseElement] = None,
+    since: Optional[datetime] = None,
+) -> dict[int, int]:
+    """Return the positive refunded amount per charged execution id.
+
+    A failed or duplicate run is paid back with a separate "refund" row, so
+    any spend figure that counts only the charge shows refunded runs as spent.
+    Refunds must be matched to their charge by the execution id stored on the
+    row, not by joining Execution rows, because refund_for_execution deletes
+    the Execution after refunding it.
+
+    execution_ids limits the lookup to those ids (an empty list gives {}
+    without a query); since keeps only refunds made at or after that time.
+    execution_ids may also be a query of ids, which stays a subquery in SQL:
+    profile stats covers every charged run a user ever made, and sending those
+    as bound values hits SQLite's cap on variables per statement.
+    """
+    query = db.query(Usage.related_entity_id, func.sum(Usage.amount)).filter(
+        Usage.user_id == user_id,
+        Usage.transaction_type == "refund",
+        Usage.related_entity_type == "execution",
+        Usage.related_entity_id.isnot(None),
+    )
+    if isinstance(execution_ids, (Query, ClauseElement)):
+        query = query.filter(Usage.related_entity_id.in_(execution_ids))
+    elif execution_ids is not None:
+        ids = list(execution_ids)
+        if not ids:
+            return {}
+        query = query.filter(Usage.related_entity_id.in_(ids))
+    if since is not None:
+        query = query.filter(Usage.created_at >= since)
+    rows = query.group_by(Usage.related_entity_id).all()
+    return {ex_id: abs(int(amount or 0)) for ex_id, amount in rows}
 
 
 def _as_int(value: Any) -> Optional[int]:
@@ -187,29 +228,14 @@ def get_user_usage_history(
         [execution.id for _tx, execution in execution_rows if execution is not None],
     )
 
-    # A failed or duplicate run is paid back with a separate "refund" row, so
-    # counting only the charge showed refunded runs as spent (balance 800 but
-    # history said 600). Refunds are matched by execution id, as in
-    # /usage-breakdown, because refund_for_execution deletes the Execution row.
+    # Without refunds the history showed refunded runs as spent (balance 800
+    # but history said 600).
     charged_ids = [
         tx.related_entity_id
         for tx, _execution in execution_rows
         if tx.related_entity_type == "execution" and tx.related_entity_id is not None
     ]
-    refund_left: dict[int, int] = {}
-    if charged_ids:
-        refund_rows = (
-            db.query(Usage.related_entity_id, func.sum(Usage.amount))
-            .filter(
-                Usage.user_id == user_id,
-                Usage.transaction_type == "refund",
-                Usage.related_entity_type == "execution",
-                Usage.related_entity_id.in_(charged_ids),
-            )
-            .group_by(Usage.related_entity_id)
-            .all()
-        )
-        refund_left = {ex_id: abs(int(amount or 0)) for ex_id, amount in refund_rows}
+    refund_left = refunds_by_execution(db, user_id, execution_ids=charged_ids)
 
     assistant_message = aliased(ChatMessage)
     chat_cost_tx = aliased(Usage)

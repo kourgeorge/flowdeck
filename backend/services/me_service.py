@@ -10,6 +10,7 @@ from auth import PASSWORD_TOO_LONG_MESSAGE, hash_password, password_too_long
 from models.db_models import User, Execution, ReportView, Subscription, Usage
 from services import user_profile_service
 from services.auth_service import check_password_limited
+from services.usage_service import refunds_by_execution
 
 
 def get_profile(user: User, token_balance: int) -> dict:
@@ -82,9 +83,8 @@ def get_user_stats(db: Session, user_id: int) -> dict:
         .scalar() or 0
     )
     # Read real spend from the ledger: a fixed price per run over-counts free
-    # admin runs and failed runs that were refunded. Refunds are matched by the
-    # charged execution id (not Execution rows), because refund_for_execution
-    # deletes the Execution after refunding it.
+    # admin runs and failed runs that were refunded. Kept as a query, not a
+    # list, so heavy users do not exceed SQLite's bound-variable limit.
     charged_execution_ids = (
         db.query(Usage.related_entity_id)
         .filter(
@@ -98,18 +98,11 @@ def get_user_stats(db: Session, user_id: int) -> dict:
         .filter(Usage.user_id == user_id, Usage.transaction_type == "analysis_cost")
         .scalar() or 0
     )
-    analysis_refunds = (
-        db.query(sqla_func.coalesce(sqla_func.sum(Usage.amount), 0))
-        .filter(
-            Usage.user_id == user_id,
-            Usage.transaction_type == "refund",
-            Usage.related_entity_type == "execution",
-            Usage.related_entity_id.in_(charged_execution_ids),
-        )
-        .scalar() or 0
+    analysis_refunds = sum(
+        refunds_by_execution(db, user_id, execution_ids=charged_execution_ids).values()
     )
-    # Charges are stored negative and refunds positive.
-    tokens_spent_on_analyses = max(0, -(int(analysis_charges) + int(analysis_refunds)))
+    # Charges are stored negative; refunds come back as positive amounts.
+    tokens_spent_on_analyses = max(0, -(int(analysis_charges) + analysis_refunds))
     tokens_earned = (
         db.query(sqla_func.coalesce(sqla_func.sum(Execution.earned_tokens), 0))
         .filter(Execution.creator_id == user_id)
