@@ -90,12 +90,13 @@ def get_future_events(ticker: str) -> dict:
     except Exception as exc:
         raise RuntimeError(f"Upcoming events could not be loaded: {type(exc).__name__}: {exc}") from exc
     ex_ts = info.get("exDividendDate")
-    if ex_ts is not None:
+    ex_timestamp = to_finite_float(ex_ts)
+    if ex_timestamp is not None:
         try:
-            ex_date = datetime.fromtimestamp(ex_ts, tz=timezone.utc).date()
-        except Exception:
-            ex_date = datetime.fromtimestamp(ex_ts).date()
-        if ex_date >= today:
+            ex_date = datetime.fromtimestamp(ex_timestamp, tz=timezone.utc).date()
+        except (ValueError, TypeError, OverflowError, OSError):
+            ex_date = None
+        if ex_date is not None and ex_date >= today:
             events.append({"date": ex_date.strftime("%Y-%m-%d"), "type": "ex_dividend", "label": "Ex-dividend date"})
     if _is_fund_like(info):
         return {"ticker": ticker, "events": events, "count": len(events)}

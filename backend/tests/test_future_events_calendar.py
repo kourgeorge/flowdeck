@@ -59,6 +59,39 @@ def test_calendar_date_used_when_history_is_only_past(monkeypatch):
     }]
 
 
+def test_non_numeric_ex_dividend_timestamp_keeps_calendar_earnings(monkeypatch):
+    _install(
+        monkeypatch,
+        calendar={"Earnings Date": [SOON]},
+        info={"quoteType": "EQUITY", "exDividendDate": "not-a-timestamp"},
+    )
+    result = y_finance.get_future_events("abc")
+    assert [e for e in result["events"] if e["type"] == "earnings"] == [{
+        "date": SOON.isoformat(),
+        "type": "earnings",
+        "label": "Earnings",
+        "eps_estimate": None,
+    }]
+    assert [e for e in result["events"] if e["type"] == "ex_dividend"] == []
+
+
+@pytest.mark.parametrize("ex_timestamp", [float("inf"), float("nan"), 10**100])
+def test_non_finite_or_out_of_range_ex_dividend_timestamp_keeps_calendar_earnings(monkeypatch, ex_timestamp):
+    _install(
+        monkeypatch,
+        calendar={"Earnings Date": [SOON]},
+        info={"quoteType": "EQUITY", "exDividendDate": ex_timestamp},
+    )
+    result = y_finance.get_future_events("abc")
+    assert [e for e in result["events"] if e["type"] == "earnings"] == [{
+        "date": SOON.isoformat(),
+        "type": "earnings",
+        "label": "Earnings",
+        "eps_estimate": None,
+    }]
+    assert [e for e in result["events"] if e["type"] == "ex_dividend"] == []
+
+
 def test_two_date_calendar_uses_first_and_says_estimate(monkeypatch):
     first = date(TODAY.year + 1, 1, 28)
     last = date(TODAY.year + 1, 2, 1)
