@@ -25,7 +25,6 @@ DEFAULT_CONFIG = {
     "data_vendors": {
         "core_stock_apis": "yfinance",
         "technical_indicators": "yfinance",
-        "fundamental_data": "yfinance",
         "news_data": "yfinance",
     },
     # Tool-level configuration (takes precedence over category-level)

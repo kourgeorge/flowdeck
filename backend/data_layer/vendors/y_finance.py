@@ -33,18 +33,13 @@ from .yfinance_fundamentals import (
     _provider_unavailable,
     _quote_summary_module,
     get_analyst_recommendations,
-    get_balance_sheet,
-    get_cashflow,
     get_company_info,
     get_company_officers,
     get_extended_info,
     get_financial_charts,
     get_financial_statements,
     get_fund_info,
-    get_fundamentals,
     get_fundamentals_core,
-    get_income_statement,
-    get_insider_transactions,
     get_insider_transactions_app_format,
     FundamentalsProviderUnavailable,
 )
@@ -53,7 +48,6 @@ from .yfinance_news_events import (
     _to_date,
     get_future_events,
     get_news_app_format,
-    get_yfinance_news,
 )
 
 from . import yfinance_fundamentals as _fundamentals_module

@@ -411,11 +411,13 @@ async def get_market_history(
     - Analyzing prediction accuracy
     """
     from backend.data_layer.vendors import polymarket_vendor
-    from datetime import datetime, timedelta
-    
+    from datetime import datetime, timedelta, timezone
+
     try:
-        end_date = datetime.now().strftime("%Y-%m-%d")
-        start_date = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+        # UTC, as the vendor turns these into CLOB Unix-second bounds (T-411).
+        now = datetime.now(timezone.utc)
+        end_date = now.strftime("%Y-%m-%d")
+        start_date = (now - timedelta(days=days)).strftime("%Y-%m-%d")
         
         history = await asyncio.to_thread(
             polymarket_vendor.get_market_history,

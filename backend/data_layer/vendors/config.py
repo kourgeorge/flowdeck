@@ -27,7 +27,6 @@ def _default_config() -> Dict[str, Any]:
         "data_vendors": {
             "core_stock_apis": "yfinance",
             "technical_indicators": "yfinance",
-            "fundamental_data": "yfinance",
             "news_data": "yfinance",
         },
         "tool_vendors": {},

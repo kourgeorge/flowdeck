@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from data_layer.market import MarketDataLayer
 from data_layer.vendors import yahoo_news as yahoo
-from data_layer.vendors.y_finance import get_news_app_format, get_yfinance_news
+from data_layer.vendors.y_finance import get_news_app_format
 from routers.data_api import data_news_batch_stream, news_router
 from services import data_cache
 
@@ -83,12 +83,12 @@ class TestYahooSearch(unittest.TestCase):
         with self.assertRaises(yahoo.YahooNewsError):
             yahoo.search_news("AAPL")
 
-    def test_legacy_and_app_entry_points_use_search_and_filter_dates(self):
+    def test_search_filters_dates_and_app_entry_point_uses_search(self):
         def ts(day):
             return int(datetime(2026, 10, day, 12, tzinfo=timezone.utc).timestamp())
         self.respond({"news": [article("before", ts(3)), article("inside", ts(5)), article("after", ts(7))]})
-        legacy = json.loads(get_yfinance_news("aapl", "2026-10-04", "2026-10-06"))
-        self.assertEqual([a["uuid"] for a in legacy["articles"]], ["inside"])
+        dated = yahoo.get_ticker_news("aapl", start_date="2026-10-04", end_date="2026-10-06")
+        self.assertEqual([a["uuid"] for a in dated["articles"]], ["inside"])
         self.respond({"news": [article()]})
         self.assertEqual(get_news_app_format("AAPL")["count"], 1)
 
