@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from sqlalchemy import and_
+from sqlalchemy import and_, func
 from sqlalchemy.orm import Session, aliased
 
 from ai_engine.llm_usage import set_cost
@@ -187,6 +187,30 @@ def get_user_usage_history(
         [execution.id for _tx, execution in execution_rows if execution is not None],
     )
 
+    # A failed or duplicate run is paid back with a separate "refund" row, so
+    # counting only the charge showed refunded runs as spent (balance 800 but
+    # history said 600). Refunds are matched by execution id, as in
+    # /usage-breakdown, because refund_for_execution deletes the Execution row.
+    charged_ids = [
+        tx.related_entity_id
+        for tx, _execution in execution_rows
+        if tx.related_entity_type == "execution" and tx.related_entity_id is not None
+    ]
+    refund_left: dict[int, int] = {}
+    if charged_ids:
+        refund_rows = (
+            db.query(Usage.related_entity_id, func.sum(Usage.amount))
+            .filter(
+                Usage.user_id == user_id,
+                Usage.transaction_type == "refund",
+                Usage.related_entity_type == "execution",
+                Usage.related_entity_id.in_(charged_ids),
+            )
+            .group_by(Usage.related_entity_id)
+            .all()
+        )
+        refund_left = {ex_id: abs(int(amount or 0)) for ex_id, amount in refund_rows}
+
     assistant_message = aliased(ChatMessage)
     chat_cost_tx = aliased(Usage)
     chat_rows = (
@@ -231,7 +255,14 @@ def get_user_usage_history(
     }
 
     for tx, execution in execution_rows:
-        platform_tokens = abs(int(tx.amount or 0))
+        charged = abs(int(tx.amount or 0))
+        refund_key = tx.related_entity_id if tx.related_entity_type == "execution" else None
+        # Take the refund out of the pot so one refund never cancels two charges.
+        refunded = min(charged, refund_left.get(refund_key, 0)) if refund_key is not None else 0
+        if refunded:
+            refund_left[refund_key] -= refunded
+        platform_tokens = charged - refunded
+        fully_refunded = charged > 0 and platform_tokens == 0
         report_usage = execution_usage.get(execution.id if execution else -1, {})
         llm_total = _as_int(report_usage.get("total_tokens"))
         input_tokens = _as_int(report_usage.get("input_tokens"))
@@ -254,6 +285,10 @@ def get_user_usage_history(
             summary["digest_count"] += 1
             summary["digest_platform_tokens"] += platform_tokens
             summary["digest_llm_tokens"] += llm_total or 0
+
+        if fully_refunded:
+            # Without this a deleted duplicate run fell back to "completed".
+            status = "refunded"
 
         sort_at = _as_utc(tx.created_at)
         items.append(

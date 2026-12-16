@@ -63,6 +63,7 @@ function getUsageStatusClasses(status: string): string {
   if (status === 'completed') return 'border-emerald-400/30 bg-emerald-400/15 text-emerald-200';
   if (status === 'failed') return 'border-red-400/30 bg-red-400/15 text-red-200';
   if (status === 'running') return 'border-amber-400/30 bg-amber-400/15 text-amber-100';
+  if (status === 'refunded') return 'border-sky-400/30 bg-sky-400/15 text-sky-100';
   return 'border-slate-500/30 bg-slate-500/10 text-slate-200';
 }
 
