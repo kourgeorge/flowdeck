@@ -6,7 +6,6 @@ Resolvers are registered per execution_type; add a new resolver to support a new
 """
 
 import asyncio
-import json
 from typing import Any, Callable, Dict, List
 
 from fastapi import APIRouter, HTTPException
@@ -22,6 +21,7 @@ from routers._public_report import (
     public_resource_base,
     public_resources,
 )
+from services.cost_facts import parse_metadata
 from services.share_service import decode_share_token
 
 router = APIRouter(prefix="/api/share", tags=["Share Links"])
@@ -203,14 +203,7 @@ def _resolve_daily_digest(db: Session, ex: Execution) -> Dict[str, Any]:
     )
     if not report:
         raise HTTPException(status_code=404, detail="Report not found")
-    meta: Dict[str, Any] = {}
-    if report.metadata_json:
-        try:
-            meta = json.loads(report.metadata_json) or {}
-        except Exception:
-            pass
-    if not isinstance(meta, dict):
-        meta = {}
+    meta: Dict[str, Any] = parse_metadata(report.metadata_json)
     shown = _shown_tickers(meta.get("priority_tickers"))
     return {
         "type": "digest",

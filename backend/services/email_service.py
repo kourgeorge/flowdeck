@@ -1,7 +1,6 @@
 """Send report notification, welcome, and admin emails via AgentMail (SMTP or HTTP API)."""
 
 import os
-import json
 import html
 import base64
 import logging
@@ -20,6 +19,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from database import SessionLocal
 from config import get_frontend_url
 from models.db_models import Subscription, User, Execution, Report
+from services.cost_facts import parse_metadata
 
 # Load env from backend/.env
 _env_path = Path(__file__).resolve().parent.parent / ".env"
@@ -1251,12 +1251,7 @@ def send_daily_digest_email_to_user(execution_id: int, user_email: str) -> bool:
         if not report:
             return False
 
-        meta: dict = {}
-        if report.metadata_json:
-            try:
-                meta = json.loads(report.metadata_json) or {}
-            except Exception:
-                meta = {}
+        meta: dict = parse_metadata(report.metadata_json)
 
         digest_date = str(meta.get("digest_date") or "")
         span_label = str(meta.get("span_label") or "Daily")

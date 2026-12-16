@@ -10,6 +10,7 @@ from sqlalchemy import text
 
 from config import LLM_TOKENS_PER_PLATFORM_TOKEN
 from models.db_models import User, Execution, ReportView, Usage
+from services.cost_facts import parse_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -230,42 +231,61 @@ def record_analysis_run(creator_id: int, ticker: str, db: Session) -> Optional[i
     return record_execution(creator_id, "ticker", "ticker", ticker.upper(), db)
 
 
-def deduct_for_analysis(user_id: int, ticker: str, db: Session) -> Tuple[bool, Optional[int]]:
+def _deduct_for_execution(
+    user_id: int,
+    db: Session,
+    *,
+    cost: int,
+    execution_type: str,
+    subject_type: str,
+    subject_id: str,
+    cost_type: str,
+    meta_key: str,
+    description: str,
+) -> Tuple[bool, Optional[int]]:
     """
-    Deduct COST_PER_ANALYSIS from user via transaction ledger and create Execution (ticker run).
-    Returns (True, execution_id) on success, (False, None) if insufficient balance.
-    Balance is computed from Usage ledger (single source of truth).
+    Shared charge flow for paid runs: create the Execution and its cost row in
+    one commit, or write nothing. Kept in one place so a fix to the money path
+    reaches analysis and digest charges alike.
+    Returns (True, execution_id) on success, (False, None) if insufficient balance or error.
     """
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         return (False, None)
-    
+
     # Ensure user has initial balance
     ensure_user_balance(user_id, db)
-    
+
     # Check balance from ledger
     balance = get_balance_from_ledger(user_id, db)
-    if balance < COST_PER_ANALYSIS:
+    if balance < cost:
         return (False, None)
-    
+
     try:
         # Create execution first
-        ex_id = record_execution(user_id, "ticker", "ticker", ticker.upper(), db, commit=False)
-        
-        # Record transaction (this updates the ledger)
-        metadata = {"ticker": ticker.upper(), "execution_id": ex_id}
-        tx = record_transaction(
-            user_id=user_id,
-            amount=-COST_PER_ANALYSIS,
-            transaction_type="analysis_cost",
-            related_entity_type="execution",
-            related_entity_id=ex_id,
-            metadata=metadata,
-            description=f"Analysis run for {ticker.upper()}",
+        ex_id = record_execution(
+            creator_id=user_id,
+            execution_type=execution_type,
+            subject_type=subject_type,
+            subject_id=subject_id,
             db=db,
             commit=False,
         )
-        
+
+        # Record transaction (this updates the ledger)
+        metadata = {meta_key: subject_id, "execution_id": ex_id}
+        tx = record_transaction(
+            user_id=user_id,
+            amount=-cost,
+            transaction_type=cost_type,
+            related_entity_type="execution",
+            related_entity_id=ex_id,
+            metadata=metadata,
+            description=description,
+            db=db,
+            commit=False,
+        )
+
         if tx:
             db.commit()
             return (True, ex_id)
@@ -275,6 +295,26 @@ def deduct_for_analysis(user_id: int, ticker: str, db: Session) -> Tuple[bool, O
     except Exception:
         db.rollback()
         return (False, None)
+
+
+def deduct_for_analysis(user_id: int, ticker: str, db: Session) -> Tuple[bool, Optional[int]]:
+    """
+    Deduct COST_PER_ANALYSIS from user via transaction ledger and create Execution (ticker run).
+    Returns (True, execution_id) on success, (False, None) if insufficient balance.
+    Balance is computed from Usage ledger (single source of truth).
+    """
+    symbol = ticker.upper()
+    return _deduct_for_execution(
+        user_id,
+        db,
+        cost=COST_PER_ANALYSIS,
+        execution_type="ticker",
+        subject_type="ticker",
+        subject_id=symbol,
+        cost_type="analysis_cost",
+        meta_key="ticker",
+        description=f"Analysis run for {symbol}",
+    )
 
 
 def deduct_for_digest(user_id: int, subject_id: str, db: Session) -> Tuple[bool, Optional[int]]:
@@ -284,52 +324,17 @@ def deduct_for_digest(user_id: int, subject_id: str, db: Session) -> Tuple[bool,
     Returns (True, execution_id) on success, (False, None) if insufficient balance or error.
     Balance is computed from Usage ledger (single source of truth).
     """
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        return (False, None)
-    
-    # Ensure user has initial balance
-    ensure_user_balance(user_id, db)
-    
-    # Check balance from ledger
-    balance = get_balance_from_ledger(user_id, db)
-    if balance < COST_PER_DIGEST:
-        return (False, None)
-    
-    try:
-        # Create execution first
-        ex_id = record_execution(
-            creator_id=user_id,
-            execution_type="daily_digest",
-            subject_type="user_date",
-            subject_id=subject_id,
-            db=db,
-            commit=False,
-        )
-        
-        # Record transaction (this updates the ledger)
-        metadata = {"subject_id": subject_id, "execution_id": ex_id}
-        tx = record_transaction(
-            user_id=user_id,
-            amount=-COST_PER_DIGEST,
-            transaction_type="digest_cost",
-            related_entity_type="execution",
-            related_entity_id=ex_id,
-            metadata=metadata,
-            description=f"Daily digest for {subject_id}",
-            db=db,
-            commit=False,
-        )
-        
-        if tx:
-            db.commit()
-            return (True, ex_id)
-        else:
-            db.rollback()
-            return (False, None)
-    except Exception:
-        db.rollback()
-        return (False, None)
+    return _deduct_for_execution(
+        user_id,
+        db,
+        cost=COST_PER_DIGEST,
+        execution_type="daily_digest",
+        subject_type="user_date",
+        subject_id=subject_id,
+        cost_type="digest_cost",
+        meta_key="subject_id",
+        description=f"Daily digest for {subject_id}",
+    )
 
 
 def record_view(execution_id: int, viewer_id: int, db: Session) -> bool:
@@ -699,13 +704,7 @@ def update_usage_with_llm_data(
         usage_entry.llm_tokens = llm_tokens
     
     # Update metadata with detailed breakdown
-    import json
-    metadata = {}
-    if usage_entry.metadata_json:
-        try:
-            metadata = json.loads(usage_entry.metadata_json) or {}
-        except Exception:
-            pass
+    metadata = parse_metadata(usage_entry.metadata_json)
     
     # Add LLM usage details to metadata
     if input_tokens is not None:
