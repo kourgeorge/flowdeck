@@ -99,10 +99,17 @@ export function isAuthenticationError(error: unknown): boolean {
 /**
  * Get a user-friendly message for insufficient tokens with context
  */
-export function getInsufficientTokensMessage(context: 'chat' | 'report' | 'brief' | 'general' = 'general'): string {
+export function getInsufficientTokensMessage(
+  context: 'chat' | 'report' | 'brief' | 'general' = 'general',
+  // The price lives on the backend (analysis_cost on GET /api/me); without it,
+  // say nothing about the amount rather than a number that may be stale.
+  analysisCost?: number | null,
+): string {
   const messages = {
     chat: 'Insufficient DECK coins to continue chatting. Please purchase more tokens.',
-    report: 'Insufficient DECK coins to create a report. You need 200 tokens to generate a stock analysis report.',
+    report: analysisCost != null
+      ? `Insufficient DECK coins to create a report. You need ${analysisCost} tokens to generate a stock analysis report.`
+      : 'Insufficient DECK coins to create a report. Please purchase more tokens.',
     brief: 'Insufficient DECK coins to create a brief. Please purchase more tokens.',
     general: 'Insufficient DECK coins. Please purchase more tokens to continue.',
   };

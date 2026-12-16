@@ -1,5 +1,6 @@
 import { useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
 import type { AnalysisStatus, TickerPageData } from '../../services/types';
 import ReportTabs, { OVERVIEW_TAB_KEY } from '../ReportTabs';
 import ReportViewer from '../ReportViewer';
@@ -33,6 +34,10 @@ interface AiAnalysisTabProps {
   historicalReportsData: Record<string, any> | null;
   handleSelectHistoricalRun: (analysisRunId: number | null) => void | Promise<void>;
   handleGenerateReport: (source?: 'fresh' | 'generate') => void | Promise<void>;
+  isSignedIn: boolean;
+  /** From GET /api/me; null when unknown (signed out, or the request failed). */
+  tokenBalance: number | null;
+  analysisCost: number | null;
   isStartingAnalysis: boolean;
   availableReports: string[];
   selectedReport: string | null;
@@ -51,12 +56,24 @@ export default function AiAnalysisTab({
   analysisReferencePriceFromMetadata, analysisReferencePrice, activeAnalysisDate, modelsUsed,
   activeRecommendation, runSelectorRef, runDropdownRef, runDropdownPosition, runSelectorOpen,
   setRunSelectorOpen, isLoadingHistoricalRun, historicalReportsData, handleSelectHistoricalRun,
-  handleGenerateReport, isStartingAnalysis, availableReports, selectedReport, handleSelectReport,
+  handleGenerateReport, isSignedIn, tokenBalance, analysisCost, isStartingAnalysis, availableReports, selectedReport, handleSelectReport,
   reportScores, currentReportContent, currentReportScore, currentReportScoreLabel,
   currentReportData, analysisProgress,
 }: AiAnalysisTabProps) {
   // Only this tab uses these two, so they live here rather than in the shell.
   const [shareCopied, setShareCopied] = useState(false);
+  const [confirmSource, setConfirmSource] = useState<'fresh' | 'generate' | null>(null);
+  // Only block when both numbers are known; otherwise the backend's 402 decides.
+  const cannotAfford = isSignedIn && tokenBalance != null && analysisCost != null && tokenBalance < analysisCost;
+  const costSuffix = isSignedIn && analysisCost != null ? ` · ${analysisCost.toLocaleString()} tokens` : '';
+  const todaysReportTime = isSignedIn ? todaysCompletedReportTime(stockData) : null;
+  // A second run on the same day costs the full price again and rarely changes
+  // much, so ask first. Any completed report counts, whoever started it.
+  const requestRun = (source: 'fresh' | 'generate') => {
+    if (cannotAfford) return;
+    if (todaysReportTime) { setConfirmSource(source); return; }
+    void handleGenerateReport(source);
+  };
   const [showModelNames, setShowModelNames] = useState(() => {
     try {
       return localStorage.getItem('flowdeck_show_model_names') === 'true';
@@ -194,12 +211,13 @@ export default function AiAnalysisTab({
                         )}
                       </button>
                     )}
+                  <div className="flex flex-col items-end gap-1">
                   <div ref={runSelectorRef} className="relative flex items-stretch w-fit max-w-full rounded-lg border border-blue-500 bg-blue-600 hover:bg-blue-700 transition-colors">
                       <button
                         type="button"
-                        onClick={() => handleGenerateReport('fresh')}
-                        disabled={isStartingAnalysis || stockData.is_generating}
-                        className={`flex items-center gap-2 px-4 py-2 text-white font-medium transition-colors ${isStartingAnalysis || stockData.is_generating ? 'bg-blue-500/60 cursor-default opacity-80' : ''} ${(stockData.historical_analyses?.length ?? 0) > 1 ? 'pr-2 rounded-l-lg' : 'rounded-lg'}`}
+                        onClick={() => requestRun('fresh')}
+                        disabled={isStartingAnalysis || stockData.is_generating || cannotAfford}
+                        className={`flex items-center gap-2 px-4 py-2 text-white font-medium transition-colors ${isStartingAnalysis || stockData.is_generating || cannotAfford ? 'bg-blue-500/60 cursor-default opacity-80' : ''} ${(stockData.historical_analyses?.length ?? 0) > 1 ? 'pr-2 rounded-l-lg' : 'rounded-lg'}`}
                       >
                         {isStartingAnalysis ? (
                           <svg className="w-4 h-4 animate-spin shrink-0" fill="none" viewBox="0 0 24 24">
@@ -214,7 +232,7 @@ export default function AiAnalysisTab({
                         ) : (
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
                         )}
-                        {isStartingAnalysis ? 'Starting...' : stockData.is_generating ? 'Running…' : 'Run Fresh Analysis'}
+                        {isStartingAnalysis ? 'Starting...' : stockData.is_generating ? 'Running…' : `Run Fresh Analysis${costSuffix}`}
                       </button>
                       {stockData.has_reports && (stockData.historical_analyses?.length ?? 0) > 1 && (
                         <>
@@ -293,6 +311,8 @@ export default function AiAnalysisTab({
                         </>
                       )}
                     </div>
+                    <RunCostNote isSignedIn={isSignedIn} tokenBalance={tokenBalance} cannotAfford={cannotAfford} analysisCost={analysisCost} />
+                  </div>
                   </div>
                 </div>
               </div>
@@ -352,8 +372,8 @@ export default function AiAnalysisTab({
                           </p>
                           <button
                             type="button"
-                            onClick={() => handleGenerateReport('fresh')}
-                            disabled={isStartingAnalysis || stockData.is_generating}
+                            onClick={() => requestRun('fresh')}
+                            disabled={isStartingAnalysis || stockData.is_generating || cannotAfford}
                             className="inline-flex items-center gap-2 px-5 py-2.5 text-white font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-70 disabled:cursor-not-allowed transition-colors"
                           >
                             {isStartingAnalysis || stockData.is_generating ? (
@@ -365,9 +385,12 @@ export default function AiAnalysisTab({
                                 {stockData.is_generating ? 'Running…' : 'Starting...'}
                               </>
                             ) : (
-                              'Run Fresh Analysis'
+                              `Run Fresh Analysis${costSuffix}`
                             )}
                           </button>
+                          <div className="mt-2 flex justify-center">
+                            <RunCostNote isSignedIn={isSignedIn} tokenBalance={tokenBalance} cannotAfford={cannotAfford} analysisCost={analysisCost} />
+                          </div>
                         </div>
                       )
                     ) : (
@@ -392,14 +415,17 @@ export default function AiAnalysisTab({
                   <p className="text-gray-400 mb-4">No analysis reports available yet.</p>
                   <button
                     type="button"
-                    onClick={() => handleGenerateReport('generate')}
-                    disabled={isStartingAnalysis}
+                    onClick={() => requestRun('generate')}
+                    disabled={isStartingAnalysis || cannotAfford}
                     className={`px-6 py-3 text-white font-semibold rounded-lg transition-colors ${
-                      isStartingAnalysis ? 'bg-blue-500/60 cursor-default opacity-80' : 'bg-blue-600 hover:bg-blue-700'
+                      isStartingAnalysis || cannotAfford ? 'bg-blue-500/60 cursor-default opacity-80' : 'bg-blue-600 hover:bg-blue-700'
                     }`}
                   >
-                    {isStartingAnalysis ? 'Starting Analysis...' : 'Generate Analysis Report →'}
+                    {isStartingAnalysis ? 'Starting Analysis...' : `Generate Analysis Report${costSuffix} →`}
                   </button>
+                  <div className="mt-2 flex justify-center">
+                    <RunCostNote isSignedIn={isSignedIn} tokenBalance={tokenBalance} cannotAfford={cannotAfford} analysisCost={analysisCost} />
+                  </div>
                 </div>
               )}
               {stockData.is_generating && !(selectedRunId && historicalReportsData) && (
@@ -416,6 +442,59 @@ export default function AiAnalysisTab({
             </div>
           </>
         )}
+        {confirmSource && todaysReportTime && createPortal(
+          <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/60 px-4" role="dialog" aria-modal="true" aria-labelledby="same-day-run-title">
+            <div className="w-full max-w-sm rounded-lg border border-gray-600 bg-gray-900 p-5 shadow-xl">
+              <p id="same-day-run-title" className="text-white">
+                There is already a report from today ({todaysReportTime}).{' '}
+                {analysisCost != null ? `Spend ${analysisCost.toLocaleString()} tokens on a new one?` : 'Spend tokens on a new one?'}
+              </p>
+              <div className="mt-4 flex justify-end gap-2">
+                <button type="button" onClick={() => setConfirmSource(null)}
+                  className="px-4 py-2 rounded-lg border border-gray-500 text-gray-300 hover:bg-gray-800 hover:text-white text-sm">Cancel</button>
+                <button type="button"
+                  onClick={() => { const source = confirmSource; setConfirmSource(null); void handleGenerateReport(source); }}
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm">Run new analysis</button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
       </div>
+  );
+}
+
+/**
+ * Local time of the latest completed report when it is from today, else null.
+ * report_date is "YYYY-MM-DD HH:MM" in UTC (from Execution.created_at), and the
+ * backend's "today" for analysis_date is the UTC day, so compare in UTC.
+ * Anything else ("Generating...", a bare date) gets no prompt rather than a guess.
+ */
+function todaysCompletedReportTime(stockData: TickerPageData): string | null {
+  if (!stockData.has_reports || stockData.is_generating) return null;
+  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})/.exec(stockData.report_date ?? '');
+  if (!m || m[1] !== new Date().toISOString().slice(0, 10)) return null;
+  const when = new Date(`${m[1]}T${m[2]}:${m[3]}:00Z`);
+  if (Number.isNaN(when.getTime())) return null;
+  return when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function RunCostNote({ isSignedIn, tokenBalance, cannotAfford, analysisCost }: {
+  isSignedIn: boolean;
+  tokenBalance: number | null;
+  cannotAfford: boolean;
+  analysisCost: number | null;
+}) {
+  if (!isSignedIn || tokenBalance == null) return null;
+  return (
+    <div className={`text-xs ${cannotAfford ? 'text-amber-300' : 'text-gray-400'}`}>
+      Balance: {tokenBalance.toLocaleString()} tokens
+      {cannotAfford && analysisCost != null && (
+        <>
+          {' '}· need {analysisCost.toLocaleString()}.{' '}
+          <Link to="/profile#overview" className="underline text-blue-300 hover:text-blue-200">Buy tokens</Link>
+        </>
+      )}
+    </div>
   );
 }

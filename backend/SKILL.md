@@ -438,9 +438,15 @@ Response:
   "token_balance": 1000,
   "is_admin": false,
   "has_password": true,
-  "has_completed_investor_profile": false
+  "has_completed_investor_profile": false,
+  "analysis_cost": 200,
+  "brief_cost": 20
 }
 ```
+
+`analysis_cost` is the number of tokens one ticker analysis (`POST /api/analyses/start`) takes from
+`token_balance`, and `brief_cost` is the price of one daily or weekly brief. Check `token_balance >= analysis_cost`
+before starting a run; the start route still answers 402 when the balance is too low, and that is the real check.
 
 `has_password` is `false` for Google-only accounts — such an account cannot use `/api/auth/login` until a
 password is set via `PATCH /api/me`.
