@@ -25,14 +25,16 @@ def _install_fake_service(monkeypatch, shares, cashflow_years, revenues, balance
         {"fiscalDateEnding": f"{2025 - i}-12-31", "totalRevenue": str(r)}
         for i, r in enumerate(revenues)
     ]
-    cashflow = [
-        {
-            "fiscalDateEnding": f"{2025 - i}-12-31",
-            "operatingCashFlow": str(op),
-            "capitalExpenditure": str(cx),
-        }
-        for i, (op, cx) in enumerate(cashflow_years)
-    ]
+    # A None operating cash flow or capex leaves that field out of the report,
+    # the way a filer with a missing line item comes back from the service.
+    cashflow = []
+    for i, (op, cx) in enumerate(cashflow_years):
+        report = {"fiscalDateEnding": f"{2025 - i}-12-31"}
+        if op is not None:
+            report["operatingCashFlow"] = str(op)
+        if cx is not None:
+            report["capitalExpenditure"] = str(cx)
+        cashflow.append(report)
 
     def fake_statements(ticker, statement_type, freq, **_kw):
         if statement_type == "cashflow" and freq in ("annual", "both"):
@@ -227,3 +229,34 @@ def test_negative_middle_fcf_counts_full_span(monkeypatch):
     result = _run()
     assert abs(result["dcf_inputs"]["fcf_growth_rate"] - 0.1) < 1e-9
     assert result["data_sources"]["fcf_growth_rate"] == ["historical_fcf_cagr"]
+
+
+def test_missing_middle_capex_still_counts_the_year(monkeypatch):
+    # FCF 200 (newest), ?, ?, no capex, 100 (oldest): five annual reports span
+    # four years, so 100 -> 200 is 18.9%/yr. Dropping the incomplete year used
+    # to shorten the span to three years and report 26%.
+    _install_fake_service(
+        monkeypatch, "1000000",
+        [(210, 10), (180, 10), (150, None), (130, 10), (110, 10)],
+        [500, 100],
+    )
+    result = _run()
+    assert abs(result["dcf_inputs"]["fcf_growth_rate"] - (2 ** 0.25 - 1)) < 1e-9
+    assert result["data_sources"]["fcf_growth_rate"] == ["historical_fcf_cagr"]
+    # historical_fcf still lists only the years that have both numbers.
+    assert len(result["historical_fcf"]) == 4
+    assert "2023-12-31" not in [item["year"] for item in result["historical_fcf"]]
+
+
+def test_missing_newest_capex_gives_no_fcf_cagr(monkeypatch):
+    # Without the newest year's capex there is no end point, so the FCF CAGR
+    # is refused and the flagged revenue fallback is used instead of measuring
+    # growth from an older year as if it were today.
+    _install_fake_service(
+        monkeypatch, "1000000",
+        [(210, None), (180, 10), (150, 10), (130, 10), (110, 10)],
+        [133.1, 121, 110, 100],
+    )
+    result = _run()
+    assert abs(result["dcf_inputs"]["fcf_growth_rate"] - 0.1) < 1e-6
+    assert result["data_sources"]["fcf_growth_rate"] == ["revenue_cagr_3y", "FALLBACK_ESTIMATE"]

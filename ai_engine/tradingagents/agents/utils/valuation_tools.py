@@ -1399,12 +1399,20 @@ def get_dcf_inputs(
         capex = _first_numeric(cf_reports[0], *_CAPEX_KEYS)
     
     # Calculate historical FCF for last 3-5 years
+    # fcf_span keeps one entry per report, None for an incomplete year, so
+    # _cagr counts a missing middle year in the span (dropping it turned
+    # 100 -> 200 over four years into 26%/yr instead of 18.9%) and refuses
+    # when the newest or oldest year is the incomplete one.
+    fcf_span = []
     if cf_reports:
         for report in cf_reports[:5]:
             op_cf = _first_numeric(report, *_OPERATING_CF_KEYS)
             cx = _first_numeric(report, *_CAPEX_KEYS)
-            if op_cf is not None and cx is not None:
+            if op_cf is None or cx is None:
+                fcf_span.append({"fcf": None})
+            else:
                 fcf = op_cf - abs(cx)
+                fcf_span.append({"fcf": fcf})
                 historical_fcf.append({
                     "year": report.get("fiscalDateEnding"),
                     "operating_cf": op_cf,
@@ -1455,7 +1463,7 @@ def get_dcf_inputs(
         # _cagr expects newest-first reports (like income_reports); pre-reversing
         # here turned growth into decline. Negative-FCF years are kept so _cagr
         # can refuse a loss at either end and count loss years in the span.
-        fcf_growth_rate = _cagr([{"fcf": item["fcf"]} for item in historical_fcf], "fcf")
+        fcf_growth_rate = _cagr(fcf_span, "fcf")
     if fcf_growth_rate is not None:
         growth_data_source.append("historical_fcf_cagr")
 
