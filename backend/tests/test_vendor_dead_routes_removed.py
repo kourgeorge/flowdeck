@@ -53,6 +53,7 @@ def test_categories_list_only_routed_methods(monkeypatch):
         ("google", "get_google_news"),
         ("alpha_vantage", "get_news"),
         ("alpha_vantage", "get_fundamentals"),
+        ("alpha_vantage_common", "format_datetime_for_api"),
     ],
 )
 def test_dead_vendor_functions_are_gone(module, name):
