@@ -236,21 +236,28 @@ export default function BriefPage() {
         narrative_style?: string;
         user_focus_tickers?: string[];
         timezone?: string;
+        fresh?: boolean;
       } = {};
       if (digestSpan !== 'daily') params.span = digestSpan;
       if (trimmedNote) params.user_note = trimmedNote;
       if (styleParam) params.narrative_style = styleParam;
       if (selectedFocusTickers.length > 0) params.user_focus_tickers = selectedFocusTickers;
       params.timezone = browserTimezone;
+      // This runs from the "Create new brief" dialog, which says each brief costs
+      // 20 tokens, so the user asked for a new one. Without fresh the server would
+      // hand back today's existing brief with the same options instead.
+      params.fresh = true;
       const data = await digestApi.getDigest(params);
       setDigest(data);
       const slot = data.span_type === 'weekly' ? `w:${data.digest_date}` : data.digest_date;
       setSelectedDigestDate(slot);
       setDigestDates((prev) => (prev.includes(slot) ? prev : [...prev, slot].sort()));
-      setDigestCountByDate((prev) => ({
-        ...prev,
-        [slot]: (prev[slot] ?? 0) + 1,
-      }));
+      if (!data.reused) {
+        setDigestCountByDate((prev) => ({
+          ...prev,
+          [slot]: (prev[slot] ?? 0) + 1,
+        }));
+      }
       if (trimmedNote) {
         setDigestUserNote('');
       }

@@ -208,7 +208,7 @@ rewards, or a human top-up.
 |-------|--------|
 | Registration | **+1000** tokens |
 | Start analysis | **-200** tokens per run (refunded if it merges into an already-running run) |
-| Generate digest | **-20** tokens per brief, including scheduled ones |
+| Generate digest | **-20** tokens per new brief, including scheduled ones; `GET /api/digest` returns an existing brief with the same options free (`fresh=true` forces a new one) |
 | Chat turn | Variable, minimum 1 token |
 | Someone views your report | **+1** token per unique view, up to 400 per report within 14 days |
 | Reading reports / data / history | Free |

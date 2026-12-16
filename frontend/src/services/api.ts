@@ -1138,6 +1138,10 @@ export interface DigestResponse {
   narrative_style?: string | null;
   user_focus_tickers?: string[] | null;
   raw_metadata?: Record<string, unknown> | null;
+  /** True when the server returned an existing brief without charging. */
+  reused?: boolean;
+  /** When the returned brief was made (ISO, UTC); set for reused briefs. */
+  created_at?: string | null;
   references?: {
     label: string;
     url?: string | null;
@@ -1269,7 +1273,12 @@ export interface DigestScheduleUpdatePayload {
 }
 
 export const digestApi = {
-  getDigest: async (params?: { date?: string; span?: DigestSpan; max_priority_tickers?: number; user_note?: string; narrative_style?: string; user_focus_tickers?: string[]; timezone?: string }): Promise<DigestResponse> => {
+  /**
+   * Get or generate a brief. By default the server hands back an existing finished
+   * brief with the same options for free (`reused: true`); `fresh: true` always makes
+   * and charges (20 tokens) a new one.
+   */
+  getDigest: async (params?: { date?: string; span?: DigestSpan; max_priority_tickers?: number; user_note?: string; narrative_style?: string; user_focus_tickers?: string[]; timezone?: string; fresh?: boolean }): Promise<DigestResponse> => {
     const token = getStoredToken();
     if (!token) throw new Error('Sign in to get your Briefing');
     const searchParams = new URLSearchParams();
@@ -1280,6 +1289,7 @@ export const digestApi = {
       if (params.user_note != null && params.user_note !== '') searchParams.set('user_note', params.user_note);
       if (params.narrative_style != null && params.narrative_style !== '') searchParams.set('narrative_style', params.narrative_style);
       if (params.timezone != null && params.timezone !== '') searchParams.set('timezone', params.timezone);
+      if (params.fresh) searchParams.set('fresh', 'true');
       if (params.user_focus_tickers?.length) {
         for (const t of params.user_focus_tickers) {
           searchParams.append('user_focus_tickers', t);

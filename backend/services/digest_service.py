@@ -623,6 +623,62 @@ def get_digests_for_date(
     return briefs
 
 
+def _brief_options(user_note, narrative_style, user_focus_tickers) -> tuple:
+    """The request options a stored brief must share to be handed back again.
+
+    build_digest_metadata only stores these keys when they are truthy, so an
+    empty note or focus list and a missing one must compare equal.
+    """
+    return (
+        user_note or None,
+        narrative_style or None,
+        tuple(str(t) for t in (user_focus_tickers or [])) or None,
+    )
+
+
+def find_reusable_brief(
+    db: Session,
+    user_id: int,
+    *,
+    digest_date: str,
+    span_type: str,
+    user_note: Optional[str] = None,
+    narrative_style: Optional[str] = None,
+    user_focus_tickers: Optional[list[str]] = None,
+) -> Optional[DigestBriefItem]:
+    """Newest finished brief in this slot made with the same options, or None.
+
+    GET /api/digest used to charge 20 tokens on every call, so re-opening the
+    Brief page or a client/proxy retry paid again for the same brief. Only
+    completed runs with a saved report count (same rule as history), so a
+    failed or still-running run is never handed back. max_priority_tickers is
+    not stored in the brief's metadata, so it cannot take part in the match.
+    """
+    slot = _build_slot(span_type, digest_date)
+    wanted = _brief_options(user_note, narrative_style, user_focus_tickers)
+    executions = (
+        db.query(Execution)
+        .filter(
+            *_completed_brief_filters(user_id),
+            Execution.subject_id == f"{user_id}:{slot}",
+        )
+        .order_by(Execution.created_at.desc(), Execution.id.desc())
+        .all()
+    )
+    for ex in executions:
+        report = (
+            db.query(Report)
+            .filter(Report.execution_id == ex.id, Report.report_type == "daily_digest")
+            .first()
+        )
+        if report is None:
+            continue
+        item = _report_to_brief_item(ex, report, slot)
+        if _brief_options(item.user_note, item.narrative_style, item.user_focus_tickers) == wanted:
+            return item
+    return None
+
+
 def delete_brief(db: Session, user_id: int, execution_id: int) -> bool:
     """
     Delete a daily_digest brief (Execution and its Reports; Reports cascade).

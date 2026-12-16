@@ -970,13 +970,15 @@ keys); the connection closes with code **4001** if it is missing or invalid.
 
 ## Digests (authenticated, costs tokens)
 
-A digest is a narrative brief across your subscribed tickers. **Each generated digest costs 20 tokens.**
+A digest is a narrative brief across your subscribed tickers. **Each newly generated digest costs 20 tokens.**
+Getting back a brief that already exists is free.
 
-### Generate or fetch a digest
+### Get or generate a digest
 
 ```bash
 GET /api/digest?span=daily&max_priority_tickers=5
 GET /api/digest?span=weekly&date=2026-08-17
+GET /api/digest?span=daily&fresh=true            # always make (and pay for) a new brief
 Authorization: Bearer YOUR_ACCESS_TOKEN
 ```
 
@@ -989,9 +991,18 @@ Authorization: Bearer YOUR_ACCESS_TOKEN
 | `narrative_style` | Style hint, e.g. `concise`, `professional`, `technical`, `story-like` |
 | `user_focus_tickers` | Symbols the brief should focus on (repeatable query param). At most 20; each must be a valid ticker symbol. Case and duplicates don't matter (`aapl` and `AAPL` count once). More than 20, or a bad symbol, returns **422** (nothing charged) |
 | `timezone` | IANA name, e.g. `Asia/Jerusalem`, used to resolve "today". A bad name is rejected with **400**, not treated as UTC |
+| `fresh` | `true` to always generate and charge a new brief. Default `false` (reuse, see below) |
+
+**Reuse.** By default, if you already have a finished brief for the same `date` and `span` made with the same
+`user_note`, `narrative_style` and `user_focus_tickers`, that brief is returned **free** with `"reused": true`
+and its `created_at`; nothing runs and nothing is charged, so re-reads and retries are safe. A failed brief is
+never reused. A different note, style or focus list makes a new brief. `max_priority_tickers` is not part of
+the match. Pass `fresh=true` to force a new, charged brief. To list or read past briefs, use the free history
+routes below.
 
 The response carries `narrative`, `what_to_watch`, `priority_tickers`, `important_events`, `span_type` /
-`span_label`, `references`, `resources`, `agent_steps`, `focus_snapshot`, and a `share_url` for the brief.
+`span_label`, `references`, `resources`, `agent_steps`, `focus_snapshot`, `execution_id`, a `share_url` for the
+brief, `reused` (true when an existing brief was returned free) and `created_at` (set for reused briefs).
 Returns **400** (nothing charged) for a bad `date`: `Invalid date, expected a real date as YYYY-MM-DD`. A bad
 `timezone` also returns **400** (nothing charged): `Choose a valid IANA timezone, such as America/New_York.`
 Returns **402** when the balance is under 20 tokens, **503** if the digest engine is unavailable.
@@ -1089,7 +1100,7 @@ answer is a plain list, so the cut is only logged on our side).
 |-------|--------|
 | Registration | **+1000** tokens |
 | Start analysis | **−200** tokens per run (refunded if it merges into an already-running run) |
-| Generate digest | **−20** tokens per brief (including scheduled ones) |
+| Generate digest | **−20** tokens per new brief (including scheduled ones); getting back an existing brief is free |
 | Chat turn | Variable, **minimum 1** token |
 | Someone views your report | **+1** token per unique view, up to **400** per report within 14 days |
 | Reading reports / data / history | **Free** |
@@ -1238,7 +1249,7 @@ API keys do **not** work on the analysis WebSocket — its `?token=` parameter i
 | POST | `/api/analyses/start` | Yes | Start AI analysis (200 tokens) |
 | GET | `/api/analyses/{analysis_run_id}/status` | Yes | Analysis status |
 | WS | `/ws/analyses/{analysis_run_id}?token=` | Yes | Live analysis progress |
-| GET | `/api/digest` | Yes | Generate or fetch a digest (20 tokens) |
+| GET | `/api/digest` | Yes | Get or generate a digest (existing brief free; new one or `fresh=true` 20 tokens) |
 | GET | `/api/digest/history/dates`, `/history/{slot}` | Yes | Past digests (free) |
 | DELETE | `/api/digest/briefs/{execution_id}` | Yes | Delete a digest |
 | POST | `/api/digest/briefs/{execution_id}/send-email` | Yes | Email a digest |
@@ -1269,7 +1280,7 @@ API keys do **not** work on the analysis WebSocket — its `?token=` parameter i
 | **Share a report publicly** | Use the `share_url` returned on report / ticker-page responses; readers hit `GET /api/share/{token}` |
 | **Start AI analysis** | `POST /api/analyses/start` (200 tokens); poll `GET /api/analyses/{analysis_run_id}/status` or open the WebSocket |
 | **Chat with AI analyst** | `POST /api/chat` or `/api/chat/stream`; resume via `session_id`, recover a dropped stream via `GET /api/chat/turns/{turn_id}` |
-| **Get a daily / weekly brief** | `GET /api/digest?span=daily` (20 tokens); schedule with `PUT /api/digest/schedules/{slot}` |
+| **Get a daily / weekly brief** | `GET /api/digest?span=daily` (20 tokens for a new brief, free if today's already exists); schedule with `PUT /api/digest/schedules/{slot}` |
 | **Read Polymarket prediction markets** | `GET /api/polymarket/ticker/{ticker}` |
 | **Check token balance / spend** | `GET /api/me` → `token_balance`; `GET /api/tokens/usage-breakdown?days=30` |
 | **Manage watchlist** | `GET/POST/PATCH/DELETE /api/subscriptions` |

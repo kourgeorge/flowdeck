@@ -17,6 +17,7 @@ from database import get_db
 from services.digest_service import (
     DateOutOfRangeError,
     InsufficientDigestBalance,
+    find_reusable_brief,
     run_and_store_digest,
     delete_brief as svc_delete_brief,
     get_digest_dates as svc_get_digest_dates,
@@ -51,6 +52,10 @@ class DigestResponse(BaseModel):
     raw_metadata: Optional[dict] = None
     share_url: Optional[str] = None
     focus_snapshot: Optional[dict[str, dict]] = None
+    # True when an earlier stored brief was handed back without a charge.
+    reused: bool = False
+    # When the returned brief was made (ISO, UTC). Set for reused briefs.
+    created_at: Optional[str] = None
 
 
 class DigestDatesResponse(BaseModel):
@@ -136,13 +141,26 @@ async def get_digest(
         max_length=64,
         description="Optional IANA timezone name from the client, e.g. 'Asia/Jerusalem'.",
     ),
+    fresh: bool = Query(
+        False,
+        description=(
+            "Make and charge a new brief even when one with the same options already "
+            "exists for this date and span. Default false: the existing brief is returned free."
+        ),
+    ),
 ):
     """
-    Generate a short, tailored User Daily Brief for the current user's portfolio (and persist it).
+    Get or generate the User Daily Brief for the current user's portfolio.
 
-    Uses the user's subscribed tickers, ranks them by attention (moves, news), fetches
-    evidence and platform reports, then runs interpretation agents to produce a
-    narrative brief and a "what to watch" section. Use span=daily (default) or span=weekly.
+    If a finished brief already exists for the same date and span with the same
+    user_note, narrative_style and user_focus_tickers, it is returned free with
+    "reused": true and its created_at. Otherwise, or with fresh=true, a new brief
+    is generated, stored and charged (20 tokens).
+
+    A new brief uses the user's subscribed tickers, ranks them by attention (moves,
+    news), fetches evidence and platform reports, then runs interpretation agents to
+    produce a narrative brief and a "what to watch" section. Use span=daily (default)
+    or span=weekly.
     """
     if date is not None:
         # Check before run_and_store_digest charges tokens. The agent used to be
@@ -176,6 +194,34 @@ async def get_digest(
         timezone_name,
         max_priority_tickers,
     )
+
+    if not fresh:
+        # A re-read, a client retry or a proxy retry used to pay 20 tokens again
+        # for the same brief. A lookup error only means we cannot prove a brief
+        # exists, so it falls through to the normal paid path.
+        try:
+            existing = find_reusable_brief(
+                db,
+                current_user.id,
+                digest_date=digest_date,
+                span_type=span_type,
+                user_note=user_note,
+                narrative_style=narrative_style,
+                user_focus_tickers=user_focus_tickers,
+            )
+        except Exception as e:
+            logger.warning("Digest reuse lookup failed for user_id=%s: %s", current_user.id, e)
+            existing = None
+        if existing is not None:
+            logger.info(
+                "Digest reused user_id=%s execution_id=%s", current_user.id, existing.execution_id
+            )
+            item = _brief_item_to_response(existing)
+            return DigestResponse(
+                **item.model_dump(exclude={"created_at"}),
+                reused=True,
+                created_at=item.created_at,
+            )
 
     try:
         result, metadata, execution_id, _slot = await run_and_store_digest(
