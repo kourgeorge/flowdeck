@@ -2,6 +2,7 @@ from typing import Annotated, Any, Optional
 import math
 from datetime import datetime
 from dateutil.relativedelta import relativedelta
+import yfinance_setup  # noqa: F401  -- must precede yfinance use; see its docstring (T-485)
 import yfinance as yf
 import pandas as pd
 from yfinance.exceptions import YFDataException, YFInvalidPeriodError, YFTickerMissingError

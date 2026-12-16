@@ -27,6 +27,9 @@ logger = logging.getLogger(__name__)
 env_path = Path(__file__).parent / ".env"
 load_dotenv(dotenv_path=env_path)
 
+# Before anything that touches yfinance: swaps its per-thread SQLite caches for
+# in-memory ones so the process stops leaking file handles (T-485).
+import yfinance_setup  # noqa: F401
 import app_services
 import database
 from config import CORS_ORIGINS
