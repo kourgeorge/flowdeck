@@ -1452,11 +1452,10 @@ def get_dcf_inputs(
     fcf_growth_rate = None
     growth_data_source = []
     if len(historical_fcf) >= 3:
-        fcf_values = [item["fcf"] for item in historical_fcf if item["fcf"] > 0]
-        if len(fcf_values) >= 2:
-            # _cagr expects newest-first reports (like income_reports) and
-            # reverses internally; pre-reversing here turned growth into decline.
-            fcf_growth_rate = _cagr([{"fcf": v} for v in fcf_values], "fcf")
+        # _cagr expects newest-first reports (like income_reports); pre-reversing
+        # here turned growth into decline. Negative-FCF years are kept so _cagr
+        # can refuse a loss at either end and count loss years in the span.
+        fcf_growth_rate = _cagr([{"fcf": item["fcf"]} for item in historical_fcf], "fcf")
     if fcf_growth_rate is not None:
         growth_data_source.append("historical_fcf_cagr")
 

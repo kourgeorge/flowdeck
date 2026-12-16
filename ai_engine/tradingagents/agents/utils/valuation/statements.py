@@ -70,17 +70,21 @@ def _sum_latest(reports: list[Dict[str, Any]], key: str, count: int = 4) -> Opti
 
 
 def _cagr(reports: list[Dict[str, Any]], key: str) -> Optional[float]:
-    values = []
-    for report in reversed(reports):
-        value = _safe_float(report.get(key))
-        if value is not None and value > 0:
-            values.append(value)
-    if len(values) < 2:
+    """Growth per year from the oldest to the newest report (newest first).
+
+    This used to keep only positive years, so a loss at either end was
+    dropped and a loss in the middle shortened the span: a company that just
+    swung to a loss ([-50, 30, 20, 10]) got +73%/yr and a DCF over twice that
+    of a steady peer. A CAGR across a loss has no meaning, so when either end
+    is missing or not positive we return None rather than guess; losses in
+    middle years still count toward the number of years.
+    """
+    if len(reports) < 2:
         return None
-    start = values[0]
-    end = values[-1]
-    periods = len(values) - 1
-    if start <= 0 or end <= 0 or periods <= 0:
+    end = _safe_float(reports[0].get(key))
+    start = _safe_float(reports[-1].get(key))
+    periods = len(reports) - 1
+    if start is None or end is None or start <= 0 or end <= 0:
         return None
     return (end / start) ** (1 / periods) - 1
 
