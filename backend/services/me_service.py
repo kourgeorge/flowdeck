@@ -83,17 +83,16 @@ def get_user_stats(db: Session, user_id: int) -> dict:
         .scalar() or 0
     )
     # Read real spend from the ledger: a fixed price per run over-counts free
-    # admin runs and failed runs that were refunded.
-    charged_execution_ids = [
-        ex_id
-        for (ex_id,) in db.query(Usage.related_entity_id)
+    # admin runs and failed runs that were refunded. Kept as a query, not a
+    # list, so heavy users do not exceed SQLite's bound-variable limit.
+    charged_execution_ids = (
+        db.query(Usage.related_entity_id)
         .filter(
             Usage.user_id == user_id,
             Usage.transaction_type == "analysis_cost",
             Usage.related_entity_type == "execution",
         )
-        .distinct()
-    ]
+    )
     analysis_charges = (
         db.query(sqla_func.coalesce(sqla_func.sum(Usage.amount), 0))
         .filter(Usage.user_id == user_id, Usage.transaction_type == "analysis_cost")

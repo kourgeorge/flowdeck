@@ -6,7 +6,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
 from sqlalchemy import and_, func
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Query, Session, aliased
+from sqlalchemy.sql import ClauseElement
 
 from ai_engine.llm_usage import set_cost
 from ai_engine.processing.numbers import to_finite_float
@@ -27,7 +28,7 @@ def refunds_by_execution(
     db: Session,
     user_id: int,
     *,
-    execution_ids: Optional[Iterable[int]] = None,
+    execution_ids: Optional[Iterable[int] | Query | ClauseElement] = None,
     since: Optional[datetime] = None,
 ) -> dict[int, int]:
     """Return the positive refunded amount per charged execution id.
@@ -40,6 +41,9 @@ def refunds_by_execution(
 
     execution_ids limits the lookup to those ids (an empty list gives {}
     without a query); since keeps only refunds made at or after that time.
+    execution_ids may also be a query of ids, which stays a subquery in SQL:
+    profile stats covers every charged run a user ever made, and sending those
+    as bound values hits SQLite's cap on variables per statement.
     """
     query = db.query(Usage.related_entity_id, func.sum(Usage.amount)).filter(
         Usage.user_id == user_id,
@@ -47,7 +51,9 @@ def refunds_by_execution(
         Usage.related_entity_type == "execution",
         Usage.related_entity_id.isnot(None),
     )
-    if execution_ids is not None:
+    if isinstance(execution_ids, (Query, ClauseElement)):
+        query = query.filter(Usage.related_entity_id.in_(execution_ids))
+    elif execution_ids is not None:
         ids = list(execution_ids)
         if not ids:
             return {}

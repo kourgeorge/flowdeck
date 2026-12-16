@@ -152,3 +152,34 @@ def test_refunds_by_execution_filters_by_ids_and_since(tmp_path):
         since = now - timedelta(days=30)
         assert refunds_by_execution(db, user.id, since=since) == {1: 60, 2: 25}
         assert refunds_by_execution(db, user.id, execution_ids=[1, 3], since=since) == {1: 60}
+        # A query of ids stays a subquery in SQL, so profile stats can pass
+        # every charged run without hitting SQLite's bound-variable cap.
+        ids_query = db.query(Usage.related_entity_id).filter(
+            Usage.user_id == user.id, Usage.transaction_type == "analysis_cost"
+        )
+        assert refunds_by_execution(db, user.id, execution_ids=ids_query) == {1: 100}
+
+
+def test_user_stats_handle_more_charged_runs_than_sqlite_variable_cap(tmp_path):
+    from datetime import datetime
+
+    from models.db_models import Usage
+    from services.me_service import get_user_stats
+
+    Session, _client_ = _client(tmp_path)
+    with Session() as db:
+        user = User(email="heavy@example.com", name="Heavy")
+        db.add(user)
+        db.commit()
+        now = datetime(2026, 12, 16, 12, 0)
+        db.bulk_insert_mappings(Usage, [
+            dict(user_id=user.id, amount=-1, balance_after=0,
+                 transaction_type="analysis_cost", related_entity_type="execution",
+                 related_entity_id=i, created_at=now)
+            for i in range(1, 40001)
+        ] + [dict(user_id=user.id, amount=1, balance_after=0,
+                  transaction_type="refund", related_entity_type="execution",
+                  related_entity_id=7, created_at=now)])
+        db.commit()
+
+        assert get_user_stats(db, user.id)["tokens_spent_on_analyses"] == 39999
