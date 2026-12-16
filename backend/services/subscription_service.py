@@ -3,6 +3,7 @@
 from collections.abc import Iterable
 from typing import List, Optional
 
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -25,6 +26,15 @@ class SubscriptionLimitError(Exception):
     def __init__(self, message: str = SUBSCRIPTION_LIMIT_MESSAGE):
         super().__init__(message)
         self.message = message
+
+
+def _lock_user(db: Session, user_id: int) -> None:
+    # POST /api/subscriptions is a sync route on the thread pool, so parallel
+    # follows all read the same count and each insert passed the limit (18
+    # followed + 10 parallel tickers left 28 rows). A real write takes SQLite's
+    # writer lock and locks the user row on PostgreSQL, making the count and
+    # the insert one step per user; FOR UPDATE alone is ignored by SQLite.
+    db.execute(text("UPDATE users SET id=id WHERE id=:id"), {"id": user_id})
 
 
 def count_for_user(db: Session, user_id: int) -> int:
@@ -71,7 +81,10 @@ def subscribe(
     # Checked after the existing-row lookup so re-subscribing to a followed
     # ticker still answers normally at (or above) the limit. Users who were
     # already over it before the limit existed keep their rows.
+    _lock_user(db, user_id)
     if count_for_user(db, user_id) >= MAX_SUBSCRIPTIONS_PER_USER:
+        # Release the user lock now rather than when the request's session closes.
+        db.rollback()
         raise SubscriptionLimitError()
     sub = Subscription(
         user_id=user_id,
@@ -142,6 +155,9 @@ def subscribe_many(
         return []
     # All or nothing: half-adding a batch would leave the user guessing which
     # tickers made it in.
+    # The lock is held until the caller commits, so the batch insert stays
+    # inside the same per-user step as this count.
+    _lock_user(db, user_id)
     if count_for_user(db, user_id) + len(new_subscriptions) > MAX_SUBSCRIPTIONS_PER_USER:
         raise SubscriptionLimitError()
 
