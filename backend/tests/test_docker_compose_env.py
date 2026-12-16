@@ -42,7 +42,19 @@ def _guide_required_vars():
 
 def test_guide_required_vars_are_parsed():
     names = _guide_required_vars()
-    assert {"JWT_SECRET", "FRONTEND_URL", "ALPHA_VANTAGE_API_KEY"} <= names
+    assert {"JWT_SECRET", "FRONTEND_URL"} <= names
+
+
+def test_alpha_vantage_key_is_optional():
+    # The backend skips Alpha Vantage when the key is empty, so it is only a
+    # backup. Listing it as required (with a placeholder) turned on a fallback
+    # that always failed.
+    assert "ALPHA_VANTAGE_API_KEY" not in _guide_required_vars()
+    raw = COMPOSE.read_text()
+    assert "ALPHA_VANTAGE_API_KEY=${ALPHA_VANTAGE_API_KEY:-}" in raw
+    root_example = (REPO / ".env.example").read_text()
+    assert not re.search(r"^\s*ALPHA_VANTAGE_API_KEY\s*=", root_example, re.M)
+    assert "ALPHA_VANTAGE_API_KEY" not in SETUP.read_text()
 
 
 def test_every_required_var_reaches_backend():

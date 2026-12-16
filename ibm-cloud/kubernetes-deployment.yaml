@@ -123,6 +123,9 @@ spec:
             secretKeyRef:
               name: flowdeck-secrets
               key: ALPHA_VANTAGE_API_KEY
+              # Optional backup for prices and indicators; without optional: true
+              # a cluster with no key in the secret could not start the pod.
+              optional: true
         - name: JWT_SECRET
           valueFrom:
             secretKeyRef:

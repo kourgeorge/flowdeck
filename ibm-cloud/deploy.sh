@@ -77,8 +77,8 @@ if ! kubectl get secret flowdeck-secrets -n flowdeck &> /dev/null; then
     echo "Please create secrets manually using:"
     echo "kubectl create secret generic flowdeck-secrets -n flowdeck \\"
     echo "  --from-literal=OPENAI_API_KEY=your-key \\"
-    echo "  --from-literal=ALPHA_VANTAGE_API_KEY=your-key \\"
     echo "  --from-literal=JWT_SECRET=your-secret"
+    echo "(Optional: add --from-literal=ALPHA_VANTAGE_API_KEY=... only if you have a real key.)"
     echo ""
     read -p "Press enter to continue after creating secrets..."
 fi

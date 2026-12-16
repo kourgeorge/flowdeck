@@ -197,7 +197,6 @@ kubectl create secret generic flowdeck-secrets -n flowdeck \
   --from-literal=AZURE_OPENAI_ENDPOINT='https://your-resource.openai.azure.com' \
   --from-literal=DEEP_THINK_MODEL='your-deep-model' \
   --from-literal=QUICK_THINK_MODEL='your-quick-model' \
-  --from-literal=ALPHA_VANTAGE_API_KEY='your-alpha-vantage-key' \
   --from-literal=JWT_SECRET='your-jwt-secret-min-32-chars' \
   --from-literal=GOOGLE_CLIENT_ID='your-google-client-id' \
   --from-literal=GOOGLE_CLIENT_SECRET='your-google-client-secret' \
@@ -214,6 +213,10 @@ kubectl create secret generic flowdeck-secrets -n flowdeck \
 out, the backend uses azure when both `AZURE_OPENAI_API_KEY` and
 `AZURE_OPENAI_ENDPOINT` are set, and openai otherwise. If you use OpenAI only,
 leave `LLM_PROVIDER` out and add `OPENAI_API_KEY`.
+
+`ALPHA_VANTAGE_API_KEY` is optional: it is a backup for prices and indicators
+when Yahoo fails. Leave it out unless you have a real key; any value turns the
+fallback on, so a placeholder makes every fallback call fail.
 
 Email uses the `AGENTMAIL_*` names only. The backend does not read `SMTP_*`.
 Email needs `AGENTMAIL_INBOX_ID` plus `AGENTMAIL_API_KEY` or

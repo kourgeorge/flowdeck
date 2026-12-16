@@ -61,7 +61,6 @@ if grep -q "your-openai-api-key-here" "$ENV_FILE" 2>/dev/null; then
     echo -e "${RED}⚠ Warning: $ENV_FILE still contains placeholder values${NC}"
     echo "Please update the following in $ENV_FILE:"
     echo "  - OPENAI_API_KEY"
-    echo "  - ALPHA_VANTAGE_API_KEY"
     echo "  - JWT_SECRET"
     read -p "Press Enter to continue anyway, or Ctrl+C to exit and configure..."
 else

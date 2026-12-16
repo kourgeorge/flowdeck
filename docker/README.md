@@ -28,11 +28,11 @@ Edit `docker/.env` and add your API keys:
 ```bash
 # Required
 OPENAI_API_KEY=sk-your-key-here
-ALPHA_VANTAGE_API_KEY=your-key-here
 JWT_SECRET=paste-output-of-openssl-rand-hex-32  # .env files do not run $(...)
 FRONTEND_URL=https://your-domain  # defaults to http://localhost:3000
 
 # Optional (for full features)
+# ALPHA_VANTAGE_API_KEY=  # backup for prices and indicators; leave unset unless you have a real key
 GOOGLE_CLIENT_ID=your-google-client-id
 GOOGLE_CLIENT_SECRET=your-google-client-secret
 PAYPAL_CLIENT_ID=your-paypal-client-id

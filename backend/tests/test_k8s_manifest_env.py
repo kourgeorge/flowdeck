@@ -64,3 +64,16 @@ def test_guide_configmap_block_matches_manifest():
     assert match, "ConfigMap example not found in the IBM Cloud guide"
     guide_data = yaml.safe_load(match.group(1))["data"]
     assert guide_data == _configmap_data()
+
+
+def test_alpha_vantage_secret_is_optional():
+    # Alpha Vantage is only a backup; without optional: true a secret with no
+    # ALPHA_VANTAGE_API_KEY stopped the backend pod from starting.
+    refs = [
+        (entry.get("valueFrom") or {}).get("secretKeyRef")
+        for entry in _backend_env()
+        if entry["name"] == "ALPHA_VANTAGE_API_KEY"
+    ]
+    assert len(refs) == 1 and refs[0], "ALPHA_VANTAGE_API_KEY secretKeyRef not found"
+    assert refs[0]["key"] == "ALPHA_VANTAGE_API_KEY"
+    assert refs[0].get("optional") is True

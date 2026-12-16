@@ -154,7 +154,6 @@ docker run -d \
   -v $(pwd)/data:/app/data \
   -v $(pwd)/logs:/app/logs \
   -e OPENAI_API_KEY=your-key \
-  -e ALPHA_VANTAGE_API_KEY=your-key \
   -e JWT_SECRET=your-secret \
   --restart unless-stopped \
   flowdeck-backend:latest
@@ -267,7 +266,6 @@ AZURE_OPENAI_ENDPOINT=https://your-resource.openai.azure.com
 DEEP_THINK_MODEL=...
 QUICK_THINK_MODEL=...
 # OPENAI_API_KEY=sk-...  # only if LLM_PROVIDER=openai
-ALPHA_VANTAGE_API_KEY=...
 JWT_SECRET=...  # Generate with: openssl rand -hex 32
 
 # Required in production: the public address of your website.
@@ -279,6 +277,10 @@ FRONTEND_URL=https://your-domain
 ### Optional Features
 
 ```bash
+# Alpha Vantage: optional backup for prices and indicators.
+# Leave unset unless you have a real key (any value turns the fallback on).
+ALPHA_VANTAGE_API_KEY=...
+
 # Google OAuth
 GOOGLE_CLIENT_ID=...
 GOOGLE_CLIENT_SECRET=...
