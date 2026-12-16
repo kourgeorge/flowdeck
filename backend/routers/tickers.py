@@ -26,7 +26,15 @@ from models.schemas import (
     HistoricalAnalysis,
 )
 from ai_engine.report_meta import pick_recommendation_meta
-from api_docs import TICKER_LIST_MAX, TICKER_LIST_RESPONSES, TICKER_PATTERN, is_valid_ticker, quote_provider_unavailable_error
+from api_docs import (
+    TICKER_LIST_MAX,
+    TICKER_LIST_RESPONSES,
+    TICKER_PATTERN,
+    WIDGETS_BAD_DATE_DETAIL,
+    WIDGETS_RESPONSES,
+    is_valid_ticker,
+    quote_provider_unavailable_error,
+)
 from data_layer import get_data_gateway
 from data_layer.vendors.quote import QuoteProviderUnavailable
 from services import token_service
@@ -588,10 +596,10 @@ def _get_ticker_page_sync(ticker: str, include_cost: bool = False) -> TickerPage
     )
 
 
-@router.get("/widgets", response_model=WidgetsResponse, responses=TICKER_LIST_RESPONSES)
+@router.get("/widgets", response_model=WidgetsResponse, responses=WIDGETS_RESPONSES)
 async def get_ticker_widgets(
     tickers: Optional[str] = Query(None, description=_TICKERS_QUERY_DESCRIPTION),
-    date: Optional[str] = Query(None, description="Date (YYYY-MM-DD) for report filter; default today"),
+    date: Optional[str] = Query(None, description="Date (YYYY-MM-DD) for report filter; default: today's date in UTC"),
     only_date: bool = Query(False, description="When set with no tickers: return only tickers with reports for the given date (no major-stocks list)"),
     recent_days: Optional[int] = Query(None, ge=1, le=30, description="When only_date: include reports from the last N days ending at date"),
     latest_analyzed: bool = Query(False, description="When true with no tickers: return latest analyzed tickers overall, newest first"),
@@ -611,7 +619,7 @@ async def get_ticker_widgets(
     # Checked here too: a bad date reached strptime in the report service and came
     # back as a 500 (with recent_days) or a silent empty list (without it).
     if date is not None and not is_strict_iso_date(date):
-        raise HTTPException(status_code=422, detail="date must be YYYY-MM-DD")
+        raise HTTPException(status_code=422, detail=WIDGETS_BAD_DATE_DETAIL)
     try:
         return await asyncio.to_thread(
             _get_ticker_widgets_sync,

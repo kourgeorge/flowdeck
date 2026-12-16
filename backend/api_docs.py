@@ -95,8 +95,14 @@ def is_valid_ticker(ticker: str) -> bool:
     return TICKER_RE.fullmatch(ticker) is not None
 
 
+# GET /api/tickers/widgets refuses a malformed `date=` (T-477). Defined here, not in the
+# router, because the error table in API_DESCRIPTION below quotes it too.
+WIDGETS_BAD_DATE_DETAIL = "date must be YYYY-MM-DD"
+
+
 _QUOTED_LOGIN_LOCK = '"' + login_limiter.LOCKED_MESSAGE + '"'
 _QUOTED_CONTACT_LOCK = '"' + CONTACT_LOCKED_MESSAGE + '"'
+_QUOTED_WIDGETS_BAD_DATE = '"' + WIDGETS_BAD_DATE_DETAIL + '"'
 
 RATE_LIMITS_TEXT = (
     "Normal API calls have no per-request limit. Your spending is capped by your token balance "
@@ -218,7 +224,7 @@ is insufficient.
 | 403 | Admin access required | `"Admin access required"` |
 | 403 | Signed-in session required (API key used on a session-only route) | `"This action needs a signed-in session. ..."` |
 | 404 | Ticker or resource not found | `"Ticker 'ZZZZ' not found. Check the symbol and try again."` |
-| 422 | Invalid input | `"Invalid ticker symbol: '<SCRIPT>'"` or `"At most 100 tickers per request"` -- the `tickers=` list on `/api/tickers/widgets`, `/api/tickers/event-summaries` and `/api/tickers/events-batch` takes at most 100 symbols after removing blanks and repeats, each matching `""" + TICKER_PATTERN + """` (case-insensitive); send larger lists in chunks of 100 |
+| 422 | Invalid input | `"Invalid ticker symbol: '<SCRIPT>'"` or `"At most 100 tickers per request"` -- the `tickers=` list on `/api/tickers/widgets`, `/api/tickers/event-summaries` and `/api/tickers/events-batch` takes at most 100 symbols after removing blanks and repeats, each matching `""" + TICKER_PATTERN + """` (case-insensitive); send larger lists in chunks of 100. `/api/tickers/widgets` also answers `""" + _QUOTED_WIDGETS_BAD_DATE + """` when `date=` is not a real `YYYY-MM-DD` date |
 | 429 | Too many tries (login lock or contact form limit); wait `Retry-After` seconds | `""" + _QUOTED_LOGIN_LOCK + """` (login) or `""" + _QUOTED_CONTACT_LOCK + """` (contact) |
 | 500 | Server-side failure | e.g. analysis pipeline failed to start |
 | 503 | Upstream data source unavailable, so it is **not** a "not found" or "no data"; retry after `Retry-After` seconds. Either the market data provider is down (we could not check the ticker or fetch its data, e.g. fundamentals, financial statements, financial charts, analyst recommendations, insider transactions, company profile, extended info, fund info, company officers, similar tickers, price history from `/api/data/ticker-data/{ticker}` and `/api/data/historical/{ticker}`, technical indicators from `/api/data/indicators/{ticker}`, market movers from `/api/data/market-movers`, the market overview from `/api/data/market-overview` and `/api/data/market-overview/section` when no price at all came back), or every global news source failed (`/api/data/global-news`; a source that answers with no matching articles is still a 200), or Polymarket is down (`/api/polymarket/markets/relevant/{ticker}`, `/markets/trending`, `/market/{market_id}` and `/market/{market_id}/history`; there a 404 still means the market ID is unknown), or SEC EDGAR is down (`/api/data/edgar-filings/{ticker}` and `/api/data/edgar-filing-content/{ticker}`; a ticker that really is not an SEC filer still answers 200 with `error: "Ticker not found in SEC EDGAR"`), or Reddit is down (`/api/data/reddit-company-social/{ticker}`; the Reddit keys are missing or every subreddit failed; subreddits that answer with no posts still give a 200 with empty data) | `"Market data provider unavailable, try again shortly"`, `"Global news is temporarily unavailable, try again shortly"`, `"Polymarket data temporarily unavailable"`, `"SEC EDGAR temporarily unavailable, try again shortly"` or `"Reddit is temporarily unavailable, try again shortly"` |
@@ -348,6 +354,29 @@ TICKER_LIST_RESPONSES: Dict[Union[int, str], Dict[str, Any]] = {
                 "examples": {
                     "too_many": {"summary": "Too many tickers", "value": ERR_422_TOO_MANY_TICKERS},
                     "bad_symbol": {"summary": "Invalid symbol", "value": ERR_422_BAD_TICKER},
+                }
+            }
+        },
+    },
+}
+
+# The widgets route has the ticker 422s plus its own bad-date one (T-477). Built from
+# TICKER_LIST_RESPONSES so the shared ticker examples can't drift between the routes.
+_TICKER_422 = TICKER_LIST_RESPONSES[422]
+WIDGETS_RESPONSES: Dict[Union[int, str], Dict[str, Any]] = {
+    422: {
+        "description": (
+            _TICKER_422["description"]
+            + " Also when `date` is not a real YYYY-MM-DD date."
+        ),
+        "content": {
+            "application/json": {
+                "examples": {
+                    **_TICKER_422["content"]["application/json"]["examples"],
+                    "bad_date": {
+                        "summary": "Malformed date",
+                        "value": {"detail": WIDGETS_BAD_DATE_DETAIL},
+                    },
                 }
             }
         },
