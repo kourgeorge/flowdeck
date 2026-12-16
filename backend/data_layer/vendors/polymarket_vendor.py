@@ -12,8 +12,9 @@ import os
 import time
 import logging
 from typing import Dict, List, Optional, Any, Tuple
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import requests
+from ai_engine.processing.numbers import to_finite_float
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
@@ -506,50 +507,122 @@ def get_market_history(
     interval: str = "1d"
 ) -> List[Dict]:
     """
-    Get historical price data for a market.
-    
+    Get the YES-outcome price history of a market.
+
+    Gamma has no /markets/{id}/history route (it was assumed, never checked,
+    and 404ed for every market). History lives on the CLOB as
+    GET /prices-history, keyed by the outcome's CLOB token id, so we first
+    read the market from Gamma to get its clobTokenIds (T-411).
+
     Args:
-        market_id: Market ID
-        start_date: Start date in YYYY-MM-DD format (default: 30 days ago)
-        end_date: End date in YYYY-MM-DD format (default: today)
-        interval: Data interval ('1h', '1d', '1w')
-        
+        market_id: Gamma market ID
+        start_date: Start date in YYYY-MM-DD format, UTC (default: 30 days ago)
+        end_date: End date in YYYY-MM-DD format, UTC, inclusive (default: today)
+        interval: Point spacing ('1h', '1d', '1w'), sent as CLOB `fidelity`
+
     Returns:
-        List of historical data points with:
-        - timestamp: ISO timestamp
-        - probability: Implied probability at that time
-        - volume_24h: 24-hour trading volume
-        
+        List of points, oldest first, each with:
+        - timestamp: ISO 8601 UTC timestamp
+        - probability: YES price at that time (0-1)
+
     Raises:
-        PolymarketAPIError: On API errors
+        PolymarketUnavailableError: Polymarket is down or blocking us
+        PolymarketAPIError: Unknown market, or a market with no CLOB token
     """
-    # Default to last 30 days if not specified
+    now = datetime.now(timezone.utc)
     if not end_date:
-        end_date = datetime.now().strftime("%Y-%m-%d")
+        end_date = now.strftime("%Y-%m-%d")
     if not start_date:
-        start_dt = datetime.now() - timedelta(days=30)
-        start_date = start_dt.strftime("%Y-%m-%d")
-    
-    url = f"{POLYMARKET_API_BASE_URL}/markets/{market_id}/history"
-    params = {
-        "start": start_date,
-        "end": end_date,
-        "interval": interval
-    }
-    
+        start_date = (now - timedelta(days=30)).strftime("%Y-%m-%d")
+
     try:
-        logger.info(f"Fetching market history: {market_id} ({start_date} to {end_date})")
+        start_ts = int(datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
+        end_dt = datetime.strptime(end_date, "%Y-%m-%d").replace(tzinfo=timezone.utc) + timedelta(days=1)
+    except ValueError as e:
+        raise PolymarketAPIError(f"Invalid history date: {e}")
+    # end_date is inclusive, but never ask the CLOB for the future.
+    end_ts = int(min(end_dt, now).timestamp())
+
+    market = get_market_details(market_id)
+    token_id = _first_clob_token_id(market)
+    if not token_id:
+        # No CLOB token means no order book and so no price history; say
+        # "not found" rather than return an empty list that reads as "flat".
+        raise PolymarketAPIError(f"Market {market_id} has no CLOB token id")
+
+    url = f"{POLYMARKET_CLOB_API_URL}/prices-history"
+    fidelity = HISTORY_FIDELITY_MINUTES.get(interval, HISTORY_FIDELITY_MINUTES["1d"])
+    logger.info(f"Fetching market history: {market_id} ({start_date} to {end_date})")
+
+    # Third-party write-ups report the CLOB answering 400 "interval is too
+    # long" for a startTs/endTs window over 15 days, which our 404 mapping
+    # would show as "not found" for the default 30-day request. Polymarket's
+    # own spec lists no limit and we could not check live, so ask in windows
+    # of at most HISTORY_WINDOW_SECONDS: harmless if there is no limit.
+    by_ts: Dict[int, float] = {}
+    chunk_start = start_ts
+    while chunk_start < end_ts:
+        chunk_end = min(chunk_start + HISTORY_WINDOW_SECONDS, end_ts)
+        params = {
+            "market": token_id,
+            "startTs": chunk_start,
+            "endTs": chunk_end,
+            "fidelity": fidelity,
+        }
         data = _make_request(url, params=params)
-        
-        # API may return list directly or wrapped
-        history = data if isinstance(data, list) else data.get('history', [])
-        return history
-        
-    except PolymarketAPIError:
-        raise
-    except Exception as e:
-        logger.error(f"Error fetching market history: {e}")
-        raise PolymarketAPIError(f"Failed to fetch market history: {e}")
+        raw_points = data.get("history") if isinstance(data, dict) else None
+        if not isinstance(raw_points, list):
+            # A 200 that isn't the documented shape means the CLOB changed or
+            # is serving something else; that's an outage, not "no market".
+            raise PolymarketUnavailableError("Unexpected prices-history answer")
+        for point in raw_points:
+            if not isinstance(point, dict):
+                continue
+            ts = to_finite_float(point.get("t"))
+            prob = to_finite_float(point.get("p"))
+            # NaN/inf would break the JSON answer; an out-of-range t would
+            # raise in fromtimestamp. Skip such points instead of a 500.
+            if ts is None or prob is None or not (0 <= ts <= _MAX_HISTORY_TS):
+                continue
+            by_ts[int(ts)] = prob
+        chunk_start = chunk_end
+
+    # Chunk edges can repeat a point, and the docstring promises oldest
+    # first, so dedupe by timestamp and sort rather than trust CLOB order.
+    return [
+        {
+            "timestamp": datetime.fromtimestamp(ts, tz=timezone.utc).isoformat(),
+            "probability": by_ts[ts],
+        }
+        for ts in sorted(by_ts)
+    ]
+
+
+# Longest startTs/endTs window sent in one prices-history call (14 days, under
+# the reported 15-day limit).
+HISTORY_WINDOW_SECONDS = 14 * 24 * 3600
+# Year 9999: beyond this datetime.fromtimestamp overflows.
+_MAX_HISTORY_TS = 253402300799
+
+# CLOB prices-history `fidelity` is the point spacing in minutes.
+HISTORY_FIDELITY_MINUTES: Dict[str, int] = {"1h": 60, "1d": 1440, "1w": 10080}
+
+
+def _first_clob_token_id(market: Dict) -> Optional[str]:
+    """First (YES) CLOB token id of a Gamma market, or None.
+
+    Gamma sends clobTokenIds as a JSON-encoded string ('["123", "456"]'),
+    like outcomePrices; accept a real list too.
+    """
+    tokens = market.get("clobTokenIds") if isinstance(market, dict) else None
+    if isinstance(tokens, str):
+        try:
+            tokens = json.loads(tokens)
+        except ValueError:
+            return None
+    if isinstance(tokens, list) and tokens and tokens[0] not in (None, ""):
+        return str(tokens[0])
+    return None
 
 
 # Our trending categories mapped to Polymarket Gamma tag slugs. Before T-406
