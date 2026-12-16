@@ -11,6 +11,7 @@ from sqlalchemy import text
 from config import LLM_TOKENS_PER_PLATFORM_TOKEN
 from models.db_models import User, Execution, ReportView, Usage
 from services.cost_facts import parse_metadata
+from utils.time_utils import as_utc
 
 logger = logging.getLogger(__name__)
 
@@ -378,9 +379,7 @@ def record_view(execution_id: int, viewer_id: int, db: Session) -> bool:
 
     # Reward window (optional)
     if REWARD_WINDOW_DAYS > 0:
-        cutoff = ex.created_at
-        if cutoff.tzinfo is None:
-            cutoff = cutoff.replace(tzinfo=timezone.utc)
+        cutoff = as_utc(ex.created_at)
         if datetime.now(timezone.utc) > cutoff + timedelta(days=REWARD_WINDOW_DAYS):
             db.commit()
             return True

@@ -20,6 +20,7 @@ from services.cost_facts import parse_metadata
 from services.digest_service import run_and_store_digest
 from services.email_service import send_daily_digest_email_to_user
 from services.schedule_service import validate_timezone_name
+from utils.time_utils import as_utc
 
 
 logger = logging.getLogger(__name__)
@@ -74,19 +75,6 @@ def _schedule_zone(schedule: UserSchedule, default_tz: ZoneInfo) -> ZoneInfo:
         return default_tz
 
 
-def _stored_utc(value: datetime) -> datetime:
-    """Read a time stored in a plain DateTime column as UTC.
-
-    UserSchedule.last_executed_at has no timezone, so SQLite hands it back
-    naive. Calling .astimezone() on a naive value reads it as the *server's*
-    local time, which on a non-UTC host (e.g. a dev laptop in Europe/Athens)
-    shifts the last run onto the wrong day and charges a digest twice.
-    """
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value
-
-
 def _saved_after(schedule: UserSchedule, scheduled_dt: datetime, now_utc: datetime) -> bool:
     """True if the schedule was saved after this period's scheduled time.
 
@@ -100,7 +88,7 @@ def _saved_after(schedule: UserSchedule, scheduled_dt: datetime, now_utc: dateti
     updated_at = getattr(schedule, "updated_at", None)
     if not updated_at:
         return False
-    saved = _stored_utc(updated_at)
+    saved = as_utc(updated_at)
     # A save time later than this tick can't be a real "saved after its time"
     # (clock skew, or a tick run with a fixed clock as in test_scheduler_jobs),
     # so it is not trusted to hold the run back.
@@ -145,7 +133,10 @@ def _should_run_now(now_utc: datetime, schedule: UserSchedule, default_tz: ZoneI
 
         # If we've already run once today in local time, skip.
         if schedule.last_executed_at:
-            last_local = _stored_utc(schedule.last_executed_at).astimezone(tz)
+            # last_executed_at comes back zoneless; a bare .astimezone() would read
+            # it as the server's local time and, on a non-UTC host, move the last
+            # run onto another day and charge the digest twice.
+            last_local = as_utc(schedule.last_executed_at).astimezone(tz)
             if last_local.date() == now_local.date():
                 return False
 
@@ -168,7 +159,7 @@ def _should_run_now(now_utc: datetime, schedule: UserSchedule, default_tz: ZoneI
         iso_year, iso_week, _iso_dow = now_local.isocalendar()
 
         if schedule.last_executed_at:
-            last_local = _stored_utc(schedule.last_executed_at).astimezone(tz)
+            last_local = as_utc(schedule.last_executed_at).astimezone(tz)
             last_year, last_week, _ = last_local.isocalendar()
             # Already ran in this ISO week.
             if (last_year, last_week) == (iso_year, iso_week):
@@ -249,7 +240,7 @@ async def run_scheduled_jobs() -> None:
                 # or if the process crashes/fails. We update this timestamp before attempting
                 # the digest generation to ensure we don't retry on every scheduler tick.
                 # Store naive UTC so the column means the same thing on every
-                # database backend; _stored_utc() reads it back as UTC.
+                # database backend; as_utc() reads it back as UTC.
                 schedule.last_executed_at = now_utc.astimezone(timezone.utc).replace(tzinfo=None)
                 db.commit()
 
