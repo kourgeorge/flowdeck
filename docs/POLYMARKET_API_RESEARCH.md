@@ -21,6 +21,22 @@ Based on the existing planning documents, these endpoints were assumed:
 
 **Status**: ❌ Not validated - DNS blocking or incorrect endpoints
 
+### Market price history (T-411)
+
+`gamma-api.polymarket.com/markets/{id}/history` was also assumed and does not
+exist in Polymarket's spec, so our history route answered 404 for every market.
+The documented endpoint, now used by `get_market_history`, is:
+
+- `GET https://clob.polymarket.com/prices-history`
+- `market`: a CLOB token id; we use the first (YES) entry of the Gamma market's
+  `clobTokenIds` (a JSON-encoded string such as `'["123", "456"]'`)
+- `startTs` / `endTs` in Unix seconds, or `interval` (`1h`, `6h`, `1d`, `1w`, `1m`, `max`) instead
+- `fidelity`: point spacing in minutes
+- Answer: `{"history": [{"t": <unix seconds>, "p": <price 0-1>}]}`
+
+**Status**: built from the spec and covered by `backend/tests/test_polymarket_history.py`
+with fake HTTP; not yet checked against the live API (this network gets 403 from Polymarket).
+
 ## Action Items
 
 ### 1. Research Actual API
