@@ -282,13 +282,61 @@ def get_subscriber_emails_for_ticker(ticker: str) -> List[str]:
         db.close()
 
 
+_CHANGES_HEADING = "Changes since last report"
+
+_REPORT_EMAIL_WITH_CHANGES = """{% extends "report_notification_email.html" %}
+{% block content %}
+<div style="margin:0 0 24px;">
+  <p style="margin:0 0 12px;font-size:13px;line-height:1.4;color:#64748b;text-transform:uppercase;letter-spacing:0.08em;font-weight:700;">{{ changes_heading }}</p>
+  <ul style="margin:0;padding-left:20px;font-size:14px;line-height:1.6;color:#334155;">
+    {% for line in change_lines %}<li style="margin:4px 0;">{{ line }}</li>{% endfor %}
+  </ul>
+</div>
+{{ super() }}
+{% endblock %}
+"""
+
+
+def _fmt_score(value: float) -> str:
+    return f"{value:g}"
+
+
+def _report_change_lines(changes: Optional[dict]) -> List[str]:
+    """Plain lines for the "Changes since last report" block; [] when there is no earlier run."""
+    if not changes:
+        return []
+    lines: List[str] = []
+    since = f" on {changes['previous_date']}" if changes.get("previous_date") else ""
+    previous_call, current_call = changes.get("previous_call"), changes.get("current_call")
+    if changes.get("call_changed"):
+        lines.append(f"Call: {previous_call} → {current_call}")
+    elif previous_call and current_call:
+        lines.append(f"Call: {current_call}, same as{since}")
+    for item in changes.get("score_changes") or []:
+        lines.append(f"{item['name']}: {_fmt_score(item['previous'])} → {_fmt_score(item['current'])}")
+    for item in changes.get("new_reports") or []:
+        lines.append(f"{item['name']}: new in this report")
+    for item in changes.get("dropped_reports") or []:
+        lines.append(f"{item['name']}: not in this report")
+    if not lines:
+        return []
+    if len(lines) == 1 and lines[0].startswith("Call:") and not changes.get("call_changed"):
+        lines.append(f"No score changes since the report{since}")
+    return lines
+
+
 def _build_report_email_bodies(
     ticker: str,
     recommendation: Optional[str] = None,
     confidence: Optional[float] = None,
     scores: Optional[dict] = None,
+    changes: Optional[dict] = None,
 ) -> tuple[str, str, str]:
-    """Return (subject, text_body, html_body). Link is to the stock page only, not a specific report."""
+    """Return (subject, text_body, html_body). Link is to the stock page only, not a specific report.
+
+    ``changes`` is report_service.diff_run_reports output against the previous
+    completed run, or None for a first run (then no changes block at all).
+    """
     display_confidence = confidence
     # Backward compatibility: some callers/store metadata as normalized 0-1 confidence.
     if display_confidence is not None and 0 <= display_confidence <= 1:
@@ -297,6 +345,9 @@ def _build_report_email_bodies(
     report_url = f"{_get_frontend_url()}/tickers/{ticker.upper()}"
     ticker_upper = ticker.upper()
     subject = f"Your {ticker_upper} report is ready — Flowdeck"
+    change_lines = _report_change_lines(changes)
+    if changes and changes.get("call_changed"):
+        subject = f"{ticker_upper}: call changed {changes['previous_call']} → {changes['current_call']}"
     summary_lines = []
     if recommendation:
         summary_lines.append(f"Recommendation: {recommendation}")
@@ -316,6 +367,11 @@ def _build_report_email_bodies(
                 elif score_label:
                     summary_lines.append(f"  • {display_name}: {score_label}")
     
+    if change_lines:
+        summary_lines.append("")
+        summary_lines.append(_CHANGES_HEADING + ":")
+        summary_lines.extend(f"  • {line}" for line in change_lines)
+
     summary_lines.append("")
     summary_lines.append(f"View full report: {report_url}")
     text_body = "\n".join(summary_lines)
@@ -398,7 +454,13 @@ def _build_report_email_bodies(
     
     # Render HTML from template
     try:
-        template = _jinja_env.get_template("report_notification_email.html")
+        # The changes block goes at the top of the template's content block,
+        # just under the intro, via super(), so the shared template stays as is.
+        template = (
+            _jinja_env.from_string(_REPORT_EMAIL_WITH_CHANGES)
+            if change_lines
+            else _jinja_env.get_template("report_notification_email.html")
+        )
         # Detect text direction from key insights and viewpoints
         text_to_check = " ".join([
             " ".join(key_insights) if key_insights else "",
@@ -420,6 +482,8 @@ def _build_report_email_bodies(
             profile_url=f"{_get_frontend_url()}/profile",
             preheader=f"New analysis for {ticker_upper}. " + (f"Recommendation: {recommendation}." if recommendation else "View your report."),
             text_direction=text_direction,
+            changes_heading=_CHANGES_HEADING,
+            change_lines=change_lines,
         )
     except Exception:
         # Fallback to simple wrapper if template fails
@@ -673,6 +737,7 @@ def send_report_notification(
     recommendation: Optional[str] = None,
     confidence: Optional[float] = None,
     scores: Optional[dict] = None,
+    changes: Optional[dict] = None,
 ) -> bool:
     """
     Send one email per recipient with report link and optional summary.
@@ -687,6 +752,7 @@ def send_report_notification(
         recommendation=recommendation,
         confidence=confidence,
         scores=scores,
+        changes=changes,
     )
     return _delivered_any(to_emails, subject, text_body, html_body)
 
@@ -894,6 +960,12 @@ def notify_subscribers_new_report(
         scores = report_service.get_reports_with_scores(execution_id, execution_type="ticker")
     except Exception:
         pass  # Continue without scores if fetch fails
+    changes = None
+    try:
+        changes = report_service.compare_with_previous_run(execution_id)
+    except Exception:
+        # The comparison is extra; a failed lookup must not stop the email.
+        logger.warning("Run comparison failed for execution_id=%s", execution_id, exc_info=True)
     
     send_report_notification(
         to_emails=emails,
@@ -901,6 +973,7 @@ def notify_subscribers_new_report(
         recommendation=recommendation,
         confidence=confidence,
         scores=scores,
+        changes=changes,
     )
 
 

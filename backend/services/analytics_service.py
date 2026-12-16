@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 from typing import Any
 from models.db_models import OperationCost, User
+from utils.time_utils import utc_iso
 
 
 KINDS = ("chat", "analysis", "digest")
@@ -89,7 +90,7 @@ def get_most_expensive_operations(db, days=30, limit=50, *, _ops=None):
     for op in sorted(operations, key=lambda op: (-op["cost_usd"], op["operation_id"]))[:limit]:
         result.append({k: v for k, v in op.items() if k not in ("models", "created_at", "cost_usd")})
         result[-1].update(cost_usd=round(op["cost_usd"], 6),
-            created_at=op["created_at"].replace(tzinfo=timezone.utc).isoformat(),
+            created_at=utc_iso(op["created_at"]),
             user_email=emails.get(op["user_id"], f"[deleted user {op['user_id']}]") )
     return {"period_days": days, "operations": result}
 

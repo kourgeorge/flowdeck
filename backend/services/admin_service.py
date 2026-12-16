@@ -16,6 +16,7 @@ from models.db_models import AnalysisJob, Execution, Report, ReportView, Subscri
 from services.data_cache import get_cached_batch
 from services.cost_facts import cost_unknown, display_cost, known_cost, parse_metadata, number
 from services.analysis_outputs import missing_reports
+from utils.time_utils import as_utc, utc_iso
 
 
 def get_stats(db: Session) -> dict:
@@ -805,7 +806,7 @@ def list_active_analyses(db: Session) -> list[dict]:
         result.append({**progress, "analysis_run_id": ex.id, "ticker": ex.subject_id,
             "date": parameters.get("analysis_date") or progress.get("date") or ex.created_at.date().isoformat(),
             "status": "stopping" if get_stop_requested(ex.id) else ex.status,
-            "created_at": ex.created_at.replace(tzinfo=timezone.utc).isoformat()})
+            "created_at": utc_iso(ex.created_at)})
     return result
 
 
@@ -936,10 +937,7 @@ def get_mission_control_items(db: Session) -> list[dict]:
         # Calculate days since last run (PRIMARY factor)
         if last_completed_at:
             now = datetime.now(timezone.utc)
-            # Ensure last_completed_at is timezone-aware
-            if last_completed_at.tzinfo is None:
-                last_completed_at = last_completed_at.replace(tzinfo=timezone.utc)
-            days_since = (now - last_completed_at).total_seconds() / 86400
+            days_since = (now - as_utc(last_completed_at)).total_seconds() / 86400
         else:
             # Has status but no completed_at (shouldn't happen, but handle gracefully)
             days_since = 15.0  # Assume moderate age

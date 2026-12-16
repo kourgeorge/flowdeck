@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from models.db_models import User
+from utils.time_utils import as_utc
 
 # Secret for JWT signing. In production, use a strong env var.
 JWT_SECRET = os.environ.get("JWT_SECRET", "").strip()
@@ -111,9 +112,7 @@ def token_issued_after_password_change(user: User, token: str) -> bool:
     # bool is an int subclass; a forged-looking True/False iat is not a time.
     if not isinstance(iat, (int, float)) or isinstance(iat, bool):
         return False
-    if changed_at.tzinfo is None:
-        changed_at = changed_at.replace(tzinfo=timezone.utc)
-    return iat + PASSWORD_CHANGE_CLOCK_SLACK_SECONDS >= changed_at.timestamp()
+    return iat + PASSWORD_CHANGE_CLOCK_SLACK_SECONDS >= as_utc(changed_at).timestamp()
 
 
 def get_current_user_optional(
