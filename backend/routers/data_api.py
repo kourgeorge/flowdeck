@@ -498,18 +498,64 @@ async def data_financial_charts(
     return await _fundamentals_or_503(_gateway().get_financial_charts, ticker, freq)
 
 
+# yfinance (0.2.63) turns an unknown period or interval into an empty table, which came back
+# as a cached 200 with count 0, so an agent sending "6m" or "1day" was told the stock had no
+# price history (T-507). Checked here, before any vendor call.
+HISTORICAL_PERIODS = ("1d", "5d", "1mo", "3mo", "6mo", "1y", "2y", "5y", "10y", "ytd", "max")
+HISTORICAL_INTERVALS = (
+    "1m", "2m", "5m", "15m", "30m", "60m", "90m", "1h", "1d", "5d", "1wk", "1mo", "3mo",
+)
+
+
+def _bad_choice_detail(name: str, value: str, allowed: tuple) -> str:
+    return f"{name} '{value}' is not supported; use one of: {', '.join(allowed)}"
+
+
+HISTORICAL_BAD_PERIOD_EXAMPLE = _bad_choice_detail("period", "6m", HISTORICAL_PERIODS)
+HISTORICAL_BAD_INTERVAL_EXAMPLE = _bad_choice_detail("interval", "1day", HISTORICAL_INTERVALS)
+
+
 @market_data_router.get(
     "/historical/{ticker}",
     summary="Historical OHLCV",
     response_description="Historical OHLCV price data.",
-    responses=data_responses("historical"),
+    responses=data_responses(
+        "historical",
+        extra={
+            422: {
+                "content": {
+                    "application/json": {
+                        "examples": {
+                            "bad_period": {
+                                "summary": "Unknown period",
+                                "value": {"detail": HISTORICAL_BAD_PERIOD_EXAMPLE},
+                            },
+                            "bad_interval": {
+                                "summary": "Unknown interval",
+                                "value": {"detail": HISTORICAL_BAD_INTERVAL_EXAMPLE},
+                            },
+                        }
+                    }
+                }
+            }
+        },
+    ),
 )
 async def data_historical(
     ticker: str,
-    period: str = Query("6mo", description="1d, 5d, 1mo, 3mo, 6mo, 1y, 2y, 5y, 10y, ytd, max"),
-    interval: str = Query("1d", description="1m, 2m, 5m, 15m, 30m, 60m, 1d, 5d, 1wk, 1mo, 3mo"),
+    period: str = Query("6mo", description=", ".join(HISTORICAL_PERIODS)),
+    interval: str = Query("1d", description=", ".join(HISTORICAL_INTERVALS)),
 ):
-    """Get historical OHLCV price data."""
+    """Get historical OHLCV price data.
+
+    Answers 422 when period or interval is not one of the allowed values (the detail lists them).
+    """
+    if period not in HISTORICAL_PERIODS:
+        raise HTTPException(status_code=422, detail=_bad_choice_detail("period", period, HISTORICAL_PERIODS))
+    if interval not in HISTORICAL_INTERVALS:
+        raise HTTPException(
+            status_code=422, detail=_bad_choice_detail("interval", interval, HISTORICAL_INTERVALS)
+        )
     await _ensure_ticker_exists(ticker)
     # Yahoo failing mid-history raises (T-274); before, charts got a 200 with count 0.
     return await _fundamentals_or_503(_gateway().get_historical, ticker, period, interval)
