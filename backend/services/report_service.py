@@ -7,7 +7,7 @@ from typing import Optional, List, Dict, Any
 
 from ai_engine.llm_usage import set_cost
 from ai_engine.tradingagents.agents.utils.trace_utils import sort_agent_steps
-from services.cost_facts import known_cost, unknown_call_count
+from services.cost_facts import known_cost, parse_metadata, unknown_call_count
 from utils.dates import is_strict_iso_date
 
 logger = logging.getLogger(__name__)
@@ -174,12 +174,7 @@ def _days_ago(report_date: Optional[str], generated_at: Optional[str]) -> Option
 
 def _report_row_to_dict(row: Report, date: str) -> Dict[str, Any]:
     """Convert a Report row to the dict format expected by callers."""
-    meta = {}
-    if row.metadata_json:
-        try:
-            meta = json.loads(row.metadata_json) or {}
-        except Exception:
-            pass
+    meta = parse_metadata(row.metadata_json)
     content = row.content or ""
     analysis_date = meta.get("analysis_date") or date
     key_takeaways = meta.get("key_takeaways") or []

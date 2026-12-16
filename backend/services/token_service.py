@@ -10,6 +10,7 @@ from sqlalchemy import text
 
 from config import LLM_TOKENS_PER_PLATFORM_TOKEN
 from models.db_models import User, Execution, ReportView, Usage
+from services.cost_facts import parse_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -699,13 +700,7 @@ def update_usage_with_llm_data(
         usage_entry.llm_tokens = llm_tokens
     
     # Update metadata with detailed breakdown
-    import json
-    metadata = {}
-    if usage_entry.metadata_json:
-        try:
-            metadata = json.loads(usage_entry.metadata_json) or {}
-        except Exception:
-            pass
+    metadata = parse_metadata(usage_entry.metadata_json)
     
     # Add LLM usage details to metadata
     if input_tokens is not None:

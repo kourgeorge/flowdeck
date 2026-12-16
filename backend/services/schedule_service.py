@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy.orm import Session
 
 from models.db_models import UserSchedule
+from services.cost_facts import parse_metadata
 
 
 DIGEST_DAILY_TYPE = "daily_digest"
@@ -104,13 +105,7 @@ def upsert_user_schedule(
 
 def decode_metadata(schedule: UserSchedule) -> Dict[str, Any]:
     """Decode schedule.metadata_json to a dict (empty dict on failure)."""
-    if not schedule.metadata_json:
-        return {}
-    try:
-        data = json.loads(schedule.metadata_json)
-    except Exception:
-        return {}
-    return data if isinstance(data, dict) else {}
+    return parse_metadata(schedule.metadata_json)
 
 
 def get_digest_schedules_for_user(

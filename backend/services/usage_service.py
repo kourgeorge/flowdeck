@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -12,7 +11,7 @@ from sqlalchemy.orm import Session, aliased
 from ai_engine.llm_usage import set_cost
 from ai_engine.processing.numbers import to_finite_float
 from models.db_models import ChatMessage, ChatSession, ChatTurn, Execution, Report, Usage
-from services.cost_facts import cost_unknown, known_cost, unknown_call_count
+from services.cost_facts import cost_unknown, known_cost, parse_metadata, unknown_call_count
 
 
 def _as_utc(value: Optional[datetime]) -> datetime:
@@ -29,16 +28,6 @@ def _to_iso(value: Optional[datetime]) -> Optional[str]:
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc).isoformat()
     return value.astimezone(timezone.utc).isoformat()
-
-
-def _parse_json(raw: Optional[str]) -> dict[str, Any]:
-    if not raw:
-        return {}
-    try:
-        parsed = json.loads(raw)
-    except Exception:
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
 
 
 def _as_int(value: Any) -> Optional[int]:
@@ -91,7 +80,7 @@ def _summarize_reports_for_executions(db: Session, execution_ids: list[int]) -> 
     for execution_id, metadata_json in rows:
         if execution_id is None:
             continue
-        meta = _parse_json(metadata_json)
+        meta = parse_metadata(metadata_json)
         input_tokens = _as_int(meta.get("input_tokens")) or 0
         output_tokens = _as_int(meta.get("output_tokens")) or 0
         total_tokens = _as_int(meta.get("total_tokens"))
@@ -258,7 +247,7 @@ def get_user_usage_history(
         if tx.transaction_type == "analysis_cost":
             kind = "analysis"
             title = "AI analysis"
-            subject_label = str((execution.subject_id if execution else None) or _parse_json(tx.metadata_json).get("ticker") or "Unknown ticker")
+            subject_label = str((execution.subject_id if execution else None) or parse_metadata(tx.metadata_json).get("ticker") or "Unknown ticker")
             identifier = execution.id if execution else tx.related_entity_id
             status = execution.status if execution else "completed"
             summary["analysis_count"] += 1
@@ -266,7 +255,7 @@ def get_user_usage_history(
             summary["analysis_llm_tokens"] += llm_total or 0
         else:
             kind = "digest"
-            title, subject_label = _parse_digest_subject(execution.subject_id if execution else _parse_json(tx.metadata_json).get("subject_id"))
+            title, subject_label = _parse_digest_subject(execution.subject_id if execution else parse_metadata(tx.metadata_json).get("subject_id"))
             identifier = execution.id if execution else tx.related_entity_id
             status = execution.status if execution else "completed"
             summary["digest_count"] += 1
@@ -309,7 +298,7 @@ def get_user_usage_history(
     for turn, session, message, linked_tx in chat_rows:
         if linked_tx is None:
             continue
-        model_metadata = _parse_json(message.model_metadata_json if message else None)
+        model_metadata = parse_metadata(message.model_metadata_json if message else None)
         llm_total = _as_int(model_metadata.get("total_tokens"))
         input_tokens = _as_int(model_metadata.get("input_tokens"))
         output_tokens = _as_int(model_metadata.get("output_tokens"))
