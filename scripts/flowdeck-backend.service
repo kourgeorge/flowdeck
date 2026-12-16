@@ -29,6 +29,11 @@ Restart=always
 RestartSec=5
 TimeoutStopSec=30
 KillMode=control-group
+# Safety net only (T-485): the default 1024 open-file limit was hit after ~4.5
+# days by leaked SQLite handles, after which flowdeck.db could not be opened and
+# payments, refunds and market data all failed until a restart. The leaks are
+# fixed in code; this keeps any future one from taking the site down as fast.
+LimitNOFILE=65536
 StandardOutput=journal
 StandardError=journal
 

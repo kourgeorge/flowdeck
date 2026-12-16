@@ -83,7 +83,15 @@ class _TTLStore:
 
 
 class _SQLiteTTLStore:
-    """SQLite-backed TTL store and analysis status. One connection per thread (safe with asyncio.to_thread)."""
+    """SQLite-backed TTL store and analysis status. One shared connection, used only under self._lock.
+
+    It used to open one connection per thread (threading.local) and never close it, so
+    every short-lived worker thread (ThreadPoolExecutor, asyncio.to_thread) left two
+    handles behind on data_cache.sqlite and its -wal file. Together with yfinance's
+    own leak that took production to its 1024 open-file limit (T-485). Every method
+    already holds self._lock for the whole query, so one connection costs no
+    concurrency, and check_same_thread=False lets any thread use it.
+    """
 
     _DATA_CACHE_TABLE = "data_cache"
     _ANALYSIS_STATUS_TABLE = "analysis_status"
@@ -92,10 +100,11 @@ class _SQLiteTTLStore:
         self._path = path
         self._maxsize = maxsize
         self._lock = threading.Lock()
-        self._local = threading.local()
+        self._conn: Optional[sqlite3.Connection] = None
 
     def _connection(self) -> sqlite3.Connection:
-        conn = getattr(self._local, "conn", None)
+        """Return the shared connection, opening it on first use. Caller must hold self._lock."""
+        conn = self._conn
         if conn is None:
             parent = Path(self._path).parent
             if parent:
@@ -107,7 +116,7 @@ class _SQLiteTTLStore:
             conn.execute("PRAGMA synchronous=NORMAL")
             conn.execute("PRAGMA busy_timeout=30000")
             self._ensure_tables(conn)
-            self._local.conn = conn
+            self._conn = conn
         return conn
 
     def _ensure_tables(self, conn: sqlite3.Connection) -> None:
