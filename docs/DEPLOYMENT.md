@@ -63,7 +63,6 @@ openssl rand -hex 32
 ```env
 JWT_SECRET=<output of the command above>
 OPENAI_API_KEY=sk-...
-ALPHA_VANTAGE_API_KEY=...
 CORS_ORIGINS=https://your-domain.com
 FRONTEND_URL=https://your-domain.com
 # Internal address the analysts use to read data. Keep it loopback when the backend
@@ -323,7 +322,7 @@ Certbot will adjust the Nginx config for HTTPS and renewal.
 |----------|--------|-------------|
 | `JWT_SECRET` | Backend `.env` | **Required.** At least 32 characters (`openssl rand -hex 32`). The backend refuses to start without it. |
 | `OPENAI_API_KEY` | Backend `.env` | Required for agents |
-| `ALPHA_VANTAGE_API_KEY` | Backend `.env` | Fundamentals/news data |
+| `ALPHA_VANTAGE_API_KEY` | Backend `.env` | Optional. Backup source for price history and technical indicators when Yahoo fails. Leave it unset unless you have a real key: any value turns the backup on. |
 | `CORS_ORIGINS` | Backend `.env` | Allowed frontend origins (comma-separated) |
 | `FRONTEND_URL` | Backend `.env` | **Required in production.** Public website address, e.g. `https://your-domain.com`. Used for Google login and PayPal redirects and for share and email links. Defaults to `http://localhost:3003`, which sends users to localhost. |
 | `BACKEND_URL` | Backend `.env` | Internal address analyses use to read data. Keep `http://127.0.0.1:8002` when the backend is on the same server. |
