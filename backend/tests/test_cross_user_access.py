@@ -28,6 +28,7 @@ from database import Base
 from models.db_models import ChatMessage, ChatSession, ChatTurn, Execution, Usage, User
 from routers import chat as chat_router
 from routers import digest as digest_router
+from services.email_service import SENT
 
 A, B = 1, 2
 
@@ -169,8 +170,10 @@ def test_other_user_cannot_delete_brief_and_it_survives(chat_db, a_brief):
 
 def test_other_user_cannot_email_brief(chat_db, a_brief, monkeypatch):
     sent = []
-    monkeypatch.setattr(digest_router, "send_daily_digest_email_to_user",
-                        lambda execution_id, email: sent.append((execution_id, email)) or True)
+    # Patch the name the route actually calls; returning SENT means a missing
+    # owner filter would show up as a 200 and a recorded send, not a 503.
+    monkeypatch.setattr(digest_router, "deliver_daily_digest_email_to_user",
+                        lambda execution_id, email: sent.append((execution_id, email)) or SENT)
     r = _client_as(chat_db, B).post(f"/api/digest/briefs/{a_brief}/send-email")
     assert r.status_code == 404, r.text
     assert sent == []

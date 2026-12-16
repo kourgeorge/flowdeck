@@ -37,9 +37,6 @@ from services.email_service import (
     SENT,
     UNKNOWN,
     deliver_daily_digest_email_to_user,
-    # Not called here (the route needs the full outcome), but still a name on
-    # this module: test_cross_user_access patches it to prove nothing is sent.
-    send_daily_digest_email_to_user,  # noqa: F401
 )
 from services.rate_window import SlidingWindow
 from models.db_models import Execution
