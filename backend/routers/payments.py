@@ -20,6 +20,7 @@ PENDING_DETAIL = "Payment received; your tokens will be added within a few minut
 NOT_CAPTURED_DETAIL = ("We couldn't confirm your payment with PayPal yet. Please wait a moment while we "
                        "retry; you have not been charged until this succeeds.")
 NOT_CAPTURED_RETRY_AFTER_SECONDS = 5
+CREATE_FAILED_DETAIL = "Failed to create payment. Please try again."
 
 
 class CreatePaymentRequest(BaseModel):
@@ -44,8 +45,12 @@ async def create_payment(
         return result
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to create payment: {str(e)}")
+    except Exception:
+        # The raw error can hold the INSERT INTO payment_orders statement with its
+        # values, PayPal connection text or PayPal's error dict, so it goes to the
+        # log only and the caller gets a fixed message.
+        logger.exception("PayPal create failed for user_id=%s", current_user.id)
+        raise HTTPException(status_code=500, detail=CREATE_FAILED_DETAIL)
 
 
 @router.post("/execute", responses={

@@ -111,14 +111,55 @@ def test_create_without_paypal_credentials_returns_400(runtime, monkeypatch):
     assert _orders(runtime) == []
 
 
-def test_create_paypal_failure_returns_500_and_saves_no_order(runtime):
+CREATE_FAILED = {'detail': 'Failed to create payment. Please try again.'}
+
+
+def test_create_paypal_failure_returns_500_fixed_message_and_saves_no_order(runtime):
+    # PayPal's error dict carries its debug_id and request details; they belong
+    # in our log, not in the answer to the caller.
     runtime.fake.create_result = False
-    runtime.fake.error = {'debug_id': 'X'}
+    runtime.fake.error = {'name': 'INTERNAL_SERVICE_ERROR', 'debug_id': 'dbg-SECRET-7f3a'}
 
     response = _create(runtime)
 
     assert response.status_code == 500, response.text
-    assert 'X' in response.json()['detail']
+    assert response.json() == CREATE_FAILED
+    assert 'debug_id' not in response.text and 'dbg-SECRET-7f3a' not in response.text
+    assert _orders(runtime) == []
+
+
+def test_create_paypal_raising_returns_500_fixed_message(runtime, monkeypatch):
+    def boom(self):
+        raise ConnectionError("HTTPSConnectionPool(host='api.sandbox.paypal.com') debug_id=dbg-9")
+    monkeypatch.setattr(runtime.fake, 'create', boom)
+
+    response = _create(runtime)
+
+    assert response.status_code == 500, response.text
+    assert response.json() == CREATE_FAILED
+    assert 'paypal.com' not in response.text and 'debug_id' not in response.text
+    assert _orders(runtime) == []
+
+
+def test_create_db_commit_failure_returns_500_without_sql(runtime, monkeypatch):
+    # A DB error's text is the full INSERT with the buyer's id, package and price.
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.orm import Session
+
+    def failing_commit(self):
+        raise OperationalError(
+            "INSERT INTO payment_orders (payment_id, user_id, package_id, tokens, amount) "
+            "VALUES (?, ?, ?, ?, ?)", ('PAY-create-test', 1, 'starter', 500, '5.00'),
+            Exception('database is locked'))
+    # Patched only around the request, so _orders below can still read.
+    with monkeypatch.context() as m:
+        m.setattr(Session, 'commit', failing_commit)
+        response = _create(runtime)
+
+    assert response.status_code == 500, response.text
+    assert response.json() == CREATE_FAILED
+    assert 'INSERT INTO payment_orders' not in response.text
+    assert 'database is locked' not in response.text
     assert _orders(runtime) == []
 
 
@@ -130,7 +171,7 @@ def test_create_without_approval_link_returns_500_and_saves_no_order(runtime):
     response = _create(runtime)
 
     assert response.status_code == 500, response.text
-    assert 'approval' in response.json()['detail'].lower()
+    assert response.json() == CREATE_FAILED
     assert _orders(runtime) == []
 
 
