@@ -245,6 +245,29 @@ def test_try_begin_counts_in_both_windows_at_once(clock):
     assert login_limiter._by_ip.count("1.2.3.4") == 10
 
 
+def test_no_two_step_check_then_count_api(clock):
+    # T-482: the old separate "check the lock" and "count a failure" calls were
+    # the check-then-count pattern that let parallel wrong passwords slip under
+    # the limit (T-479). They are gone so no new caller can bring the race
+    # back; the only ways to touch the counts are these.
+    public_funcs = {
+        name for name, obj in vars(login_limiter).items()
+        if callable(obj) and not name.startswith("_")
+        and getattr(obj, "__module__", None) == login_limiter.__name__
+    }
+    assert public_funcs == {
+        "normalize_email", "reset", "try_begin", "undo_try", "record_success",
+    }
+    # record_success must be told the IP, or this try's IP slot would leak
+    # and successful logins would count toward the address limit.
+    with pytest.raises(TypeError):
+        login_limiter.record_success("a@x.com")
+    login_limiter.try_begin("a@x.com", "1.2.3.4")
+    login_limiter.record_success("A@x.com", "1.2.3.4")
+    assert login_limiter._by_email.count("a@x.com") == 0
+    assert login_limiter._by_ip.count("1.2.3.4") == 0
+
+
 # T-481: PATCH /api/me (current_password) and DELETE /api/auth/account also
 # check the password, and had no limit, so a stolen session token could guess
 # it at full speed. They now share login's count.
