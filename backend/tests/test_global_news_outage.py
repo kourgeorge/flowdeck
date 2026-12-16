@@ -77,9 +77,9 @@ def test_other_methods_keep_the_plain_runtime_error(monkeypatch):
     def broken(*_a, **_k):
         raise ValueError("boom")
 
-    monkeypatch.setitem(interface.VENDOR_METHODS, "get_news", {"yfinance": broken})
+    monkeypatch.setitem(interface.VENDOR_METHODS, "get_ticker_data", {"yfinance": broken})
     with pytest.raises(RuntimeError) as exc:
-        interface._route("get_news", "AAPL", "2026-12-01", "2026-12-11")
+        interface._route("get_ticker_data", "AAPL", "2026-12-01", "2026-12-11")
     assert not isinstance(exc.value, interface.NewsProviderUnavailable)
 
 
