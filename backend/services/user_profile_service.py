@@ -179,31 +179,42 @@ def get_profile(db: Session, user_id: int) -> UserProfile:
 def update_profile(db: Session, user_id: int, **fields: Any) -> UserProfile:
     profile = get_or_create_profile(db, user_id)
 
-    if "date_of_birth" in fields:
-        dob = fields["date_of_birth"]
-        if dob is not None and not isinstance(dob, date):
-            raise ValueError("Invalid date_of_birth")
-        profile.date_of_birth = dob
-    if "persona_type" in fields:
-        profile.persona_type = _clean_choice(fields["persona_type"], PERSONA_TYPES, "persona_type")
-    if "experience_level" in fields:
-        profile.experience_level = _clean_choice(fields["experience_level"], EXPERIENCE_LEVELS, "experience_level")
-    if "risk_tolerance" in fields:
-        profile.risk_tolerance = _clean_choice(fields["risk_tolerance"], RISK_TOLERANCES, "risk_tolerance")
-    if "time_horizon" in fields:
-        profile.time_horizon = _clean_choice(fields["time_horizon"], TIME_HORIZONS, "time_horizon")
-    if "primary_goal" in fields:
-        profile.primary_goal = _clean_choice(fields["primary_goal"], PRIMARY_GOALS, "primary_goal")
-    if "goals" in fields:
-        profile.goals_json = json.dumps(_clean_string_list(fields["goals"], "goals"))
-    if "constraints" in fields:
-        profile.constraints_json = json.dumps(_clean_string_list(fields["constraints"], "constraints"))
-    if "preferred_style" in fields:
-        profile.preferred_style = _clean_choice(fields["preferred_style"], PREFERRED_STYLES, "preferred_style")
-    if "ai_memory_text" in fields:
-        profile.ai_memory_text = _clean_optional_str(fields["ai_memory_text"], max_len=4000)
+    try:
+        if "date_of_birth" in fields:
+            dob = fields["date_of_birth"]
+            if dob is not None and not isinstance(dob, date):
+                raise ValueError("Invalid date_of_birth")
+            profile.date_of_birth = dob
+        if "persona_type" in fields:
+            profile.persona_type = _clean_choice(fields["persona_type"], PERSONA_TYPES, "persona_type")
+        if "experience_level" in fields:
+            profile.experience_level = _clean_choice(fields["experience_level"], EXPERIENCE_LEVELS, "experience_level")
+        if "risk_tolerance" in fields:
+            profile.risk_tolerance = _clean_choice(fields["risk_tolerance"], RISK_TOLERANCES, "risk_tolerance")
+        if "time_horizon" in fields:
+            profile.time_horizon = _clean_choice(fields["time_horizon"], TIME_HORIZONS, "time_horizon")
+        if "primary_goal" in fields:
+            profile.primary_goal = _clean_choice(fields["primary_goal"], PRIMARY_GOALS, "primary_goal")
+        if "goals" in fields:
+            profile.goals_json = json.dumps(_clean_string_list(fields["goals"], "goals"))
+        if "constraints" in fields:
+            profile.constraints_json = json.dumps(_clean_string_list(fields["constraints"], "constraints"))
+        if "preferred_style" in fields:
+            profile.preferred_style = _clean_choice(fields["preferred_style"], PREFERRED_STYLES, "preferred_style")
+        if "ai_memory_text" in fields:
+            profile.ai_memory_text = _clean_optional_str(fields["ai_memory_text"], max_len=4000)
+    except ValueError:
+        # One bad choice refuses the whole request; drop the fields already
+        # set on this object so nothing half-applied can be flushed later.
+        db.rollback()
+        raise
 
-    profile.onboarding_completed_at = datetime.utcnow() if is_profile_complete(profile) else None
+    # This is the date the user first finished onboarding, so later edits
+    # (saving AI memory, or clearing a required field for a while) must not
+    # move or blank it. has_completed_investor_profile still follows the
+    # current fields through is_profile_complete().
+    if profile.onboarding_completed_at is None and is_profile_complete(profile):
+        profile.onboarding_completed_at = datetime.utcnow()
     db.commit()
     db.refresh(profile)
     return profile
