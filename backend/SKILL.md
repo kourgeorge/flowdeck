@@ -1018,6 +1018,19 @@ POST   /api/digest/briefs/{execution_id}/send-email
 
 Weekly slots are `w:` plus the date the weekly brief was made for, which is the last day of its 7 days (not the first). Use `/api/digest/history/dates` to get the exact keys. Reading history is free. A bad slot returns **400**: `Invalid slot format, expected YYYY-MM-DD or w:YYYY-MM-DD`.
 
+`send-email` emails one of your briefs to your account address. Answers:
+
+| Status | Meaning | Resend? |
+|--------|---------|---------|
+| **204** | Sent. | No |
+| **202** | `{"ok": true, "status": "unknown", "message": "Your brief may have been sent. Please don't resend it."}`: the mail server timed out after it may have taken the email. | No, or you may get it twice |
+| **404** | Not your brief, or `Brief not found` (the run never saved a brief). | No |
+| **429** | `You've emailed 5 briefs in the last 10 minutes. Please wait a few minutes and try again.` Nothing was sent. | After `Retry-After` seconds |
+| **503** | `Email is not set up` (no mail service, or no usable address on your account). | No |
+| **503** | `We couldn't send your brief. Please try again in a minute.` Nothing was sent. | After `Retry-After` seconds |
+
+Each user can send 5 briefs per 10 minutes. Only **204** and **202** count toward that; 404 and 503 answers don't.
+
 ### Digest schedules
 
 ```bash

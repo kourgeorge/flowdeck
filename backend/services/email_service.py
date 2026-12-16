@@ -1293,14 +1293,19 @@ def _format_brief_narrative_for_email(narrative: str) -> str:
     return "".join(html_sections)
 
 
-def send_daily_digest_email_to_user(execution_id: int, user_email: str) -> bool:
-    """
-    Send a User Daily Brief (daily_digest execution) to the given user email.
-    Returns True if sent successfully (or email not configured).
-    """
-    if not user_email or "@" not in user_email:
-        return False
+NO_BRIEF = "no_brief"
 
+
+def deliver_daily_digest_email_to_user(execution_id: int, user_email: str) -> str:
+    """Send a User Daily Brief (daily_digest execution) to `user_email`; return what happened.
+
+    Returns NO_BRIEF (no such brief run, or the run never saved its Report),
+    NOT_CONFIGURED (no usable address, or neither SMTP nor the API is set up),
+    or SENT, UNKNOWN or FAILED for the recipient. "Email this brief" used to
+    turn all of these into one 503, so after a slow SMTP server timed out
+    (the brief may already be in the inbox) users pressed the button again
+    and got duplicates.
+    """
     db = SessionLocal()
     try:
         ex = (
@@ -1313,7 +1318,7 @@ def send_daily_digest_email_to_user(execution_id: int, user_email: str) -> bool:
             .first()
         )
         if not ex:
-            return False
+            return NO_BRIEF
 
         report = (
             db.query(Report)
@@ -1324,7 +1329,12 @@ def send_daily_digest_email_to_user(execution_id: int, user_email: str) -> bool:
             .first()
         )
         if not report:
-            return False
+            return NO_BRIEF
+
+        if not user_email or "@" not in user_email:
+            return NOT_CONFIGURED
+        if not _get_smtp_password() and not _get_api_key():
+            return NOT_CONFIGURED
 
         meta: dict = parse_metadata(report.metadata_json)
 
@@ -1388,7 +1398,19 @@ def send_daily_digest_email_to_user(execution_id: int, user_email: str) -> bool:
                 preheader=f"Your {brief_type} Brief for {digest_date} is ready." if digest_date else f"Your {brief_type} Brief is ready.",
             )
 
-        to_emails = [user_email]
-        return _delivered_any(to_emails, subject, text_body, html_body)
+        summary = _deliver([user_email], subject, text_body, html_body)
+        for status in (SENT, UNKNOWN):
+            if user_email in summary.get(status, ()):
+                return status
+        return FAILED
     finally:
         db.close()
+
+
+def send_daily_digest_email_to_user(execution_id: int, user_email: str) -> bool:
+    """True only when delivery is confirmed; see deliver_daily_digest_email_to_user.
+
+    The scheduler counts its sends with this. It must stay a bool: the outcome
+    strings are all truthy, so returning "failed" would count as a success.
+    """
+    return deliver_daily_digest_email_to_user(execution_id, user_email) == SENT

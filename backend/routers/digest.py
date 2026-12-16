@@ -1,11 +1,15 @@
 """User Daily Brief API: generate and retrieve tailored daily market briefs for the current user."""
 
 import logging
+import math
+import threading
+import time
 from datetime import datetime, timezone
 from typing import Literal, Optional
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from backend.processing import ImportantEvent
@@ -26,7 +30,18 @@ from services.digest_service import (
 from services.report_service import save_report
 from services.schedule_service import validate_timezone_name
 from services.share_service import get_share_url
-from services.email_service import send_daily_digest_email_to_user
+from services.email_service import (
+    FAILED,
+    NO_BRIEF,
+    NOT_CONFIGURED,
+    SENT,
+    UNKNOWN,
+    deliver_daily_digest_email_to_user,
+    # Not called here (the route needs the full outcome), but still a name on
+    # this module: test_cross_user_access patches it to prove nothing is sent.
+    send_daily_digest_email_to_user,  # noqa: F401
+)
+from services.rate_window import SlidingWindow
 from models.db_models import Execution
 
 logger = logging.getLogger(__name__)
@@ -375,6 +390,37 @@ def delete_brief(
         raise HTTPException(status_code=404, detail="Brief not found or you do not have permission to delete it")
 
 
+# Per-user cap on "Email this brief". Every send uses the email quota shared
+# with report, watchlist and contact emails, and before this a script (or a
+# user pressing the button while a slow SMTP server hung) could send without
+# limit. Like the contact form limit this is per worker process and a restart
+# clears it; good enough to stop a loop without adding Redis.
+SEND_EMAIL_RATE_LIMIT_MAX = 5
+SEND_EMAIL_RATE_LIMIT_WINDOW_SECONDS = 600
+_SEND_EMAIL_RATE_LIMIT_MAX_KEYS = 10_000
+SEND_EMAIL_RATE_LIMITED_MESSAGE = (
+    "You've emailed 5 briefs in the last 10 minutes. Please wait a few minutes and try again."
+)
+SEND_EMAIL_UNKNOWN_MESSAGE = "Your brief may have been sent. Please don't resend it."
+# A sure failure (refused connection, rejected login) is often brief; tell
+# clients when trying again is worth it.
+SEND_EMAIL_FAILED_RETRY_AFTER_SECONDS = 60
+
+# Indirection so tests can move the clock without sleeping.
+_clock = time.monotonic
+
+_send_email_hits = SlidingWindow(
+    SEND_EMAIL_RATE_LIMIT_WINDOW_SECONDS, _SEND_EMAIL_RATE_LIMIT_MAX_KEYS, clock=lambda: _clock()
+)
+_send_email_lock = threading.Lock()
+
+
+def reset_send_email_rate_limit() -> None:
+    """Clear all "Email this brief" limiter state (used by tests)."""
+    with _send_email_lock:
+        _send_email_hits.clear()
+
+
 @router.post("/digest/briefs/{execution_id}/send-email", status_code=204)
 def send_brief_email(
     execution_id: int,
@@ -383,7 +429,10 @@ def send_brief_email(
 ):
     """
     Email a User Daily Brief to the current user's email address.
-    Only the brief owner can trigger this.
+    Only the brief owner can trigger this. Answers 204 when sent, 202 when the
+    send timed out and may have gone out (do not resend), 404 when the brief
+    is missing, 429 over 5 sends per 10 minutes, and 503 when email is not set
+    up or the send failed (the latter with Retry-After).
     """
     ex = (
         db.query(Execution)
@@ -398,6 +447,49 @@ def send_brief_email(
     if not ex:
         raise HTTPException(status_code=404, detail="Brief not found or you do not have permission to email it")
 
-    ok = send_daily_digest_email_to_user(execution_id, current_user.email or "")
-    if not ok:
-        raise HTTPException(status_code=503, detail="Digest email service unavailable")
+    key = str(current_user.id)
+    # Check and record in one step so parallel requests can't all slip under
+    # the limit; the hit is taken back below unless something may have gone out.
+    with _send_email_lock:
+        if _send_email_hits.count(key) >= SEND_EMAIL_RATE_LIMIT_MAX:
+            wait = _send_email_hits.wait_seconds(key, SEND_EMAIL_RATE_LIMIT_MAX)
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=SEND_EMAIL_RATE_LIMITED_MESSAGE,
+                headers={"Retry-After": str(max(1, math.ceil(wait)))},
+            )
+        _send_email_hits.add(key)
+
+    outcome = FAILED
+    try:
+        outcome = deliver_daily_digest_email_to_user(execution_id, current_user.email or "")
+    except Exception:
+        # Log details server-side only, so SMTP/API errors never reach the client.
+        logger.exception("Brief email send failed: execution_id=%s", execution_id)
+    finally:
+        if outcome not in (SENT, UNKNOWN):
+            # Nothing went out, so this try must not use up the user's sends.
+            with _send_email_lock:
+                _send_email_hits.remove_latest(key)
+
+    if outcome == SENT:
+        return None
+    if outcome == UNKNOWN:
+        # The send timed out after the mail server may have taken it. The old
+        # 503 here made users resend and get the brief twice.
+        return JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED,
+            content={"ok": True, "status": UNKNOWN, "message": SEND_EMAIL_UNKNOWN_MESSAGE},
+        )
+    if outcome == NO_BRIEF:
+        # The run exists but never saved its Report, so there is nothing to send.
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Brief not found")
+    if outcome == NOT_CONFIGURED:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Email is not set up")
+    if outcome != FAILED:
+        logger.error("Brief email: unexpected delivery outcome %r", outcome)
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="We couldn't send your brief. Please try again in a minute.",
+        headers={"Retry-After": str(SEND_EMAIL_FAILED_RETRY_AFTER_SECONDS)},
+    )

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ComponentProps } from 'react';
 import { Link } from 'react-router-dom';
+import axios from 'axios';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import DailyDigestRunPanel from '../components/DailyDigestRunPanel';
@@ -8,7 +9,8 @@ import { ReportAgentTrajectorySection, ReportResourcesSection } from '../compone
 import TickerSearch from '../components/TickerSearch';
 import { useAuth } from '../contexts/AuthContext';
 import { useDashboardData } from '../hooks/useDashboardData';
-import { digestApi, type DigestBriefItem, type DigestResponse } from '../services/api';
+import { API_BASE_URL, digestApi, type DigestBriefItem, type DigestResponse } from '../services/api';
+import { getStoredToken } from '../services/authApi';
 import { getErrorMessage } from '../utils/errorHandling';
 import { getTextDirection } from '../utils/rtl';
 
@@ -191,6 +193,10 @@ export default function BriefPage() {
   const [copyBriefCopied, setCopyBriefCopied] = useState<boolean>(false);
   const [emailBriefSentId, setEmailBriefSentId] = useState<number | null>(null);
   const [emailBriefSendingId, setEmailBriefSendingId] = useState<number | null>(null);
+  // Outcome of "Email this brief" that isn't a plain success: the 202 "may have
+  // been sent" notice, or an error such as the 429 limit. Kept apart from
+  // digestError so a failed send doesn't hide the brief's empty state.
+  const [emailBriefNotice, setEmailBriefNotice] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
   const [newBriefModalOpen, setNewBriefModalOpen] = useState<boolean>(false);
 
   useEffect(() => {
@@ -530,17 +536,35 @@ export default function BriefPage() {
   };
 
   const handleSendBriefEmail = async (executionId: number) => {
-    setDigestError(null);
+    setEmailBriefNotice(null);
     setEmailBriefSendingId(executionId);
     try {
-      await digestApi.sendBriefToEmail(executionId);
+      const token = getStoredToken();
+      if (!token) throw new Error('Sign in to email a brief');
+      // Posted here rather than through digestApi.sendBriefToEmail, which drops
+      // the status: a 202 means the send timed out after it may have gone out,
+      // and showing it as "Emailed!" or as an error made users resend and get
+      // the brief twice.
+      const res = await axios.post<{ status?: string; message?: string }>(
+        `${API_BASE_URL}/api/digest/briefs/${executionId}/send-email`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (res.status === 202) {
+        setEmailBriefNotice({
+          tone: 'info',
+          text: res.data?.message || "Your brief may have been sent. Please don't resend it.",
+        });
+        return;
+      }
       setEmailBriefSentId(executionId);
       window.setTimeout(() => {
         setEmailBriefSentId((currentId) => (currentId === executionId ? null : currentId));
       }, 2000);
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : String(e);
-      setDigestError(message);
+      // getErrorMessage passes the backend detail through, e.g. the 429
+      // "You've emailed 5 briefs in the last 10 minutes" or "Email is not set up".
+      setEmailBriefNotice({ tone: 'error', text: getErrorMessage(e, "We couldn't email this brief. Please try again.") });
     } finally {
       setEmailBriefSendingId((currentId) => (currentId === executionId ? null : currentId));
     }
@@ -909,6 +933,14 @@ export default function BriefPage() {
                   )}
 
                   {digestError && <p className="text-sm text-red-400">{digestError}</p>}
+                  {emailBriefNotice && (
+                    <p
+                      role="status"
+                      className={`text-sm ${emailBriefNotice.tone === 'info' ? 'text-amber-300' : 'text-red-400'}`}
+                    >
+                      {emailBriefNotice.text}
+                    </p>
+                  )}
 
                   {!digestLoading && !historyLoading && selectedDigestDate && digestBriefsForDay.length > 0 && selectedBrief && (
                     <div className="space-y-4">
