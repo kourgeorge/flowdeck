@@ -23,6 +23,16 @@ export interface FilingAfterReport {
   sameDay: boolean;
 }
 
+/**
+ * Filings on or after the report. The flags are set when the SEC list was cut at its
+ * cap (heavy 6-K filers), so the counts are only a lower bound: more filings after
+ * the report, or on the report day, may exist than are listed.
+ */
+export interface FilingsAfterList extends Array<FilingAfterReport> {
+  maybeMoreAfter?: boolean;
+  maybeMoreSameDay?: boolean;
+}
+
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
@@ -36,10 +46,21 @@ const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 export function filingsAfter(
   filings: ReadonlyArray<{ form?: unknown; filing_date?: unknown; accession_number?: unknown }> | null | undefined,
   reportDateKey: string | null | undefined,
-): FilingAfterReport[] | null {
+  truncatedForms?: Record<string, unknown> | null,
+): FilingsAfterList | null {
   if (!reportDateKey || !DATE_KEY.test(reportDateKey)) return null;
   if (!Array.isArray(filings) || filings.length === 0) return null;
-  const out: FilingAfterReport[] = [];
+  const out: FilingsAfterList = [];
+  // The backend keeps only the newest 20 6-Ks and tells us the oldest kept date
+  // (T-503). The cut ones are dated on or before it, so when that date is on or
+  // after the report some cut filings may belong in this list too. A missing or
+  // bad date means we cannot tell, so assume they might.
+  for (const oldestKept of Object.values(truncatedForms ?? {})) {
+    const d = typeof oldestKept === 'string' ? oldestKept.slice(0, 10) : '';
+    const unknown = !DATE_KEY.test(d);
+    if (unknown || d > reportDateKey) out.maybeMoreAfter = true;
+    if (unknown || d >= reportDateKey) out.maybeMoreSameDay = true;
+  }
   for (const f of filings) {
     const filingDate = typeof f?.filing_date === 'string' ? f.filing_date.slice(0, 10) : '';
     if (!DATE_KEY.test(filingDate) || filingDate < reportDateKey) continue;
@@ -50,28 +71,34 @@ export function filingsAfter(
       sameDay: filingDate === reportDateKey,
     });
   }
+  // sort() works in place, so the flags set above stay on the returned array.
   return out.sort((a, b) => (a.filingDate < b.filingDate ? 1 : a.filingDate > b.filingDate ? -1 : 0));
 }
 
 // "An 8-K", "an S-1", but "a 10-Q", "a 20-F": the article follows how the form is said.
 const withArticle = (form: string): string => (/^(8|11|18|[AEFHILMNORSX])/i.test(form) ? `An ${form}` : `A ${form}`);
 
-/** One plain sentence about filings that came out after the report, or null for nothing to say. */
+/**
+ * One plain sentence about filings that came out after the report, or null for nothing to say.
+ * When the SEC list was cut (see FilingsAfterList) the count reads "20+", never as exact.
+ */
 export function describeFilingsAfter(list: FilingAfterReport[] | null, reportDateKey: string | null | undefined): string | null {
   if (!list || list.length === 0 || !reportDateKey) return null;
+  const { maybeMoreAfter = false, maybeMoreSameDay = false } = list as FilingsAfterList;
+  const count = (n: number, more: boolean) => (more ? `${n}+` : `${n}`);
   const after = list.filter((f) => !f.sameDay);
   const sameDay = list.filter((f) => f.sameDay);
   const sameDayNote = sameDay.length === 0 ? ''
-    : sameDay.length === 1 ? ` ${withArticle(sameDay[0].form)} was also filed the same day as this report.`
-      : ` ${sameDay.length} more were filed the same day as this report.`;
+    : sameDay.length === 1 && !maybeMoreSameDay ? ` ${withArticle(sameDay[0].form)} was also filed the same day as this report.`
+      : ` ${count(sameDay.length, maybeMoreSameDay)} more were filed the same day as this report.`;
   if (after.length === 0) {
-    return sameDay.length === 1
+    return sameDay.length === 1 && !maybeMoreSameDay
       ? `${withArticle(sameDay[0].form)} was filed the same day as this report (${reportDateKey}).`
-      : `${sameDay.length} SEC filings were filed the same day as this report (${reportDateKey}).`;
+      : `${count(sameDay.length, maybeMoreSameDay)} SEC filings were filed the same day as this report (${reportDateKey}).`;
   }
-  if (after.length === 1) {
+  if (after.length === 1 && !maybeMoreAfter) {
     return `${withArticle(after[0].form)} was filed on ${after[0].filingDate}, after this report (${reportDateKey}).${sameDayNote}`;
   }
   const latest = after[0];
-  return `${after.length} SEC filings came out after this report (${reportDateKey}); the latest, ${withArticle(latest.form).replace(/^A/, 'a')}, on ${latest.filingDate}.${sameDayNote}`;
+  return `${count(after.length, maybeMoreAfter)} SEC filings came out after this report (${reportDateKey}); the latest, ${withArticle(latest.form).replace(/^A/, 'a')}, on ${latest.filingDate}.${sameDayNote}`;
 }
