@@ -2,7 +2,6 @@ import os
 import requests
 import pandas as pd
 import json
-from datetime import datetime
 from io import StringIO
 from typing import Union
 
@@ -22,27 +21,6 @@ def get_api_key() -> str:
     if not api_key:
         raise ValueError("ALPHA_VANTAGE_API_KEY environment variable is not set.")
     return api_key
-
-def format_datetime_for_api(date_input) -> str:
-    """Convert various date formats to YYYYMMDDTHHMM format required by Alpha Vantage API."""
-    if isinstance(date_input, str):
-        # If already in correct format, return as-is
-        if len(date_input) == 13 and 'T' in date_input:
-            return date_input
-        # Try to parse common date formats
-        try:
-            dt = datetime.strptime(date_input, "%Y-%m-%d")
-            return dt.strftime("%Y%m%dT0000")
-        except ValueError:
-            try:
-                dt = datetime.strptime(date_input, "%Y-%m-%d %H:%M")
-                return dt.strftime("%Y%m%dT%H%M")
-            except ValueError:
-                raise ValueError(f"Unsupported date format: {date_input}")
-    elif isinstance(date_input, datetime):
-        return date_input.strftime("%Y%m%dT%H%M")
-    else:
-        raise ValueError(f"Date must be string or datetime object, got {type(date_input)}")
 
 class AlphaVantageError(Exception):
     """Alpha Vantage answered with a JSON message instead of data.
