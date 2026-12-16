@@ -148,6 +148,7 @@ class AdminAccuracySummary(TZAwareBaseModel):
     incorrect_count: int
     hold_count: int
     unavailable_count: int
+    flat_count: int = 0
     buy_count: int
     sell_count: int
     accuracy_percent: Optional[float] = None

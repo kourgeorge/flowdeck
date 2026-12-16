@@ -616,6 +616,7 @@ def get_analysis_accuracy(db: Session, days: int) -> dict[str, Any]:
                 "incorrect_count": 0,
                 "hold_count": 0,
                 "unavailable_count": 0,
+                "flat_count": 0,
                 "buy_count": 0,
                 "sell_count": 0,
                 "accuracy_percent": None,
@@ -647,6 +648,7 @@ def get_analysis_accuracy(db: Session, days: int) -> dict[str, Any]:
     incorrect_count = 0
     hold_count = 0
     unavailable_count = 0
+    flat_count = 0
     buy_count = 0
     sell_count = 0
 
@@ -665,30 +667,28 @@ def get_analysis_accuracy(db: Session, days: int) -> dict[str, Any]:
         if recommendation == "HOLD":
             outcome = "neutral"
             hold_count += 1
-        elif recommendation == "BUY":
-            buy_count += 1
-            if analysis_price is not None and current_price is not None:
+        elif recommendation in ("BUY", "SELL"):
+            if recommendation == "BUY":
+                buy_count += 1
+            else:
+                sell_count += 1
+            if analysis_price is None or current_price is None:
+                unavailable_count += 1
+            elif current_price == analysis_price:
+                # Quotes are cached for 60-300 s, so a run scored minutes after it
+                # finished usually sees its own analysis price. That says nothing
+                # about the call, and counting it as wrong made a quiet day show 0%.
+                outcome = "neutral"
+                flat_count += 1
+            else:
                 is_scored = True
-                if current_price > analysis_price:
+                went_up = current_price > analysis_price
+                if went_up == (recommendation == "BUY"):
                     outcome = "correct"
                     correct_count += 1
                 else:
                     outcome = "incorrect"
                     incorrect_count += 1
-            else:
-                unavailable_count += 1
-        elif recommendation == "SELL":
-            sell_count += 1
-            if analysis_price is not None and current_price is not None:
-                is_scored = True
-                if current_price < analysis_price:
-                    outcome = "correct"
-                    correct_count += 1
-                else:
-                    outcome = "incorrect"
-                    incorrect_count += 1
-            else:
-                unavailable_count += 1
         else:
             unavailable_count += 1
 
@@ -716,6 +716,7 @@ def get_analysis_accuracy(db: Session, days: int) -> dict[str, Any]:
             "incorrect_count": incorrect_count,
             "hold_count": hold_count,
             "unavailable_count": unavailable_count,
+            "flat_count": flat_count,
             "buy_count": buy_count,
             "sell_count": sell_count,
             "accuracy_percent": accuracy_percent,

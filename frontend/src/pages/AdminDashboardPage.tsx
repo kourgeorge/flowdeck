@@ -864,7 +864,7 @@ export function AdminDashboardContent() {
                   <h2 className="text-lg font-semibold text-white">Prediction accuracy</h2>
                   <p className="mt-1 text-sm text-slate-400">
                     Compares the final recommendation of the latest completed run per ticker with its analysis-time price and the current quote. Returns use varying time horizons.
-                    HOLD rows are shown but excluded from the accuracy percentage.
+                    HOLD rows and calls whose price has not moved yet are shown but excluded from the accuracy percentage.
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -891,7 +891,7 @@ export function AdminDashboardContent() {
                 </div>
               )}
 
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+              <div className="grid gap-4 md:grid-cols-3 xl:grid-cols-6">
                 <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
                   <p className="text-xs uppercase tracking-wide text-slate-500">Accuracy</p>
                   <p className="mt-2 text-2xl font-semibold text-white">
@@ -926,6 +926,16 @@ export function AdminDashboardContent() {
                   </p>
                   <p className="mt-1 text-xs text-slate-400">
                     Visible, excluded from rate
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+                  <p className="text-xs uppercase tracking-wide text-slate-500">Flat price</p>
+                  <p className="mt-2 text-2xl font-semibold text-slate-200">
+                    {/* Older backends omit flat_count; the shared API type is widened locally. */}
+                    {((accuracyData?.summary as { flat_count?: number } | undefined)?.flat_count ?? 0).toLocaleString()}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-400">
+                    BUY/SELL with no move yet, excluded
                   </p>
                 </div>
                 <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
