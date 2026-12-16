@@ -15,9 +15,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import routers.data_api as data_api
+from ai_engine.processing.numbers import to_finite_float
 from ai_engine.tradingagents.datasources import info_service_client as client_mod
 from data_layer.vendors.quote import QuoteProviderUnavailable
-from data_layer.vendors.y_finance import SUPPORTED_INDICATORS
+from data_layer.vendors.y_finance import SUPPORTED_INDICATORS, to_finite_float as legacy_to_finite_float
 from routers.data_api import router as data_router
 
 
@@ -49,6 +50,10 @@ def _client(monkeypatch, fake):
     app = FastAPI()
     app.include_router(data_router)
     return TestClient(app)
+
+
+def test_legacy_yfinance_facade_exports_to_finite_float():
+    assert legacy_to_finite_float is to_finite_float
 
 
 @pytest.mark.parametrize("start_date", ["garbage", "2026-8-1"])

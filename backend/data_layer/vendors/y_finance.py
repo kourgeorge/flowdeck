@@ -9,6 +9,7 @@ import yfinance as yf
 import pandas as pd
 from yfinance.exceptions import YFDataException, YFInvalidPeriodError, YFTickerMissingError
 
+from ai_engine.processing.numbers import to_finite_float
 from .yf_session import close_orphaned_price_history_session, get_yf_session
 from .quote import QuoteProviderUnavailable, _is_not_found_error
 from .yfinance_quotes import (
