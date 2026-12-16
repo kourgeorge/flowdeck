@@ -186,7 +186,7 @@ report is generating. Fields: `previous_run_id`, `previous_date` (YYYY-MM-DD), `
 `dropped_reports[]` (each `report_type`, `name`). A score missing in either run is not listed. A section in only
 one run goes under `new_reports` / `dropped_reports`, never as a change from 0.
 
-Example: `"run_comparison": {"previous_run_id": 41, "previous_date": "2026-12-01", "previous_call": "Hold", "current_call": "Buy", "call_changed": true, "score_changes": [{"report_type": "fundamentals", "name": "Fundamentals", "previous": 5.5, "current": 7.0}], "new_reports": [], "dropped_reports": []}`
+Example: `"run_comparison": {"previous_run_id": 41, "previous_date": "2026-12-01", "previous_call": "HOLD", "current_call": "BUY", "call_changed": true, "score_changes": [{"report_type": "fundamentals_report", "name": "Fundamentals", "previous": 5.5, "current": 7.0}], "new_reports": [], "dropped_reports": []}`
 
 If the market data provider is down, this answers **503**
 `{"detail": "Market data provider unavailable, try again shortly"}` with `Retry-After: 30` instead of 404: the
