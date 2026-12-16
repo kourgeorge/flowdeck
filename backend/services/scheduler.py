@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 from api_docs import is_valid_ticker
 from database import SessionLocal
 from models.db_models import User, UserSchedule
+from services.cost_facts import parse_metadata
 from services.digest_service import run_and_store_digest
 from services.email_service import send_daily_digest_email_to_user
 from services.schedule_service import validate_timezone_name
@@ -268,14 +269,7 @@ async def run_scheduled_jobs() -> None:
                 digest_date = now_local.date().isoformat()
 
                 # Decode any digest-specific metadata from the schedule.
-                import json
-
-                metadata = {}
-                if schedule.metadata_json:
-                    try:
-                        metadata = json.loads(schedule.metadata_json) or {}
-                    except Exception:
-                        metadata = {}
+                metadata = parse_metadata(schedule.metadata_json)
 
                 user_note = metadata.get("user_note")
                 narrative_style = metadata.get("narrative_style")
