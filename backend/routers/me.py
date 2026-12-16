@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -15,8 +15,10 @@ from auth import (
     reject_api_key,
 )
 from database import get_db
-from services import token_service
+from services import login_limiter, token_service
 from services import me_service
+from services.auth_service import PasswordTriesLocked
+from services.rate_window import client_ip
 from services import user_profile_service
 
 router = APIRouter(prefix="/api", tags=["Account"])
@@ -96,13 +98,25 @@ async def get_me(current_user=Depends(get_current_user), db: Session = Depends(g
     return MeResponse(**profile)
 
 
-@router.patch("/me", response_model=UpdateMeResponse)
+UPDATE_ME_RESPONSES = {
+    429: {
+        "description": "Too many wrong passwords for this email (10, shared with login) or from this "
+        "address (30) in 15 minutes. Wait the number of seconds in the Retry-After header.",
+        "content": {"application/json": {"example": {"detail": login_limiter.LOCKED_MESSAGE}}},
+        "headers": {"Retry-After": {"description": "Seconds to wait before trying again.", "schema": {"type": "integer"}}},
+    },
+}
+
+
+@router.patch("/me", response_model=UpdateMeResponse, responses=UPDATE_ME_RESPONSES)
 async def update_me(
     body: UpdateProfileRequest,
     current_user=Depends(get_current_user_session_only),
     db: Session = Depends(get_db),
+    request: Request = None,
 ):
-    """Update name and/or password. If new_password is provided, current_password is required."""
+    """Update name and/or password. If new_password is provided, current_password is required.
+    Wrong current passwords count toward the login limit (429 with Retry-After)."""
     try:
         user = me_service.update_profile(
             db,
@@ -110,6 +124,13 @@ async def update_me(
             name=body.name,
             current_password=body.current_password,
             new_password=body.new_password,
+            ip=client_ip(request) if request is not None else None,
+        )
+    except PasswordTriesLocked as e:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=e.detail,
+            headers={"Retry-After": str(e.retry_after)},
         )
     except ValueError as e:
         msg = str(e)

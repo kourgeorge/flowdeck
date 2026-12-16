@@ -243,3 +243,103 @@ def test_try_begin_counts_in_both_windows_at_once(clock):
     assert wait == WINDOW
     # A refused try is not counted.
     assert login_limiter._by_ip.count("1.2.3.4") == 10
+
+
+# T-481: PATCH /api/me (current_password) and DELETE /api/auth/account also
+# check the password, and had no limit, so a stolen session token could guess
+# it at full speed. They now share login's count.
+
+
+@pytest.fixture
+def account_app(app):
+    from fastapi import Depends
+
+    from auth import get_current_user_session_only
+    from routers import me
+
+    app.include_router(me.router)
+
+    def _me(db=Depends(get_db)):
+        return db.query(User).filter(User.email == EMAIL).first()
+
+    app.dependency_overrides[get_current_user_session_only] = _me
+    return app
+
+
+def _patch_me(client, current="wrong-pass"):
+    return client.patch("/api/me", json={"current_password": current, "new_password": "brand-new-pass"})
+
+
+def _delete_account(client, password="wrong-pass"):
+    return client.request("DELETE", "/api/auth/account", json={"password": password})
+
+
+@pytest.mark.parametrize(
+    "call, wrong_code",
+    [(_patch_me, 400), (_delete_account, 401)],
+    ids=["patch-me", "delete-account"],
+)
+def test_eleventh_wrong_current_password_gets_429_without_bcrypt(account_app, clock, bcrypt_calls, call, wrong_code):
+    c = _client(account_app)
+    for _ in range(10):
+        assert call(c).status_code == wrong_code
+        clock.now += 1
+    assert len(bcrypt_calls) == 10
+
+    resp = call(c)
+    assert resp.status_code == 429
+    assert resp.json()["detail"] == login_limiter.LOCKED_MESSAGE
+    assert resp.headers["Retry-After"] == str(WINDOW - 10)
+    assert len(bcrypt_calls) == 10
+    # Locked means locked: the right password is refused and nothing changes.
+    assert call(c, PASSWORD).status_code == 429
+    assert len(bcrypt_calls) == 10
+    clock.now += WINDOW + 1
+    assert _login(c, password=PASSWORD).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "call, ok_code",
+    [(_patch_me, 200), (_delete_account, 204)],
+    ids=["patch-me", "delete-account"],
+)
+def test_right_current_password_below_limit_works_and_clears_count(account_app, clock, call, ok_code):
+    c = _client(account_app)
+    for _ in range(9):
+        call(c)
+    assert login_limiter._by_email.count(EMAIL) == 9
+    assert call(c, PASSWORD).status_code == ok_code
+    assert login_limiter._by_email.count(EMAIL) == 0
+
+
+def test_login_and_password_routes_share_one_count_per_email(account_app, clock):
+    c = _client(account_app)
+    for _ in range(4):
+        assert _login(c).status_code == 401
+    for _ in range(3):
+        assert _patch_me(c).status_code == 400
+    for _ in range(3):
+        assert _delete_account(c).status_code == 401
+    assert _login(c, password=PASSWORD).status_code == 429
+    assert _patch_me(c).status_code == 429
+    assert _delete_account(c).status_code == 429
+
+
+def test_password_check_error_gives_the_slot_back(account_app, clock, monkeypatch):
+    def broken(password, hashed):
+        raise RuntimeError("bcrypt blew up")
+
+    monkeypatch.setattr(auth_service, "verify_password", broken)
+    c = TestClient(account_app, client=("10.0.0.1", 50000), raise_server_exceptions=False)
+    for _ in range(15):
+        assert _patch_me(c).status_code == 500
+        assert _delete_account(c).status_code == 500
+    assert login_limiter._by_email.count(EMAIL) == 0
+    assert login_limiter._by_ip.count("10.0.0.1") == 0
+
+
+def test_name_only_update_is_not_counted(account_app, clock):
+    c = _client(account_app)
+    for _ in range(15):
+        assert c.patch("/api/me", json={"name": "New Name"}).status_code == 200
+    assert login_limiter._by_email.count(EMAIL) == 0

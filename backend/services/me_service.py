@@ -6,9 +6,10 @@ from typing import Optional
 from sqlalchemy import func as sqla_func
 from sqlalchemy.orm import Session
 
-from auth import PASSWORD_TOO_LONG_MESSAGE, hash_password, password_too_long, verify_password
+from auth import PASSWORD_TOO_LONG_MESSAGE, hash_password, password_too_long
 from models.db_models import User, Execution, ReportView, Subscription, Usage
 from services import user_profile_service
+from services.auth_service import check_password_limited
 
 
 def get_profile(user: User, token_balance: int) -> dict:
@@ -38,10 +39,12 @@ def update_profile(
     name: Optional[str] = None,
     current_password: Optional[str] = None,
     new_password: Optional[str] = None,
+    ip: Optional[str] = None,
 ) -> User:
     """
     Update name and/or password. Validates current password if new_password provided.
-    Returns updated user. Raises ValueError with message on validation failure.
+    Returns updated user. Raises ValueError with message on validation failure,
+    or PasswordTriesLocked when the email or IP has too many wrong passwords.
     """
     user = get_user_by_id(db, user_id)
     if not user:
@@ -49,7 +52,8 @@ def update_profile(
     if new_password is not None:
         if not current_password:
             raise ValueError("Current password is required to set a new password")
-        if not user.hashed_password or not verify_password(current_password, user.hashed_password):
+        # A Google-only account has nothing to guess, so it isn't counted.
+        if not user.hashed_password or not check_password_limited(user, current_password, ip):
             raise ValueError("Current password is incorrect")
         if len(new_password) < 6:
             raise ValueError("New password must be at least 6 characters")

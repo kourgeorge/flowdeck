@@ -84,7 +84,7 @@ Same response shape: `access_token`, `token_type`, `user_id`, `email`.
 |--------|---------|
 | **200** | Logged in. |
 | **401** | Wrong email or password. |
-| **429** | Too many failed logins: 10 for this email, or 30 from your IP address, within 15 minutes. Wait the number of seconds in the `Retry-After` header. While locked, even the right password gets 429, and the answer is the same whether the account exists or not. A successful login clears that email's count. |
+| **429** | Too many failed logins: 10 for this email, or 30 from your IP address, within 15 minutes. Wait the number of seconds in the `Retry-After` header. While locked, even the right password gets 429, and the answer is the same whether the account exists or not. A successful login clears that email's count. Wrong current passwords on `PATCH /api/me` and `DELETE /api/auth/account` count toward the same per-email and per-IP limits. |
 
 ### Delete account
 
@@ -108,6 +108,7 @@ This is irreversible. Answers:
 | **403** | Called with an API key. This needs a signed-in session (JWT). |
 | **409** | Nothing was deleted: one of your analyses or chats is still running (wait for it to finish, or stop it), or you are the last administrator. |
 | **422** | No JSON body sent. |
+| **429** | Too many wrong passwords. This shares the login count: 10 wrong passwords for this email (from login, this route or `PATCH /api/me` together), or 30 from your IP address, within 15 minutes. Nothing was deleted. Wait the number of seconds in the `Retry-After` header. |
 
 **Recommended:** Store the token in environment variable `FLOWDECK_ACCESS_TOKEN` or in your secrets store. Use it in all authenticated requests:
 
@@ -472,6 +473,11 @@ Response after a password change (the profile plus a fresh login token):
 A password change signs out every login token (JWT) made before it, **including the one used for this
 request**: from then on those tokens get **401**. Switch to the returned `access_token` straight away.
 API keys keep working. A name-only change does not sign anyone out and returns `"access_token": null`.
+
+A wrong `current_password` gets **400** ("Current password is incorrect") and counts toward the login
+limit: 10 wrong passwords for this email (from login, this route or `DELETE /api/auth/account` together), or
+30 from your IP address, within 15 minutes, then **429** with a `Retry-After` header (seconds to wait). While
+locked, even the right password is refused. The right password clears that email's count.
 
 Needs a signed-in session (JWT): an API key gets **403** ("This action needs a signed-in session...").
 
@@ -1159,7 +1165,7 @@ API keys do **not** work on the analysis WebSocket — its `?token=` parameter i
 | GET | `/api/share/{token}` | No | Public shared report or digest view |
 | POST | `/api/auth/register` | No | Register (email, password) |
 | POST | `/api/auth/login` | No | Login (email, password) |
-| DELETE | `/api/auth/account` | Yes | Delete account. Body `{"password": "..."}` (`{}` for Google-only); 204, or 400/401/403/409 |
+| DELETE | `/api/auth/account` | Yes | Delete account. Body `{"password": "..."}` (`{}` for Google-only); 204, or 400/401/403/409/429 |
 | GET | `/api/tickers/widgets` | No | Widget data (tickers, date, pagination, events). Max 100 tickers |
 | GET | `/api/tickers/event-summaries` | No | Batch `dominant_events` + `event_count` (both `null` when `available` is `false`; `error` says why). Max 100 tickers |
 | GET | `/api/tickers/events-batch` | No | Batch full event details (event list included). Max 100 tickers |

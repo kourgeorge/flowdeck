@@ -21,6 +21,7 @@ from services import login_limiter
 from services.rate_window import client_ip
 from services.auth_service import (
     AuthError,
+    PasswordTriesLocked,
     delete_account as auth_delete_account,
     get_google_auth_url,
     google_callback as auth_google_callback,
@@ -62,6 +63,8 @@ def _error_example(description: str, detail: str) -> dict:
 
 
 def _auth_error_to_http(e: AuthError) -> HTTPException:
+    if isinstance(e, PasswordTriesLocked):
+        return HTTPException(status_code=e.status_code, detail=e.detail, headers={"Retry-After": str(e.retry_after)})
     return HTTPException(status_code=e.status_code, detail=e.detail)
 
 
@@ -131,6 +134,14 @@ DELETE_ACCOUNT_RESPONSES = {
         "Nothing was deleted: an analysis or chat is still running, or this is the last administrator.",
         "Stop this analysis and wait for it to finish before deleting your account",
     ),
+    429: {
+        **_error_example(
+            "Too many wrong passwords for this email (10, shared with login) or from this address (30) "
+            "in 15 minutes. Nothing was deleted. Wait the number of seconds in the Retry-After header.",
+            login_limiter.LOCKED_MESSAGE,
+        ),
+        "headers": LOGIN_RESPONSES[429]["headers"],
+    },
 }
 
 
@@ -141,12 +152,14 @@ DELETE_ACCOUNT_RESPONSES = {
 )
 def delete_account(
     req: DeleteAccountRequest,
+    request: Request,
     current_user: User = Depends(get_current_user_session_only),
     db: Session = Depends(get_db),
 ):
-    """Delete the current user's account. Requires password for password users. Irreversible."""
+    """Delete the current user's account. Requires password for password users. Irreversible.
+    Wrong passwords count toward the login limit (429 with Retry-After)."""
     try:
-        auth_delete_account(current_user, req.password, db)
+        auth_delete_account(current_user, req.password, db, ip=client_ip(request))
         return None
     except AuthError as e:
         raise _auth_error_to_http(e)

@@ -19,6 +19,7 @@ from auth import (
 )
 from config import MAJOR_TICKERS
 from models.db_models import User
+from services import login_limiter
 from services.admin_actions import AdminConflict, prepare_user_deletion
 from services.email_service import send_welcome_email
 from services.subscription_service import subscribe_many
@@ -32,6 +33,38 @@ class AuthError(Exception):
         self.status_code = status_code
         self.detail = detail
         super().__init__(detail)
+
+
+class PasswordTriesLocked(AuthError):
+    """Too many wrong passwords for this email or IP; retry_after is seconds."""
+
+    def __init__(self, retry_after: int):
+        super().__init__(429, login_limiter.LOCKED_MESSAGE)
+        self.retry_after = retry_after
+
+
+def check_password_limited(user: User, password: str, ip: Optional[str]) -> bool:
+    """verify_password behind the login limit; True if the password is right.
+
+    PATCH /api/me and DELETE /api/auth/account check the current password too,
+    and before T-481 had no limit there, so a stolen session token could guess
+    the password at full speed (and a hit on PATCH /me signs the owner out).
+    They share login's per-email count, so 10 wrong tries across all three
+    routes lock the email. Raises PasswordTriesLocked before any bcrypt work.
+    """
+    ip = ip or "unknown"
+    wait = login_limiter.try_begin(user.email, ip)
+    if wait is not None:
+        raise PasswordTriesLocked(wait)
+    try:
+        ok = verify_password(password, user.hashed_password)
+    except BaseException:
+        login_limiter.undo_try(user.email, ip)
+        raise
+    if ok:
+        login_limiter.record_success(user.email, ip)
+    # A wrong password keeps the slot try_begin took.
+    return ok
 
 
 # Default token balance for new users
@@ -114,7 +147,7 @@ def login(email: str, password: str, db: Session) -> Tuple[str, int, str]:
     return token, user.id, user.email
 
 
-def delete_account(user: User, password: Optional[str], db: Session) -> None:
+def delete_account(user: User, password: Optional[str], db: Session, *, ip: Optional[str] = None) -> None:
     """
     Delete the current user's account. Irreversible.
     For password users, password must be provided and correct.
@@ -125,7 +158,7 @@ def delete_account(user: User, password: Optional[str], db: Session) -> None:
     if user.hashed_password:
         if not password:
             raise AuthError(400, "Password required for account deletion")
-        if not verify_password(password, user.hashed_password):
+        if not check_password_limited(user, password, ip):
             raise AuthError(401, "Invalid password")
     # Same checks as the admin delete: the cascade would remove a running
     # analysis, its one-run lock and running chat turns while the worker keeps
