@@ -20,6 +20,7 @@ sys.path.insert(0, str(backend_dir))
 
 from database import SessionLocal
 from models.db_models import Execution
+from utils.time_utils import as_utc
 
 
 def cleanup_stuck_executions(dry_run: bool = True, hours_threshold: int = 2):
@@ -53,7 +54,7 @@ def cleanup_stuck_executions(dry_run: bool = True, hours_threshold: int = 2):
         print("-" * 100)
         
         for execution in stuck_executions:
-            age_hours = (datetime.now(timezone.utc) - execution.created_at.replace(tzinfo=timezone.utc)).total_seconds() / 3600
+            age_hours = (datetime.now(timezone.utc) - as_utc(execution.created_at)).total_seconds() / 3600
             print(
                 f"{execution.id:<8} "
                 f"{execution.execution_type:<20} "

@@ -12,22 +12,15 @@ from ai_engine.llm_usage import set_cost
 from ai_engine.processing.numbers import to_finite_float
 from models.db_models import ChatMessage, ChatSession, ChatTurn, Execution, Report, Usage
 from services.cost_facts import cost_unknown, known_cost, parse_metadata, unknown_call_count
+from utils.time_utils import as_utc, utc_iso
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
 def _as_utc(value: Optional[datetime]) -> datetime:
-    if value is None:
-        return datetime(1970, 1, 1, tzinfo=timezone.utc)
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
-
-
-def _to_iso(value: Optional[datetime]) -> Optional[str]:
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc).isoformat()
-    return value.astimezone(timezone.utc).isoformat()
+    # Rows without a time sort first instead of breaking the comparison.
+    return as_utc(value) or _EPOCH
 
 
 def _as_int(value: Any) -> Optional[int]:
@@ -274,7 +267,7 @@ def get_user_usage_history(
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
                 "cost_usd": None,
-                "created_at": _to_iso(tx.created_at),
+                "created_at": utc_iso(tx.created_at),
                 "execution_id": identifier,
                 "chat_turn_id": None,
                 "chat_session_id": None,
@@ -320,7 +313,7 @@ def get_user_usage_history(
                 "input_tokens": 0,
                 "output_tokens": 0,
                 "cost_usd": 0.0,
-                "created_at": _to_iso(created_at),
+                "created_at": utc_iso(created_at),
                 "execution_id": None,
                 "chat_turn_id": None,
                 "chat_session_id": session_id,
@@ -342,7 +335,7 @@ def get_user_usage_history(
         created_sort_at = _as_utc(created_at)
         if created_sort_at >= session_usage["_sort_at"]:
             session_usage["_sort_at"] = created_sort_at
-            session_usage["created_at"] = _to_iso(created_at)
+            session_usage["created_at"] = utc_iso(created_at)
 
         session_usage["chat_turn_count"] += 1
         session_usage["subject_label"] = (

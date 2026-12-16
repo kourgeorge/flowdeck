@@ -9,6 +9,7 @@ from ai_engine.llm_usage import set_cost
 from ai_engine.tradingagents.agents.utils.trace_utils import sort_agent_steps
 from services.cost_facts import known_cost, parse_metadata, unknown_call_count
 from utils.dates import is_strict_iso_date
+from utils.time_utils import as_utc
 
 logger = logging.getLogger(__name__)
 
@@ -155,9 +156,7 @@ def _days_ago(report_date: Optional[str], generated_at: Optional[str]) -> Option
     ref = None
     if generated_at:
         try:
-            ref = datetime.fromisoformat(generated_at.replace("Z", "+00:00"))
-            if ref.tzinfo is None:
-                ref = ref.replace(tzinfo=timezone.utc)
+            ref = as_utc(datetime.fromisoformat(generated_at.replace("Z", "+00:00")))
         except Exception:
             pass
     if ref is None and report_date:
