@@ -10,6 +10,7 @@ import type {
 } from '../services/types';
 import { useQuoteRefresh } from '../hooks/useQuoteRefresh';
 import { useAuth } from '../contexts/AuthContext';
+import { profileApi, type MeProfile } from '../services/authApi';
 import { subscriptionApi, type Subscription } from '../services/subscriptionApi';
 import { OVERVIEW_TAB_KEY, CHAT_TAB_KEY } from './ReportTabs';
 import { getErrorMessage } from '../utils/errorHandling';
@@ -211,6 +212,24 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [isStartingAnalysis, setIsStartingAnalysis] = useState(false);
+  // Balance and price for the run buttons. The price comes from /api/me so the
+  // page never keeps its own copy of it; null means unknown, and then the
+  // buttons show no price and leave the check to the backend's 402.
+  const [tokenBalance, setTokenBalance] = useState<number | null>(null);
+  const [analysisCost, setAnalysisCost] = useState<number | null>(null);
+  const refreshAccount = useCallback(async () => {
+    if (!user) return;
+    try {
+      // MeProfile in authApi.ts predates the price fields on /api/me.
+      const me = (await profileApi.getMe()) as MeProfile & { analysis_cost?: number };
+      setTokenBalance(typeof me.token_balance === 'number' ? me.token_balance : null);
+      setAnalysisCost(typeof me.analysis_cost === 'number' ? me.analysis_cost : null);
+    } catch {
+      setTokenBalance(null);
+      setAnalysisCost(null);
+    }
+  }, [user]);
+  useEffect(() => { void refreshAccount(); }, [refreshAccount]);
   const [analysisProgress, setAnalysisProgress] = useState<AnalysisStatus | null>(null);
   const [edgarFilings, setEdgarFilings] = useState<any>(null);
   const [edgarFilingsError, setEdgarFilingsError] = useState<string | null>(null);
@@ -1074,6 +1093,8 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
       setAnalysisError(getErrorMessage(error, 'Failed to start analysis. Please try again.'));
     } finally {
       setIsStartingAnalysis(false);
+      // The run was charged (or refused with 402): show the balance that is left.
+      void refreshAccount();
     }
   };
 
@@ -1983,6 +2004,9 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
               historicalReportsData={historicalReportsData}
               handleSelectHistoricalRun={handleSelectHistoricalRun}
               handleGenerateReport={handleGenerateReport}
+              isSignedIn={Boolean(user)}
+              tokenBalance={tokenBalance}
+              analysisCost={analysisCost}
               isStartingAnalysis={isStartingAnalysis}
               availableReports={availableReports}
               selectedReport={selectedReport}

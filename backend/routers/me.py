@@ -42,6 +42,10 @@ class MeResponse(BaseModel):
     is_admin: bool = False
     has_password: bool = True
     has_completed_investor_profile: bool = False
+    # Prices come from token_service so the run buttons can show what a run will
+    # cost before the click; before this, users only learned the price from a 402.
+    analysis_cost: int = token_service.COST_PER_ANALYSIS
+    brief_cost: int = token_service.COST_PER_DIGEST
 
 
 class UpdateMeResponse(MeResponse):
