@@ -54,6 +54,22 @@ def test_domain_module_respects_facade_session_patch(monkeypatch):
     assert sessions == [None]
 
 
+def test_fundamentals_domain_implementation_is_independent_of_facade(monkeypatch):
+    from data_layer.vendors import y_finance, yfinance_fundamentals
+
+    class FakeTicker:
+        info = {"longName": "Actual Company", "sector": "Technology"}
+
+        def __init__(self, _ticker, session):
+            assert session is None
+
+    monkeypatch.setattr(y_finance, "get_company_info", lambda _ticker: {"marker": True})
+    monkeypatch.setattr(y_finance, "get_yf_session", lambda: None)
+    monkeypatch.setattr(yfinance_fundamentals.yf, "Ticker", FakeTicker)
+
+    assert yfinance_fundamentals.get_company_info("TEST")["name"] == "Actual Company"
+
+
 from routers.data_api import router as data_router
 from services import data_cache
 from services import watchlist_update_service as service

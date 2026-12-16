@@ -32,7 +32,7 @@ async def _fetch_company_info(ticker: str) -> Optional[dict]:
     so the endpoint degrades gracefully.
     """
     try:
-        from data_layer.vendors.yfinance_fundamentals import get_company_officers
+        from data_layer.vendors.y_finance import get_company_officers
         info, officers_data = await asyncio.gather(
             asyncio.to_thread(get_data_gateway().get_company_info, ticker),
             asyncio.to_thread(get_company_officers, ticker),
