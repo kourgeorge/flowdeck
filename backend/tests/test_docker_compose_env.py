@@ -61,6 +61,19 @@ def test_frontend_url_default_is_published_port():
     assert "FRONTEND_URL=${FRONTEND_URL:-http://localhost:3000}" in raw
 
 
+def test_cors_origins_default_includes_published_port():
+    raw = COMPOSE.read_text()
+    match = re.search(r"CORS_ORIGINS=\$\{CORS_ORIGINS:-([^}]*)\}", raw)
+    assert match
+    origins = set(match.group(1).split(","))
+    assert {
+        "http://localhost:3003",
+        "http://localhost:80",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    } <= origins
+
+
 def test_setup_writes_docker_env_and_drops_8002():
     text = SETUP.read_text()
     assert 'ENV_FILE="docker/.env"' in text
