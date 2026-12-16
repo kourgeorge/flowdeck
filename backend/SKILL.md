@@ -733,7 +733,8 @@ Response:
     "trader_investment_plan": {
       "content": "Execution rationale...",
       "recommendation": "BUY",
-      "tps_plan": "{\"instrument\": \"AAPL\", \"timeframe\": \"1D\", \"side\": \"long\", \"entry\": {\"near\": \"231.4 ±1%\"}}"
+      "tps_plan": "{\"instrument\": \"AAPL\", \"timeframe\": \"1D\", \"side\": \"long\", \"entry\": {\"near\": \"231.4 ±1%\"}}",
+      "tps_levels": {"side": "long", "entry": 231.4, "stop": null, "tp1": null}
     },
     "market_report": {"content": "...", "score": 4, "key_takeaways": ["..."]},
     "valuation_report": {"content": "...", "fair_value_base": 245.0, "current_discount_pct": 5.6}
@@ -834,6 +835,7 @@ For the headline call (`recommendation`, `confidence`, `days_ago`), read **`inve
 | `confidence` | number | 0 to 1 (score divided by 5, so score 4 gives 0.8) |
 | `key_takeaways` | array of strings | Key insights |
 | `tps_plan` | **string** | Entry/stop/target plan as a compact JSON string (parse it yourself). Only on `trader_investment_plan`. Left out when the Trader withholds the plan; the reason is then in `content` and `key_takeaways` as "Trade plan withheld: ..." |
+| `tps_levels` | object or null | `{side, entry, stop, tp1}` read from `tps_plan` so you don't have to parse it: `side` is `"long"` or `"short"`, the rest are prices. A level that is not a positive price (an entry of "current price ±1%", a stop of 0) is `null`, never a guess. `null` when there is no plan, and on every report other than `trader_investment_plan`. |
 | `bull_viewpoint`, `bear_viewpoint`, `neutral_viewpoint`, `risky_viewpoint`, `safe_viewpoint` | array of strings | Debate positions — **fields inside a report, not separate report keys** |
 | `analysis_date` | string | YYYY-MM-DD |
 | `generated_at` | string | ISO timestamp |

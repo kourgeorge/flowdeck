@@ -5,6 +5,7 @@ import type { AnalysisStatus, TickerPageData } from '../../services/types';
 import ReportTabs, { OVERVIEW_TAB_KEY } from '../ReportTabs';
 import ReportViewer from '../ReportViewer';
 import HierarchicalMindMap from '../HierarchicalMindMap';
+import { TpsLevelsSummary } from '../TpsPlanCard';
 import AIAnalysisLoadingView from '../AIAnalysisLoadingView';
 import { parseReportDate } from '../../utils/date';
 import AspectSpiderChart, { getAnalysisScoreEntries } from '../AspectSpiderChart';
@@ -430,6 +431,17 @@ export default function AiAnalysisTab({
                         </div>
                       )
                     ) : (
+                      <>
+                      {/* Plain-words plan and where the live quote sits against it; only with a
+                          published plan, so a withheld plan shows just the withheld notice. */}
+                      {selectedReport === 'trader_investment_plan' && !!currentReportData?.tps_plan?.trim() && (
+                        <div className="mb-4">
+                          <TpsLevelsSummary
+                            levels={currentReportData?.tps_levels ?? null}
+                            currentPrice={quote?.current_price ?? stockData.quote?.current_price ?? null}
+                          />
+                        </div>
+                      )}
                       <ReportViewer content={currentReportContent} score={currentReportScore} scoreLabel={currentReportScoreLabel}
                         keyTakeaways={currentReportData?.key_takeaways}
                         analysisDate={currentReportData?.analysis_date ?? activeAnalysisDate}
@@ -442,6 +454,7 @@ export default function AiAnalysisTab({
                         agentSteps={currentReportData?.agent_steps ?? null}
                         valuationBridge={currentReportData?.valuation_bridge ?? null}
                         valuationSensitivity={currentReportData?.valuation_sensitivity ?? null} />
+                      </>
                     )}
                   </div>
                 </div>

@@ -215,6 +215,8 @@ class ReportData(BaseModel):
     safe_viewpoint: Optional[List[str]] = None
     neutral_viewpoint: Optional[List[str]] = None
     tps_plan: Optional[str] = None
+    # side/entry/stop/tp1 read from tps_plan (trader.tps_levels); None with no plan.
+    tps_levels: Optional[Dict[str, Any]] = None
     # Sources used for this report (news, SEC, Reddit, etc.)
     resources: Optional[List[Dict[str, Any]]] = None
     # Persisted agent execution trace for this report (tool calls, debate turns, synthesis steps).
