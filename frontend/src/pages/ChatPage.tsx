@@ -146,8 +146,22 @@ export default function ChatPage() {
   // The ticker page links here with ?ticker=AAPL. A value that is not a valid symbol
   // (hand-edited or crafted URL) falls back to the general questions and no context,
   // since /api/chat would refuse the whole turn over a bad context.tickers.
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const pageTicker = cleanTicker(searchParams.get('ticker'));
+  // The link's ticker belongs only to the thread it started. Without this, opening an
+  // older MSFT thread or pressing New chat kept sending AAPL as focus and showing the
+  // AAPL questions. replace: true so Back does not bring the ticker back.
+  const forgetPageTicker = useCallback(() => {
+    if (!searchParams.has('ticker')) return;
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('ticker');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [searchParams, setSearchParams]);
   const chatContext = useMemo(
     () => (pageTicker ? { tickers: [pageTicker] } : undefined),
     [pageTicker],
@@ -479,6 +493,8 @@ export default function ChatPage() {
   useEffect(() => () => clearTurnPoll(), [clearTurnPoll]);
 
   const handleOpenSession = (id: number) => {
+    // Re-clicking the thread the link started is a follow-up there, so it keeps the ticker.
+    if (id !== sessionId) forgetPageTicker();
     openSessionById(id).catch(() => {});
   };
 
@@ -515,6 +531,7 @@ export default function ChatPage() {
 
   const currentSession = sessions.find((session) => session.id === sessionId) ?? null;
   const startNewChat = () => {
+    forgetPageTicker();
     setSessionId(null);
     clearChat();
     if (typeof window !== 'undefined') {
