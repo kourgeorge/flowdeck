@@ -19,6 +19,7 @@ from models.db_models import User
 from services import version_info
 from services import admin_actions, admin_service, analytics_service, token_service
 from services.data_cache import delete_analysis_status, list_running_analyses, set_stop_requested
+from utils.time_utils import utc_iso
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -31,10 +32,7 @@ class TZAwareBaseModel(BaseModel):
     def serialize_datetime(self, value: Any, _info) -> Any:
         """Ensure datetime values are timezone-aware when serialized to JSON."""
         if isinstance(value, datetime):
-            # If datetime is naive (no timezone), assume it's UTC
-            if value.tzinfo is None:
-                value = value.replace(tzinfo=timezone.utc)
-            return value.isoformat()
+            return utc_iso(value)
         return value
 
 
