@@ -1,3 +1,5 @@
+import type { FilingAfterReport } from './format';
+
 // Shown when sec.gov (or our backend) could not be reached. Same wording as the
 // filing modal, so both places read the same during an outage (T-285).
 export const SEC_EDGAR_OUTAGE_MESSAGE = 'SEC EDGAR is temporarily unavailable. Try again shortly.';
@@ -10,9 +12,14 @@ interface SecFilingsTabProps {
   /** The last fetch failed with a 503 or a network error, so a retry may succeed. */
   outage?: boolean;
   onRetry?: () => void;
+  /** Filings on or after the report being read; null when that is unknown. */
+  filingsAfterReport?: FilingAfterReport[] | null;
 }
 
-export default function SecFilingsTab({ isLoading, error, filings, onSelectFiling, outage = false, onRetry }: SecFilingsTabProps) {
+export default function SecFilingsTab({ isLoading, error, filings, onSelectFiling, outage = false, onRetry, filingsAfterReport = null }: SecFilingsTabProps) {
+  const afterByAccession = new Map(
+    (filingsAfterReport ?? []).filter((f) => f.accessionNumber).map((f) => [f.accessionNumber as string, f]),
+  );
 
   return (
       <div className="bg-gray-800 rounded-lg border border-gray-700 p-4">
@@ -42,7 +49,14 @@ export default function SecFilingsTab({ isLoading, error, filings, onSelectFilin
               <tbody>
                 {filings.filings.map((f: any) => (
                   <tr key={f.accession_number} className="border-b border-gray-700">
-                    <td className="py-2.5 pr-4"><span className="font-medium text-white">{f.form}</span></td>
+                    <td className="py-2.5 pr-4"><span className="font-medium text-white">{f.form}</span>
+                      {afterByAccession.get(f.accession_number)?.sameDay === false && (
+                        <span className="ml-2 px-1.5 py-0.5 rounded text-xs bg-amber-900/40 text-amber-300 border border-amber-700/50">New since report</span>
+                      )}
+                      {afterByAccession.get(f.accession_number)?.sameDay === true && (
+                        <span className="ml-2 px-1.5 py-0.5 rounded text-xs bg-gray-700 text-gray-300 border border-gray-600">Same day as report</span>
+                      )}
+                    </td>
                     <td className="py-2.5 pr-4 text-gray-300">{f.filing_date}</td>
                     <td className="py-2.5">
                       <div className="flex items-center gap-3">

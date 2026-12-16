@@ -24,7 +24,7 @@ import FundamentalPanes from './FundamentalPanes';
 import {
   REPORT_PROCESS_ORDER, SIMILAR_STOCKS_PER_PAGE, MAIN_TAB_IDS, DEFAULT_MAIN_TAB, type MainTabId,
 } from './ticker-detail/constants';
-import { formatNumber, formatPercent } from './ticker-detail/format';
+import { filingsAfter, formatNumber, formatPercent } from './ticker-detail/format';
 import SecFilingsTab, { SEC_EDGAR_OUTAGE_MESSAGE } from './ticker-detail/SecFilingsTab';
 import InsiderTab from './ticker-detail/InsiderTab';
 import NewsTab from './ticker-detail/NewsTab';
@@ -443,6 +443,14 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
     ? stockData?.historical_analyses.find((x) => x.analysis_run_id === selectedRunId)?.date ?? stockData?.report_date ?? null
     : stockData?.report_date ?? null;
   const activeAnalysisDateKey = toAnalysisDateKey(activeAnalysisDate);
+  // Filings that came out on or after the report being read, so a reader of an older
+  // run learns there is newer SEC news. Null (show nothing) whenever the list is not
+  // trustworthy: still loading, an outage or other error, or a non-equity. A failed
+  // load must never read as "no new filings".
+  const filingsAfterReport = canHaveSecFilings && !isLoadingEdgar && !edgarOutage && !edgarFilingsError
+    && !stockData?.is_generating
+    ? filingsAfter(edgarFilings?.filings, activeAnalysisDateKey)
+    : null;
   const activeInvestmentPlanReport = selectedRunId != null
     ? historicalReportsData?.investment_plan
     : stockData?.reports_with_scores?.investment_plan;
@@ -2017,6 +2025,8 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
               currentReportScoreLabel={currentReportScoreLabel}
               currentReportData={currentReportData}
               analysisProgress={analysisProgress}
+              filingsAfterReport={filingsAfterReport}
+              activeAnalysisDateKey={activeAnalysisDateKey}
             />
           )}
 
@@ -2032,7 +2042,7 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
 
           {/* SEC Filings Tab */}
           {activeTab === 'sec-filings' && (
-            <SecFilingsTab isLoading={isLoadingEdgar} error={edgarFilingsError} filings={edgarFilings} onSelectFiling={setSelectedFiling} outage={edgarOutage} onRetry={fetchEdgarFilings} />
+            <SecFilingsTab isLoading={isLoadingEdgar} error={edgarFilingsError} filings={edgarFilings} onSelectFiling={setSelectedFiling} outage={edgarOutage} onRetry={fetchEdgarFilings} filingsAfterReport={filingsAfterReport} />
           )}
 
         </div>

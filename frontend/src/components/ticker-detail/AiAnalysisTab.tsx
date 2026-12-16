@@ -10,6 +10,7 @@ import AIAnalysisLoadingView from '../AIAnalysisLoadingView';
 import { parseReportDate } from '../../utils/date';
 import AspectSpiderChart, { getAnalysisScoreEntries } from '../AspectSpiderChart';
 import ReturnScenarioBar from '../ReturnScenarioBar';
+import { describeFilingsAfter, type FilingAfterReport } from './format';
 
 // Mirrors backend RunComparison (TickerPageData.run_comparison). Null for a
 // first run or while generating; the backend leaves out any score missing in
@@ -82,6 +83,10 @@ interface AiAnalysisTabProps {
   currentReportScoreLabel: any;
   currentReportData: any;
   analysisProgress: AnalysisStatus | null;
+  /** SEC filings on or after the shown report's date; null when unknown (show nothing). */
+  filingsAfterReport?: FilingAfterReport[] | null;
+  /** YYYY-MM-DD of the report picked in the run picker. */
+  activeAnalysisDateKey?: string | null;
 }
 
 export default function AiAnalysisTab({
@@ -92,8 +97,9 @@ export default function AiAnalysisTab({
   setRunSelectorOpen, isLoadingHistoricalRun, historicalReportsData, handleSelectHistoricalRun,
   handleGenerateReport, isSignedIn, tokenBalance, analysisCost, isStartingAnalysis, availableReports, selectedReport, handleSelectReport,
   reportScores, currentReportContent, currentReportScore, currentReportScoreLabel,
-  currentReportData, analysisProgress,
+  currentReportData, analysisProgress, filingsAfterReport = null, activeAnalysisDateKey = null,
 }: AiAnalysisTabProps) {
+  const newerFilingsNote = describeFilingsAfter(filingsAfterReport, activeAnalysisDateKey);
   const runComparison = (stockData as TickerPageData & { run_comparison?: RunComparison | null }).run_comparison ?? null;
   // Only this tab uses these two, so they live here rather than in the shell.
   const [shareCopied, setShareCopied] = useState(false);
@@ -174,6 +180,9 @@ export default function AiAnalysisTab({
                         parseReportDate(activeAnalysisDate)?.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) ?? 'N/A'
                       )}
                     </div>
+                    {!stockData.is_generating && newerFilingsNote && (
+                      <div className="text-xs text-amber-300 mt-0.5">{newerFilingsNote}</div>
+                    )}
                     {modelsUsed && (modelsUsed.provider || modelsUsed.deep_think || modelsUsed.quick_think) && (
                       <div className="text-xs text-gray-400 mt-0.5 space-y-0.5">
                         {showModelNames ? (
