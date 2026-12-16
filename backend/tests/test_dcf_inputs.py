@@ -205,3 +205,25 @@ def test_reads_yfinance_cashflow_keys(monkeypatch):
     assert len(result["historical_fcf"]) == 4
     assert result["fcf_analysis"]["operating_cashflow"] is not None
     assert result["data_sources"]["fcf_growth_rate"] == ["historical_fcf_cagr"]
+
+
+def test_negative_newest_fcf_gives_no_fcf_cagr(monkeypatch):
+    # FCF -20 (newest), 110, 100: dropping the loss year used to report +10%
+    # "historical_fcf_cagr"; now it falls back to revenue CAGR, flagged.
+    _install_fake_service(
+        monkeypatch, "1000000", [(-10, 10), (120, 10), (110, 10)],
+        [133.1, 121, 110, 100],
+    )
+    result = _run()
+    assert abs(result["dcf_inputs"]["fcf_growth_rate"] - 0.1) < 1e-6
+    assert result["data_sources"]["fcf_growth_rate"] == ["revenue_cagr_3y", "FALLBACK_ESTIMATE"]
+
+
+def test_negative_middle_fcf_counts_full_span(monkeypatch):
+    # FCF 121 (newest), -10, 100: 100 -> 121 over 2 years is 10%/yr, not 21%.
+    _install_fake_service(
+        monkeypatch, "1000000", [(131, 10), (0, 10), (110, 10)], [500, 100]
+    )
+    result = _run()
+    assert abs(result["dcf_inputs"]["fcf_growth_rate"] - 0.1) < 1e-9
+    assert result["data_sources"]["fcf_growth_rate"] == ["historical_fcf_cagr"]
