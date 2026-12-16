@@ -25,6 +25,23 @@ def _close_orphaned_price_history_session(ticker_obj):
 def _provider_unavailable(what: str, ticker: str, exc: BaseException) -> FundamentalsProviderUnavailable:
     return FundamentalsProviderUnavailable(f"{what} unavailable for {ticker.upper()}: {type(exc).__name__}: {exc}")
 
+def _ticker_info(ticker: str, what: str) -> tuple[Any, dict] | tuple[None, None]:
+    """Build the yf.Ticker and read .info; (None, None) means "Yahoo has nothing for it".
+
+    Yahoo's own 404 is an unknown symbol, a real empty answer. Anything else is an outage
+    and must raise, or the caller's empty answer gets cached as "no data" (T-211, T-275,
+    T-279 each fixed one copy of this rule; keeping it here means there is only one)."""
+    try:
+        ticker_obj = yf.Ticker(ticker.upper(), session=_get_yf_session())
+        info = ticker_obj.info
+    except Exception as e:
+        if _is_not_found_error(e):
+            return None, None
+        raise _provider_unavailable(what, ticker, e) from e
+    if not isinstance(info, dict):
+        return None, None
+    return ticker_obj, info
+
 class _YahooEmptyError(Exception):
     """Yahoo answered 200 but with an error body and no result."""
 
@@ -63,15 +80,7 @@ def get_fundamentals_core(
 ) -> dict:
     """Get fundamental data (overview) from yfinance as a JSON dictionary."""
 
-    try:
-        ticker_obj = yf.Ticker(ticker.upper(), session=_get_yf_session())
-        info = ticker_obj.info
-    except Exception as e:
-        # Yahoo's own 404 means the symbol is unknown, a real "no data". Anything else is
-        # an outage and must not look like an empty ticker (T-211).
-        if _is_not_found_error(e):
-            return {}
-        raise _provider_unavailable("fundamentals", ticker, e) from e
+    _, info = _ticker_info(ticker, "fundamentals")
 
     try:
         if not info:
@@ -254,16 +263,10 @@ def get_company_info(ticker: str) -> dict:
         "website": "N/A",
         "quoteType": "INDEX" if ticker.startswith("^") else None,
     }
-    try:
-        t = yf.Ticker(ticker, session=_get_yf_session())
-        info = t.info
-    except Exception as e:
-        # The N/A defaults are for a real answer without those fields. An outage returned
-        # them too, and market.py cached "name = ticker, sector N/A" for 24h (T-275).
-        if _is_not_found_error(e):
-            return default
-        raise _provider_unavailable("company profile", ticker, e) from e
-    if not isinstance(info, dict):
+    # The N/A defaults are for a real answer without those fields; an outage raises
+    # instead, or market.py would cache "name = ticker, sector N/A" for 24h (T-275).
+    _, info = _ticker_info(ticker, "company profile")
+    if info is None:
         return default
     quote_type = info.get("quoteType")
     if quote_type is None and ticker.startswith("^"):
@@ -284,16 +287,10 @@ def get_extended_info(ticker: str) -> dict:
     empty = {"beta": None, "market_cap": None, "revenue": None, "gross_margin": None, "dividend_yield": None,
              "trailing_eps": None, "forward_eps": None, "average_volume": None, "enterprise_value": None,
              "profit_margin": None, "operating_margin": None, "ebitda": None, "pe_ratio": None, "forward_pe": None}
-    try:
-        t = yf.Ticker(ticker, session=_get_yf_session())
-        info = t.info
-    except Exception as e:
-        # Same as get_company_info: an outage cached as all-None metrics for 1h read as
-        # "no market cap, no margins" on every page that used them (T-275).
-        if _is_not_found_error(e):
-            return empty
-        raise _provider_unavailable("extended info", ticker, e) from e
-    if not isinstance(info, dict):
+    # Same as get_company_info: an outage cached as all-None metrics for 1h read as
+    # "no market cap, no margins" on every page that used them (T-275).
+    t, info = _ticker_info(ticker, "extended info")
+    if info is None:
         return empty
     try:
         hist = t.history(period="3mo")
@@ -324,17 +321,11 @@ def get_company_officers(ticker: str) -> dict:
     """Get company officers from yfinance. App API shape."""
     ticker = ticker.upper()
     empty = {"ticker": ticker, "officers": [], "count": 0}
-    try:
-        t = yf.Ticker(ticker, session=_get_yf_session())
-        info = t.info
-    except Exception as e:
-        # An outage used to return "no officers", which market.py cached for 24h: the
-        # officers box went empty and the Polymarket keyword model lost the current
-        # executives for a day (T-279).
-        if _is_not_found_error(e):
-            return empty
-        raise _provider_unavailable("company officers", ticker, e) from e
-    if not isinstance(info, dict):
+    # An outage used to return "no officers", which market.py cached for 24h: the
+    # officers box went empty and the Polymarket keyword model lost the current
+    # executives for a day (T-279).
+    _, info = _ticker_info(ticker, "company officers")
+    if info is None:
         return empty
     officers = []
     for officer in info.get("companyOfficers") or []:
@@ -362,16 +353,10 @@ def get_fund_info(ticker: str) -> dict:
     out = {"ticker": ticker, "totalAssets": None, "yield": None, "category": None, "fundInception": None,
            "expenseRatio": None, "description": None, "fund_overview": None, "top_holdings": None,
            "sector_weightings": None, "asset_classes": None}
-    try:
-        t = yf.Ticker(ticker, session=_get_yf_session())
-        info = t.info
-    except Exception as e:
-        # Same as get_company_officers: an outage came back as an all-None fund box that
-        # was cached for 24h, so ETF pages showed no AUM or expense ratio all day (T-279).
-        if _is_not_found_error(e):
-            return out
-        raise _provider_unavailable("fund info", ticker, e) from e
-    if not isinstance(info, dict):
+    # Same as get_company_officers: an outage came back as an all-None fund box that
+    # was cached for 24h, so ETF pages showed no AUM or expense ratio all day (T-279).
+    t, info = _ticker_info(ticker, "fund info")
+    if info is None:
         return out
     out["totalAssets"] = info.get("totalAssets")
     out["yield"] = info.get("yield")
