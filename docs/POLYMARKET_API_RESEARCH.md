@@ -34,8 +34,24 @@ The documented endpoint, now used by `get_market_history`, is:
 - `fidelity`: point spacing in minutes
 - Answer: `{"history": [{"t": <unix seconds>, "p": <price 0-1>}]}`
 
+Third-party write-ups (for example Vultax, tested 2026-10-19) report a 400
+"interval is too long" for a `startTs`/`endTs` window over 15 days. Polymarket's
+spec lists no such limit. We can't tell which is right, so `get_market_history`
+asks in windows of at most 14 days, then merges, dedupes and sorts the points.
+Some of those write-ups also say the endpoint has been retired; others describe it as current.
+
 **Status**: built from the spec and covered by `backend/tests/test_polymarket_history.py`
-with fake HTTP; not yet checked against the live API (this network gets 403 from Polymarket).
+with fake HTTP; **not yet checked against the live API** (the dev machines get 403
+from both `gamma-api` and `clob` hosts). To check it, from a network that reaches Polymarket:
+
+```
+curl "https://gamma-api.polymarket.com/markets?limit=1&closed=false"   # take clobTokenIds[0]
+curl "https://clob.polymarket.com/prices-history?market=<token>&startTs=<now-31d>&endTs=<now>&fidelity=1440"
+curl "https://clob.polymarket.com/prices-history?market=<token>&startTs=<now-14d>&endTs=<now>&fidelity=1440"
+```
+
+A 200 with `{"history": [...]}` on the 14-day call means the route works; a 400 on the
+31-day call confirms the window limit (already handled).
 
 ## Action Items
 

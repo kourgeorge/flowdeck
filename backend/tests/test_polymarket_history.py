@@ -70,17 +70,61 @@ def test_calls_prices_history_with_yes_token_and_unix_range(monkeypatch):
     market = {"id": "123", "clobTokenIds": '["111", "222"]'}
     calls = _patch_http(monkeypatch, _gamma_then_clob(market, {"history": []}))
 
-    polymarket_vendor.get_market_history("123", start_date="2026-01-01", end_date="2026-01-31")
+    polymarket_vendor.get_market_history("123", start_date="2026-01-01", end_date="2026-01-10")
 
     assert calls[0][0] == f"{GAMMA}/markets/123"
+    assert len(calls) == 2
     url, params = calls[1]
     assert url == f"{CLOB}/prices-history"
     assert params == {
         "market": "111",
         "startTs": _ts("2026-01-01"),
-        "endTs": _ts("2026-02-01"),  # end date is inclusive
+        "endTs": _ts("2026-01-11"),  # end date is inclusive
         "fidelity": 1440,
     }
+
+
+def test_long_range_is_split_into_windows_of_at_most_14_days(monkeypatch):
+    # Reported CLOB limit: a startTs/endTs window over 15 days answers 400.
+    market = {"id": "123", "clobTokenIds": '["111"]'}
+    calls = _patch_http(monkeypatch, _gamma_then_clob(market, {"history": []}))
+
+    polymarket_vendor.get_market_history("123", start_date="2026-01-01", end_date="2026-01-31")
+
+    windows = [(p["startTs"], p["endTs"]) for u, p in calls[1:]]
+    assert all(u == f"{CLOB}/prices-history" for u, _ in calls[1:])
+    assert windows[0][0] == _ts("2026-01-01")
+    assert windows[-1][1] == _ts("2026-02-01")
+    assert all(b - a <= 14 * 86400 for a, b in windows)
+    assert all(windows[i][1] == windows[i + 1][0] for i in range(len(windows) - 1))
+    assert len(windows) == 3
+
+
+def test_points_are_sorted_deduped_and_bad_values_skipped(monkeypatch):
+    market = {"id": "123", "clobTokenIds": '["111"]'}
+    payload = {"history": [
+        {"t": 1767312000, "p": 0.5},
+        {"t": 1767225600, "p": 0.42},
+        {"t": 1767225600, "p": 0.42},
+        {"t": 1e20, "p": 0.5},
+        {"t": 1767398400, "p": "nan"},
+        {"t": 1767398400, "p": "inf"},
+        {"t": None, "p": 0.3},
+    ]}
+    _patch_http(monkeypatch, _gamma_then_clob(market, payload))
+
+    history = polymarket_vendor.get_market_history("123", start_date="2026-01-01", end_date="2026-01-03")
+
+    assert history == [
+        {"timestamp": "2026-01-01T00:00:00+00:00", "probability": 0.42},
+        {"timestamp": "2026-01-02T00:00:00+00:00", "probability": 0.5},
+    ]
+
+
+def test_unexpected_answer_shape_is_503(monkeypatch):
+    market = {"id": "123", "clobTokenIds": '["111"]'}
+    resp = _get(monkeypatch, _gamma_then_clob(market, {"oops": 1}), "/api/polymarket/market/123/history")
+    assert resp.status_code == 503
 
 
 def test_maps_points_to_timestamp_and_probability(monkeypatch):

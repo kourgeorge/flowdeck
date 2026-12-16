@@ -1029,6 +1029,7 @@ GET /api/polymarket/market/{market_id}/history?days=30
 Polymarket's CLOB `prices-history`, one point per day, oldest first:
 `{"market_id", "start_date", "end_date", "history": [{"timestamp": "2026-01-01T00:00:00+00:00", "probability": 0.42}]}`.
 A market with no CLOB token (no order book, so no price history) is a **404**, the same as an unknown market ID.
+Long ranges are fetched in pieces of at most 14 days, so a large `days` makes several Polymarket calls.
 
 `category` accepts `finance`, `crypto`, `politics`, `economics`; any other value is a **422**. Each one
 asks Polymarket for its own tag (`economics` uses Polymarket's `economy` tag), and `/markets/trending`

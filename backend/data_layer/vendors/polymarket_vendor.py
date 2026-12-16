@@ -14,6 +14,7 @@ import logging
 from typing import Dict, List, Optional, Any, Tuple
 from datetime import datetime, timedelta, timezone
 import requests
+from ai_engine.processing.numbers import to_finite_float
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
@@ -550,34 +551,58 @@ def get_market_history(
         raise PolymarketAPIError(f"Market {market_id} has no CLOB token id")
 
     url = f"{POLYMARKET_CLOB_API_URL}/prices-history"
-    params = {
-        "market": token_id,
-        "startTs": start_ts,
-        "endTs": end_ts,
-        "fidelity": HISTORY_FIDELITY_MINUTES.get(interval, HISTORY_FIDELITY_MINUTES["1d"]),
-    }
-
+    fidelity = HISTORY_FIDELITY_MINUTES.get(interval, HISTORY_FIDELITY_MINUTES["1d"])
     logger.info(f"Fetching market history: {market_id} ({start_date} to {end_date})")
-    data = _make_request(url, params=params)
-    raw_points = data.get("history") if isinstance(data, dict) else None
-    if not isinstance(raw_points, list):
-        raise PolymarketAPIError("Unexpected prices-history answer")
 
-    history = []
-    for point in raw_points:
-        if not isinstance(point, dict):
-            continue
-        try:
-            ts = int(point["t"])
-            prob = float(point["p"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        history.append({
+    # Third-party write-ups report the CLOB answering 400 "interval is too
+    # long" for a startTs/endTs window over 15 days, which our 404 mapping
+    # would show as "not found" for the default 30-day request. Polymarket's
+    # own spec lists no limit and we could not check live, so ask in windows
+    # of at most HISTORY_WINDOW_SECONDS: harmless if there is no limit.
+    by_ts: Dict[int, float] = {}
+    chunk_start = start_ts
+    while chunk_start < end_ts:
+        chunk_end = min(chunk_start + HISTORY_WINDOW_SECONDS, end_ts)
+        params = {
+            "market": token_id,
+            "startTs": chunk_start,
+            "endTs": chunk_end,
+            "fidelity": fidelity,
+        }
+        data = _make_request(url, params=params)
+        raw_points = data.get("history") if isinstance(data, dict) else None
+        if not isinstance(raw_points, list):
+            # A 200 that isn't the documented shape means the CLOB changed or
+            # is serving something else; that's an outage, not "no market".
+            raise PolymarketUnavailableError("Unexpected prices-history answer")
+        for point in raw_points:
+            if not isinstance(point, dict):
+                continue
+            ts = to_finite_float(point.get("t"))
+            prob = to_finite_float(point.get("p"))
+            # NaN/inf would break the JSON answer; an out-of-range t would
+            # raise in fromtimestamp. Skip such points instead of a 500.
+            if ts is None or prob is None or not (0 <= ts <= _MAX_HISTORY_TS):
+                continue
+            by_ts[int(ts)] = prob
+        chunk_start = chunk_end
+
+    # Chunk edges can repeat a point, and the docstring promises oldest
+    # first, so dedupe by timestamp and sort rather than trust CLOB order.
+    return [
+        {
             "timestamp": datetime.fromtimestamp(ts, tz=timezone.utc).isoformat(),
-            "probability": prob,
-        })
-    return history
+            "probability": by_ts[ts],
+        }
+        for ts in sorted(by_ts)
+    ]
 
+
+# Longest startTs/endTs window sent in one prices-history call (14 days, under
+# the reported 15-day limit).
+HISTORY_WINDOW_SECONDS = 14 * 24 * 3600
+# Year 9999: beyond this datetime.fromtimestamp overflows.
+_MAX_HISTORY_TS = 253402300799
 
 # CLOB prices-history `fidelity` is the point spacing in minutes.
 HISTORY_FIDELITY_MINUTES: Dict[str, int] = {"1h": 60, "1d": 1440, "1w": 10080}
