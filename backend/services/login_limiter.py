@@ -8,7 +8,9 @@ Failures are counted per lowercased email and per client IP in a sliding
 window. The state lives in this process's memory; the backend runs as one
 process, and a restart clears it (same trade-off as the contact form limit).
 The check runs before the password is looked at, so a locked request costs no
-bcrypt work and gives no hint whether the password was right.
+bcrypt work and gives no hint whether the password was right. Each try is
+counted in the same step as the check (try_begin) and given back if it was not
+a wrong password, so parallel requests can't all slip under the limit.
 """
 
 from __future__ import annotations
@@ -54,16 +56,48 @@ def reset() -> None:
         _by_ip.clear()
 
 
-def retry_after(email: str, ip: str) -> Optional[int]:
-    """Return seconds to wait if this email or IP is locked, else None."""
-    with _lock:
-        wait = max(
-            _by_email.wait_seconds(normalize_email(email), MAX_FAILURES_PER_EMAIL),
-            _by_ip.wait_seconds(ip, MAX_FAILURES_PER_IP),
-        )
+def _wait(email_key: str, ip: str) -> Optional[int]:
+    wait = max(
+        _by_email.wait_seconds(email_key, MAX_FAILURES_PER_EMAIL),
+        _by_ip.wait_seconds(ip, MAX_FAILURES_PER_IP),
+    )
     if wait <= 0:
         return None
     return max(1, math.ceil(wait))
+
+
+def retry_after(email: str, ip: str) -> Optional[int]:
+    """Return seconds to wait if this email or IP is locked, else None."""
+    with _lock:
+        return _wait(normalize_email(email), ip)
+
+
+def try_begin(email: str, ip: str) -> Optional[int]:
+    """Check the lock and, if not locked, count this try in both windows, as
+    one step. Returns seconds to wait if locked (nothing is counted), else None.
+
+    Checking and counting used to be separate steps around bcrypt, so 40
+    parallel wrong passwords (one per worker thread) all saw "not locked" and
+    all got a password check. Counting up front means the 11th parallel try
+    already sees 10. The caller must then call record_success or undo_try
+    unless the password turned out wrong.
+    """
+    key = normalize_email(email)
+    with _lock:
+        wait = _wait(key, ip)
+        if wait is None:
+            _by_email.add(key)
+            _by_ip.add(ip)
+        return wait
+
+
+def undo_try(email: str, ip: str) -> None:
+    """Give back the slot try_begin took, for a try that was not a wrong
+    password (a server error, an OAuth-only account), so outages don't lock
+    people out."""
+    with _lock:
+        _by_email.remove_latest(normalize_email(email))
+        _by_ip.remove_latest(ip)
 
 
 def record_failure(email: str, ip: str) -> None:
@@ -72,8 +106,13 @@ def record_failure(email: str, ip: str) -> None:
         _by_ip.add(ip)
 
 
-def record_success(email: str) -> None:
-    """A correct password clears that email's count (not the IP's, so one
-    known account can't be used to reset an IP that is spraying others)."""
+def record_success(email: str, ip: Optional[str] = None) -> None:
+    """A correct password clears that email's count, including the slot
+    try_begin took. The IP's earlier failures stay (so one known account can't
+    be used to reset an IP that is spraying others); only this try's IP slot is
+    given back, so successful logins from a shared office address never count
+    toward its limit."""
     with _lock:
         _by_email.discard(normalize_email(email))
+        if ip is not None:
+            _by_ip.remove_latest(ip)

@@ -88,6 +88,15 @@ class SlidingWindow:
                 del self._hits[next(iter(self._hits))]
         self._hits.setdefault(key, deque()).append(now)
 
+    def remove_latest(self, key: str) -> None:
+        """Take back the newest hit for `key` (a try counted up front that
+        turned out not to be a failure)."""
+        q = self._hits.get(key)
+        if q:
+            q.pop()
+        if key in self._hits and not q:
+            del self._hits[key]
+
     def discard(self, key: str) -> None:
         self._hits.pop(key, None)
 

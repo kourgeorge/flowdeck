@@ -94,7 +94,9 @@ def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
     ip = client_ip(request)
     # Checked before auth_login so a locked request runs no bcrypt and the
     # answer is the same whether the password, or even the account, is real.
-    wait = login_limiter.retry_after(req.email, ip)
+    # try_begin also counts this try in the same step, so a burst of parallel
+    # wrong passwords can't all see "not locked" before any is counted.
+    wait = login_limiter.try_begin(req.email, ip)
     if wait is not None:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -104,10 +106,14 @@ def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
     try:
         token, user_id, email = auth_login(req.email, req.password, db)
     except AuthError as e:
-        if e.status_code == status.HTTP_401_UNAUTHORIZED:
-            login_limiter.record_failure(req.email, ip)
+        # A wrong password keeps its slot; any other answer gives it back.
+        if e.status_code != status.HTTP_401_UNAUTHORIZED:
+            login_limiter.undo_try(req.email, ip)
         raise _auth_error_to_http(e)
-    login_limiter.record_success(req.email)
+    except BaseException:
+        login_limiter.undo_try(req.email, ip)
+        raise
+    login_limiter.record_success(req.email, ip)
     return TokenResponse(access_token=token, user_id=user_id, email=email)
 
 

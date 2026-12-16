@@ -148,3 +148,98 @@ def test_unknown_email_looks_the_same_as_known(app, clock):
     assert known[0].json() == unknown[0].json()
     assert known[-1].json() == unknown[-1].json()
     assert known[-1].headers["Retry-After"] == unknown[-1].headers["Retry-After"]
+
+
+def _slow_wrong_login(calls, lock, delay=0.2):
+    import time
+
+    def fake(email, password, db):
+        with lock:
+            calls.append(email)
+        time.sleep(delay)
+        raise auth_service.AuthError(401, "Invalid email or password")
+
+    return fake
+
+
+def test_parallel_wrong_passwords_cannot_pass_the_email_limit(app, clock, monkeypatch):
+    # T-479: the check and the count used to take the lock separately, so 40
+    # parallel wrong passwords (one per worker thread) all saw "not locked"
+    # and all ran bcrypt. The try is now counted before the password check.
+    import threading
+
+    calls, calls_lock = [], threading.Lock()
+    monkeypatch.setattr(users, "auth_login", _slow_wrong_login(calls, calls_lock))
+    c = _client(app)
+    start = threading.Barrier(40)
+    codes, codes_lock = [], threading.Lock()
+
+    def worker():
+        start.wait()
+        code = _login(c).status_code
+        with codes_lock:
+            codes.append(code)
+
+    threads = [threading.Thread(target=worker) for _ in range(40)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert len(calls) <= login_limiter.MAX_FAILURES_PER_EMAIL
+    assert codes.count(401) == len(calls)
+    assert codes.count(429) == 40 - len(calls)
+    # Afterwards the email stays locked, even for the right password.
+    assert _login(c, password=PASSWORD).status_code == 429
+
+
+def test_server_error_gives_the_slot_back(app, clock, monkeypatch):
+    real = users.auth_login
+
+    def broken(email, password, db):
+        raise RuntimeError("database went away")
+
+    monkeypatch.setattr(users, "auth_login", broken)
+    c = TestClient(app, client=("10.0.0.1", 50000), raise_server_exceptions=False)
+    for _ in range(15):
+        assert _login(c).status_code == 500
+    assert login_limiter._by_email.count(EMAIL) == 0
+    assert login_limiter._by_ip.count("10.0.0.1") == 0
+
+    monkeypatch.setattr(users, "auth_login", real)
+    # All 10 wrong tries are still available.
+    for _ in range(10):
+        assert _login(c).status_code == 401
+    assert _login(c).status_code == 429
+
+
+def test_non_401_auth_error_gives_the_slot_back(app, clock, monkeypatch):
+    def oauth_only(email, password, db):
+        raise auth_service.AuthError(400, "Use Google sign-in for this account")
+
+    monkeypatch.setattr(users, "auth_login", oauth_only)
+    c = _client(app)
+    for _ in range(15):
+        assert _login(c).status_code == 400
+    assert login_limiter._by_email.count(EMAIL) == 0
+    assert login_limiter._by_ip.count("10.0.0.1") == 0
+
+
+def test_successful_logins_do_not_use_up_the_ip_limit(app, clock):
+    # Only wrong passwords count against an address, so an office behind one
+    # NAT address can keep signing in.
+    c = _client(app)
+    for _ in range(login_limiter.MAX_FAILURES_PER_IP + 5):
+        assert _login(c, password=PASSWORD).status_code == 200
+    assert login_limiter._by_ip.count("10.0.0.1") == 0
+
+
+def test_try_begin_counts_in_both_windows_at_once(clock):
+    for _ in range(login_limiter.MAX_FAILURES_PER_EMAIL):
+        assert login_limiter.try_begin("A@x.com ", "1.2.3.4") is None
+    assert login_limiter._by_email.count("a@x.com") == 10
+    assert login_limiter._by_ip.count("1.2.3.4") == 10
+    wait = login_limiter.try_begin("a@x.com", "1.2.3.4")
+    assert wait == WINDOW
+    # A refused try is not counted.
+    assert login_limiter._by_ip.count("1.2.3.4") == 10
