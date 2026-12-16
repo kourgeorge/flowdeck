@@ -80,9 +80,7 @@ npm run dev
 - Check backend logs
 
 ### Tokens not credited
-- Check backend logs for errors in `execute_payment`
-- Verify user is logged in
-- Check database to see if `token_balance` was updated
+See [Tokens not credited](PAYPAL_BILLING_INTEGRATION.md#tokens-not-credited) in the billing integration guide.
 
 ## Production Deployment
 

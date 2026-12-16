@@ -180,7 +180,7 @@ Configuration options: `ai_engine/tradingagents/default_config.py`
 | [docs/DATABASE_MIGRATION.md](docs/DATABASE_MIGRATION.md) | Running database migrations |
 | [docs/STOCK_DEEP_RESEARCH.md](docs/STOCK_DEEP_RESEARCH.md) | Stock Deep Research agent (comprehensive company reports) |
 | [docs/AI_ANALYSIS_FLOW.md](docs/AI_ANALYSIS_FLOW.md) | Detailed AI analysis pipeline documentation |
-| [docs/BILLING_INTEGRATION_SUMMARY.md](docs/BILLING_INTEGRATION_SUMMARY.md) | Token economy and PayPal billing |
+| [docs/PAYPAL_BILLING_INTEGRATION.md](docs/PAYPAL_BILLING_INTEGRATION.md) | Token economy and PayPal billing |
 
 ---
 

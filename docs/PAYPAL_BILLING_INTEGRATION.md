@@ -26,6 +26,18 @@ Backend verifies payment and credits tokens
 Done!
 ```
 
+## Token Packages
+
+These match `TOKEN_PACKAGES` in [`backend/services/paypal_service.py`](../backend/services/paypal_service.py).
+
+| Package ID | Name | Tokens | Price (USD) |
+|------------|------|--------|-------------|
+| `starter` | Starter Pack | 500 | $5.00 |
+| `popular` | Popular Pack | 1,000 | $9.00 |
+| `best_value` | Best Value Pack | 2,500 | $20.00 |
+
+To change pricing or add a package, edit `TOKEN_PACKAGES` and update the package display in the frontend.
+
 ## Quick Setup (15 minutes)
 
 ### Step 1: Get PayPal Credentials (5 min)

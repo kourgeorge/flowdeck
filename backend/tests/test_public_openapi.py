@@ -36,6 +36,14 @@ def test_no_admin_or_payment_paths_survive():
     assert leaked == []
 
 
+def test_skill_md_does_not_document_payment_endpoints():
+    # Payments are web-app only (PayPal returns to a browser page), so the
+    # agent guide must not suggest an API flow that is not public.
+    skill = (Path(__file__).resolve().parents[1] / "SKILL.md").read_text()
+    assert "/api/payments/create" not in skill
+    assert "/api/payments/execute" not in skill
+
+
 def test_no_contact_path_survives():
     # No third-party use case, and SKILL.md (the agent-facing guide) never
     # documents it -- it's the marketing site's contact form, not an API.
