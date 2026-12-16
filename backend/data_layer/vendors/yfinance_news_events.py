@@ -1,4 +1,3 @@
-from typing import Annotated
 from datetime import datetime
 
 import yfinance_setup  # noqa: F401
@@ -126,17 +125,6 @@ def get_future_events(ticker: str) -> dict:
         # scheduled" and silently drop the earnings signal from the event score.
         raise RuntimeError(f"Upcoming earnings dates could not be loaded: {type(exc).__name__}: {exc}") from exc
     return {"ticker": ticker, "events": events, "count": len(events)}
-
-def get_yfinance_news(
-    ticker: Annotated[str, "ticker symbol of the company"],
-    start_date: Annotated[str, "Start date in yyyy-mm-dd format"],
-    end_date: Annotated[str, "End date in yyyy-mm-dd format"],
-) -> str:
-    """Search recent Yahoo news, filtered to the requested dates."""
-    import json
-    from .yahoo_news import get_ticker_news
-
-    return json.dumps(get_ticker_news(ticker, start_date=start_date, end_date=end_date))
 
 def get_news_app_format(ticker: str, lookback_days: int = 7) -> dict:
     """Return app-format Yahoo search results; failures propagate past the cache."""

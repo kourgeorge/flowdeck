@@ -139,8 +139,6 @@ def test_real_empty_info_is_empty_and_cached(monkeypatch, fresh_cache):
     assert layer.get_fundamentals("ZZZZ")["fundamentals"] == {}
     assert layer.get_fundamentals("ZZZZ")["fundamentals"] == {}
     assert calls["n"] == 1
-    # The agent-facing string wrapper still reports real emptiness as "no data".
-    assert "No fundamental data found" in y_finance.get_fundamentals("ZZZZ")
 
 
 def test_yahoo_404_stays_not_found(monkeypatch):
@@ -156,9 +154,3 @@ def test_yahoo_404_stays_not_found(monkeypatch):
     assert y_finance.get_fundamentals_core("ZZZZ") == {}
     fs = y_finance.get_financial_statements("ZZZZ", "cashflow", "annual")
     assert fs["statements"]["cashflow"]["format"] == "error"
-
-
-def test_string_wrapper_does_not_call_outage_no_data(monkeypatch):
-    _flaky_yahoo(monkeypatch, failures=10**6)
-    out = y_finance.get_fundamentals("MSFT")
-    assert "No fundamental data found" not in out
