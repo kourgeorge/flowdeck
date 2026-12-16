@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { profileApi } from '../services/authApi';
 import { chatApi, type ChatSessionListItem, type ChatMessageWithMetaApi } from '../services/api';
 import { COPILOT_NAME } from '../config';
+import { getSuggestedQuestions } from '../utils/chatSuggestions';
 
 function apiMessageToChatMessageWithMeta(m: ChatMessageWithMetaApi): ChatMessageWithMeta {
   return {
@@ -19,39 +20,6 @@ function apiMessageToChatMessageWithMeta(m: ChatMessageWithMetaApi): ChatMessage
     charts: m.charts ?? undefined,
     follow_up_questions: m.follow_up_questions ?? undefined,
   };
-}
-
-function getSuggestedQuestions(ticker?: string | null, tickers?: string[]): string[] {
-  if (ticker) {
-    return [
-      `What is FlowDeck's recommendation for ${ticker}?`,
-      `Summarize the AI analysis reports for ${ticker}`,
-      `What are the key risks and opportunities for ${ticker}?`,
-      `What do the technical indicators say about ${ticker}?`,
-      `Show me the latest news and insider activity for ${ticker}`,
-      `Calculate ${ticker}'s total return and max drawdown over the past year`,
-    ];
-  }
-  if (tickers && tickers.length > 0) {
-    const sample = tickers.slice(0, 3);
-    return [
-      `Give me an overview of all my focus tickers: ${tickers.join(', ')}`,
-      `Which of my focus tickers has the best AI recommendation right now?`,
-      `Compare the fundamentals of ${sample.join(' and ')}`,
-      `What are the key risks across my focus tickers?`,
-      `Show me the latest news for my focus tickers`,
-      `Calculate the correlation between ${sample[0]} and ${sample[1] ?? 'SPY'} daily returns over the past year`,
-    ];
-  }
-  return [
-    "What's the current price and today's performance for AAPL?",
-    'Compare MSFT and GOOGL fundamentals',
-    'What are the key risks in the current market?',
-    'Show me recent insider activity for NVDA',
-    "What is FlowDeck's recommendation for TSLA?",
-    'Summarize the latest news for AMZN',
-    'Calculate the Pearson correlation between META and IBM daily returns over the past year',
-  ];
 }
 
 export interface CopilotChatPanelProps {

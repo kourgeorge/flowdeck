@@ -183,6 +183,13 @@ export default function AiAnalysisTab({
                     {!stockData.is_generating && newerFilingsNote && (
                       <div className="text-xs text-amber-300 mt-0.5">{newerFilingsNote}</div>
                     )}
+                    {/* Only opens chat with ticker questions; nothing is sent or charged until the user asks. */}
+                    <Link
+                      to={`/chat?ticker=${encodeURIComponent(stockData.ticker)}`}
+                      className="inline-flex items-center gap-1 mt-1 text-xs text-blue-300 hover:text-blue-200 underline"
+                    >
+                      Ask the assistant about {stockData.ticker}
+                    </Link>
                     {modelsUsed && (modelsUsed.provider || modelsUsed.deep_think || modelsUsed.quick_think) && (
                       <div className="text-xs text-gray-400 mt-0.5 space-y-0.5">
                         {showModelNames ? (

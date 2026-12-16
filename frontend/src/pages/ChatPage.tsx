@@ -4,17 +4,9 @@ import PageHeader from '../components/PageHeader';
 import TickerSearch from '../components/TickerSearch';
 import { useAuth } from '../contexts/AuthContext';
 import { profileApi } from '../services/authApi';
+import { useSearchParams } from 'react-router-dom';
 import { chatApi, type ChatMessageWithMetaApi, type ChatSessionListItem, type ChatTurnStatus } from '../services/api';
-
-const SUGGESTED_QUESTIONS = [
-  "What's the current price and today's performance for AAPL?",
-  'Compare MSFT and GOOGL fundamentals',
-  'What are the key risks in the current market?',
-  'Show me recent insider activity for NVDA',
-  "What is FlowDeck's recommendation for TSLA?",
-  'Summarize the latest news for AMZN',
-  'Calculate the Pearson correlation between META and IBM daily returns over the past year',
-];
+import { cleanTicker, getSuggestedQuestions } from '../utils/chatSuggestions';
 
 const ACTIVE_CHAT_SESSION_STORAGE_KEY = 'flowdeck.chat.activeSessionId';
 
@@ -151,6 +143,16 @@ function HistoryList({
 
 export default function ChatPage() {
   const { user } = useAuth();
+  // The ticker page links here with ?ticker=AAPL. A value that is not a valid symbol
+  // (hand-edited or crafted URL) falls back to the general questions and no context,
+  // since /api/chat would refuse the whole turn over a bad context.tickers.
+  const [searchParams] = useSearchParams();
+  const pageTicker = cleanTicker(searchParams.get('ticker'));
+  const chatContext = useMemo(
+    () => (pageTicker ? { tickers: [pageTicker] } : undefined),
+    [pageTicker],
+  );
+  const suggestedQuestions = useMemo(() => getSuggestedQuestions(pageTicker), [pageTicker]);
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<number | null>(null);
   const [sessions, setSessions] = useState<ChatSessionListItem[]>([]);
@@ -223,7 +225,7 @@ export default function ChatPage() {
 
   const chat = useChatState(
     undefined,
-    undefined,
+    chatContext,
     sessionId,
     onStreamDone,
     onStreamStart,
@@ -391,7 +393,9 @@ export default function ChatPage() {
 
   useEffect(() => {
     if (!user || restoreAttemptedRef.current) return;
-    if (sessionId != null || messages.length > 0) {
+    // Coming from a ticker page's "Ask the assistant" link means a new thread about that
+    // ticker, not the last open one (which would hide the ticker questions).
+    if (sessionId != null || messages.length > 0 || pageTicker) {
       restoreAttemptedRef.current = true;
       return;
     }
@@ -406,7 +410,7 @@ export default function ChatPage() {
       }
       removeRunningTurn(storedSessionId);
     });
-  }, [messages.length, openSessionById, removeRunningTurn, sessionId, user]);
+  }, [messages.length, openSessionById, pageTicker, removeRunningTurn, sessionId, user]);
 
   useEffect(() => {
     if (!user || typeof window === 'undefined') return undefined;
@@ -731,7 +735,7 @@ export default function ChatPage() {
                 chat={chat}
                 isAuthenticated={!!user}
                 showAdminUsageDetails={!!user?.is_admin}
-                suggestedQuestions={SUGGESTED_QUESTIONS}
+                suggestedQuestions={suggestedQuestions}
                 welcomeHeading={
                   greeting
                     ? `Hi ${greeting}. What are you researching?`
