@@ -219,3 +219,27 @@ def test_history_normal_date_with_timezone_still_works(route_db):
     )
     assert resp.status_code == 200
     assert len(resp.json()["briefs"]) == 1
+
+
+# T-487: the focus list had no limit and was billed and copied into the brief.
+@pytest.mark.parametrize(
+    "tickers",
+    [[f"T{i}" for i in range(21)], ["AAPL", "<SCRIPT>"]],
+    ids=["21-items", "script-tag"],
+)
+def test_digest_bad_focus_tickers_is_422_and_not_charged(client, monkeypatch, tickers):
+    c, charges, runs = client
+    calls = _patch_store(monkeypatch)
+    r = c.get("/api/digest", params={"user_focus_tickers": tickers})
+    assert r.status_code == 422
+    assert calls == []
+    assert charges == []
+    assert runs == []
+
+
+def test_digest_focus_tickers_are_upper_cased_and_deduplicated(client, monkeypatch):
+    c, _charges, _runs = client
+    calls = _patch_store(monkeypatch)
+    r = c.get("/api/digest", params={"user_focus_tickers": ["aapl", "AAPL", "msft"]})
+    assert r.status_code == 200
+    assert calls[0]["user_focus_tickers"] == ["AAPL", "MSFT"]

@@ -12,11 +12,13 @@ from __future__ import annotations
 from typing import Optional, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
+from api_docs import is_valid_ticker
 from auth import get_current_user
 from database import get_db
+from services.scheduler import MAX_FOCUS_TICKERS, trim_stored_focus_tickers
 from services.schedule_service import (
     DIGEST_DAILY_TYPE,
     DIGEST_WEEKLY_TYPE,
@@ -60,6 +62,29 @@ def update_watchlist_notifications(payload: WatchlistUpdatePreference,
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def normalize_focus_tickers(values: Optional[list[str]]) -> Optional[list[str]]:
+    """Strip, upper-case and de-duplicate focus tickers, keeping their order.
+
+    Raises ValueError with a plain message for a bad symbol or more than
+    MAX_FOCUS_TICKERS distinct symbols, so callers can answer 422 before
+    saving anything or charging tokens.
+    """
+    if values is None:
+        return None
+    seen: list[str] = []
+    for raw in values:
+        ticker = str(raw).strip().upper()
+        if not is_valid_ticker(ticker):
+            raise ValueError(f"{str(raw)[:40]!r} is not a valid ticker symbol.")
+        if ticker in seen:
+            continue
+        seen.append(ticker)
+        # Stop at the first extra symbol so a huge list isn't walked to the end.
+        if len(seen) > MAX_FOCUS_TICKERS:
+            raise ValueError(f"You can list at most {MAX_FOCUS_TICKERS} focus tickers.")
+    return seen
+
+
 class DigestScheduleMetadata(BaseModel):
     """Schedule-specific options used by the digest scheduler."""
 
@@ -75,8 +100,16 @@ class DigestScheduleMetadata(BaseModel):
     )
     user_focus_tickers: Optional[list[str]] = Field(
         default=None,
-        description="Optional explicit list of portfolio tickers to emphasize in each scheduled brief.",
+        description=(
+            "Optional explicit list of portfolio tickers to emphasize in each scheduled brief "
+            f"(at most {MAX_FOCUS_TICKERS}; saved upper-cased without duplicates)."
+        ),
     )
+
+    @field_validator("user_focus_tickers")
+    @classmethod
+    def _check_focus_tickers(cls, v: Optional[list[str]]) -> Optional[list[str]]:
+        return normalize_focus_tickers(v)
 
 
 class DigestScheduleOut(BaseModel):
@@ -161,7 +194,9 @@ def _to_digest_schedule_out(
     metadata = DigestScheduleMetadata(
         user_note=meta_dict.get("user_note"),
         narrative_style=meta_dict.get("narrative_style"),
-        user_focus_tickers=meta_dict.get("user_focus_tickers"),
+        # Old rows may hold an oversized or invalid list; trim it rather than
+        # letting the validator turn every GET into a 500.
+        user_focus_tickers=trim_stored_focus_tickers(meta_dict.get("user_focus_tickers")),
     )
 
     return DigestScheduleOut(

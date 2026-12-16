@@ -111,3 +111,98 @@ def test_digest_still_accepts_europe_athens(ctx):
     )
     assert resp.status_code == 200
     assert resp.json()["timezone"] == "Europe/Athens"
+
+
+# T-487: user_focus_tickers had no limit; a 20 MB list was saved and copied
+# into every brief.
+def test_focus_tickers_over_20_is_422_and_nothing_saved(ctx):
+    client, db, user = ctx
+    tickers = [f"T{i}" for i in range(21)]
+    resp = client.put(
+        "/api/digest/schedules/daily_digest",
+        json={"hour": 8, "minute": 0, "metadata": {"user_focus_tickers": tickers}},
+    )
+    assert resp.status_code == 422
+    assert db.query(UserSchedule).filter(UserSchedule.user_id == user.id).count() == 0
+
+
+def test_focus_ticker_bad_symbol_is_422_and_nothing_saved(ctx):
+    client, db, user = ctx
+    resp = client.put(
+        "/api/digest/schedules/daily_digest",
+        json={"hour": 8, "minute": 0, "metadata": {"user_focus_tickers": ["AAPL", "<SCRIPT>"]}},
+    )
+    assert resp.status_code == 422
+    assert db.query(UserSchedule).filter(UserSchedule.user_id == user.id).count() == 0
+
+
+def test_focus_tickers_are_upper_cased_and_deduplicated(ctx):
+    client, _db, _user = ctx
+    resp = client.put(
+        "/api/digest/schedules/daily_digest",
+        json={"hour": 8, "minute": 0, "metadata": {"user_focus_tickers": [" aapl", "AAPL", "msft"]}},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["metadata"]["user_focus_tickers"] == ["AAPL", "MSFT"]
+    daily = client.get("/api/digest/schedules").json()["daily"]
+    assert daily["metadata"]["user_focus_tickers"] == ["AAPL", "MSFT"]
+
+
+def test_twenty_focus_tickers_with_duplicates_is_accepted(ctx):
+    client, _db, _user = ctx
+    tickers = [f"T{i}" for i in range(20)] + ["t0"]
+    resp = client.put(
+        "/api/digest/schedules/daily_digest",
+        json={"hour": 8, "minute": 0, "metadata": {"user_focus_tickers": tickers}},
+    )
+    assert resp.status_code == 200
+    assert len(resp.json()["metadata"]["user_focus_tickers"]) == 20
+
+
+def _store_oversized_row(db, user):
+    import json
+
+    stored = ["<SCRIPT>", "aapl", "AAPL", 5] + [f"T{i}" for i in range(30)]
+    row = UserSchedule(
+        user_id=user.id,
+        schedule_type="daily_digest",
+        enabled=True,
+        cron_expression="0 8 * * *",
+        timezone=None,
+        metadata_json=json.dumps({"user_focus_tickers": stored}),
+    )
+    db.add(row)
+    db.commit()
+    return row
+
+
+def test_stored_oversized_list_is_trimmed_on_get(ctx):
+    # Rows saved before the limit aren't migrated; reading them must not 500.
+    client, db, user = ctx
+    _store_oversized_row(db, user)
+    resp = client.get("/api/digest/schedules")
+    assert resp.status_code == 200
+    got = resp.json()["daily"]["metadata"]["user_focus_tickers"]
+    assert got == ["AAPL"] + [f"T{i}" for i in range(19)]
+
+
+def test_scheduler_trims_stored_oversized_list(ctx, monkeypatch):
+    import asyncio
+
+    from services import scheduler
+
+    _client, db, user = ctx
+    _store_oversized_row(db, user)
+    seen: list = []
+
+    async def _fake_store(_db, _user_id, **kwargs):
+        seen.append(kwargs.get("user_focus_tickers"))
+        return None, {}, None, kwargs.get("digest_date")
+
+    monkeypatch.setattr(scheduler, "run_and_store_digest", _fake_store)
+    monkeypatch.setattr(scheduler, "SessionLocal", sessionmaker(bind=db.get_bind()))
+    monkeypatch.setattr(scheduler, "_should_run_now", lambda *a, **k: True)
+
+    asyncio.run(scheduler.run_scheduled_jobs())
+
+    assert seen == [["AAPL"] + [f"T{i}" for i in range(19)]]

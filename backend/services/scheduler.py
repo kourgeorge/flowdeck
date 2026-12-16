@@ -10,8 +10,10 @@ from __future__ import annotations
 import logging
 import os
 from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
+from api_docs import is_valid_ticker
 from database import SessionLocal
 from models.db_models import User, UserSchedule
 from services.digest_service import run_and_store_digest
@@ -20,6 +22,34 @@ from services.schedule_service import validate_timezone_name
 
 
 logger = logging.getLogger(__name__)
+
+
+# The briefing agent only looks at about 20 watchlist tickers, but the focus list
+# used to have no limit: a 20 MB list was saved and then copied into every
+# brief's report data. Same number as the 20-stock subscription limit. The
+# schedule and digest routes enforce it on input; it lives here so the scheduler
+# (a service) doesn't have to import from a router.
+MAX_FOCUS_TICKERS = 20
+
+
+def trim_stored_focus_tickers(values: Any) -> Optional[list[str]]:
+    """Lenient version for rows saved before the limit existed.
+
+    Those rows are not migrated, so readers drop invalid entries and keep the
+    first MAX_FOCUS_TICKERS instead of failing the whole schedule.
+    """
+    if not isinstance(values, list):
+        return None
+    kept: list[str] = []
+    for raw in values:
+        if not isinstance(raw, str):
+            continue
+        ticker = raw.strip().upper()
+        if is_valid_ticker(ticker) and ticker not in kept:
+            kept.append(ticker)
+            if len(kept) >= MAX_FOCUS_TICKERS:
+                break
+    return kept or None
 
 
 def _get_default_timezone() -> str:
@@ -249,9 +279,9 @@ async def run_scheduled_jobs() -> None:
 
                 user_note = metadata.get("user_note")
                 narrative_style = metadata.get("narrative_style")
-                user_focus_tickers = metadata.get("user_focus_tickers") or None
-                if user_focus_tickers is not None and not isinstance(user_focus_tickers, list):
-                    user_focus_tickers = None
+                # Rows saved before T-487 aren't migrated and may hold a huge or
+                # junk list; trim it here so it isn't copied into every brief.
+                user_focus_tickers = trim_stored_focus_tickers(metadata.get("user_focus_tickers"))
 
                 logger.info(
                     "Starting scheduled digest: user_id=%s schedule_id=%s span=%s date=%s",

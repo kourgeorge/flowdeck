@@ -962,7 +962,7 @@ Authorization: Bearer YOUR_ACCESS_TOKEN
 | `max_priority_tickers` | How many tickers get deep treatment; 1–20, default 5 |
 | `user_note` | Free-text steer for this brief (max 2000 chars) |
 | `narrative_style` | Style hint, e.g. `concise`, `professional`, `technical`, `story-like` |
-| `user_focus_tickers` | Symbols the brief should focus on (repeatable query param) |
+| `user_focus_tickers` | Symbols the brief should focus on (repeatable query param). At most 20; each must be a valid ticker symbol. Case and duplicates don't matter (`aapl` and `AAPL` count once). More than 20, or a bad symbol, returns **422** (nothing charged) |
 | `timezone` | IANA name, e.g. `Asia/Jerusalem`, used to resolve "today". A bad name is rejected with **400**, not treated as UTC |
 
 The response carries `narrative`, `what_to_watch`, `priority_tickers`, `important_events`, `span_type` /
@@ -1003,6 +1003,10 @@ Content-Type: application/json
   }
 }
 ```
+
+`metadata.user_focus_tickers` takes at most 20 valid ticker symbols. They are saved upper-cased without
+duplicates (`["aapl", "AAPL", "msft"]` is saved as `["AAPL", "MSFT"]`); more than 20, or a bad symbol,
+returns **422** and saves nothing.
 
 `day_of_week` is `0` = Monday … `6` = Sunday and is **required for `weekly_digest`**. Scheduled digests spend
 20 tokens per run from the owning account, so keep an eye on the balance if you enable both.

@@ -12,6 +12,7 @@ from backend.processing import ImportantEvent
 
 from auth import get_current_user
 from routers._dates import is_strict_iso_date
+from routers.schedule import MAX_FOCUS_TICKERS, normalize_focus_tickers
 from database import get_db
 from services.digest_service import (
     DateOutOfRangeError,
@@ -125,7 +126,8 @@ async def get_digest(
         None,
         description=(
             "Optional explicit list of portfolio tickers the brief should focus on. "
-            "If provided, this strongly guides focus selection."
+            "If provided, this strongly guides focus selection. "
+            f"At most {MAX_FOCUS_TICKERS} valid symbols."
         ),
     ),
     timezone_name: Optional[str] = Query(
@@ -158,6 +160,12 @@ async def get_digest(
             validate_timezone_name(timezone_name)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
+    # Also before the charge: the list is copied into the stored brief, and it
+    # had no limit, so a huge or junk list was billed and saved.
+    try:
+        user_focus_tickers = normalize_focus_tickers(user_focus_tickers)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     digest_date = date or _today_for_timezone(timezone_name)
     span_type = span
     logger.info(
