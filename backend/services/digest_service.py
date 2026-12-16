@@ -1,7 +1,6 @@
 """Digest service: generation helpers and history for user briefs."""
 
 import asyncio
-import json
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
@@ -13,6 +12,7 @@ from sqlalchemy.orm import Session
 from ai_engine.tradingagents.agents.utils.trace_utils import sort_agent_steps
 from models.db_models import Execution, Report
 from services import token_service
+from services.cost_facts import parse_metadata
 from services.subscription_service import subscriptions_for_user
 
 
@@ -545,12 +545,7 @@ def get_digest_dates(
 
 
 def _report_to_brief_item(ex: Execution, report: Report, slot: str) -> DigestBriefItem:
-    meta: dict = {}
-    if report.metadata_json:
-        try:
-            meta = json.loads(report.metadata_json) or {}
-        except Exception:
-            meta = {}
+    meta: dict = parse_metadata(report.metadata_json)
     narrative = report.content or ""
     what_to_watch = str(meta.get("what_to_watch") or "")
     digest_date = str(meta.get("digest_date") or slot)
