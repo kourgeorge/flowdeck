@@ -27,6 +27,7 @@ from models.schemas import (
     RunComparison,
 )
 from ai_engine.report_meta import pick_recommendation_meta
+from ai_engine.tradingagents.agents.trader.trader import tps_levels
 from api_docs import (
     TICKER_LIST_MAX,
     TICKER_LIST_RESPONSES,
@@ -484,6 +485,7 @@ def _report_data(v: dict, include_cost: bool) -> ReportData:
     return ReportData(
         **{field: v.get(field) for field in _REPORT_FIELDS},
         key_takeaways=v.get("key_takeaways") or [],
+        tps_levels=tps_levels(v.get("tps_plan")),
         resources=_resources_for_viewer(v.get("resources"), include_cost),
         agent_steps=_steps_for_viewer(v.get("agent_steps"), include_cost),
     )

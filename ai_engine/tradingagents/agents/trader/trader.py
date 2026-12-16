@@ -227,6 +227,44 @@ def _leading_float(value) -> Optional[float]:
     return float(first.group().replace(",", ""))
 
 
+def tps_levels(plan) -> Optional[dict]:
+    """Read side, entry, stop and first target out of a stored TPS plan (the JSON string
+    from _tps_to_json, or its dict) so the ticker page can say them in words.
+
+    Read-only: it never fixes a plan. Each level goes through _leading_float, the rule
+    the sanity check uses, so the page shows the same number the check judged; anything
+    that is not a positive price ("current price ±1%", a 0 or NaN stop) is None rather
+    than a guess. Returns None when there is no plan (withheld or an older report).
+    """
+    if isinstance(plan, str):
+        if not plan.strip():
+            return None
+        try:
+            plan = json.loads(plan)
+        except ValueError:
+            return None
+    if not isinstance(plan, dict):
+        return None
+
+    def block(key):
+        value = plan.get(key)
+        return value if isinstance(value, dict) else {}
+
+    def price(value):
+        try:
+            return to_positive_price(_leading_float(value))
+        except (TypeError, ValueError):
+            return None
+
+    side = str(plan.get("side") or "").strip().lower()
+    return {
+        "side": side if side in ("long", "short") else None,
+        "entry": price(block("entry").get("near")),
+        "stop": price(block("risk").get("stop")),
+        "tp1": price(block("take_profit").get("tp1")),
+    }
+
+
 # Entry this far from the live price almost always means the plan was anchored on a
 # stale/remembered price rather than a deliberate pullback/breakout entry.
 _STALE_ENTRY_DEVIATION = 0.30

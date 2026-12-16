@@ -16,6 +16,64 @@ function formatTpsPlan(tpsPlan: string): string {
   }
 }
 
+// Mirrors backend ReportData.tps_levels (trader.tps_levels): any level the backend
+// could not read as a positive price is null and is simply left out of the sentence.
+export interface TpsLevels {
+  side: 'long' | 'short' | null;
+  entry: number | null;
+  stop: number | null;
+  tp1: number | null;
+}
+
+const isPrice = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
+const fmt = (v: number) => v.toFixed(2);
+const pctFrom = (level: number, entry: number | null) => {
+  if (!isPrice(entry)) return '';
+  const pct = ((level - entry) / entry) * 100;
+  return ` (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%)`;
+};
+
+// Where today's price sits against the plan. Never says "the stop was hit": the page
+// only has the live quote, not the path the price took since the plan was made.
+function wherePriceSits(levels: TpsLevels, price: number): string | null {
+  const { side, entry, stop, tp1 } = levels;
+  if (side !== 'long' && side !== 'short') return null;
+  const long = side === 'long';
+  const s = isPrice(stop) ? stop : null;
+  const t = isPrice(tp1) ? tp1 : null;
+  const e = isPrice(entry) ? entry : null;
+  if (s != null && (long ? price < s : price > s)) return long ? 'below the stop' : 'above the stop';
+  if (t != null && (long ? price > t : price < t)) return long ? 'above the first target' : 'below the first target';
+  if (e != null && t != null && (long ? price >= e : price <= e)) return 'between entry and first target';
+  if (e != null && s != null && (long ? price < e : price > e)) return 'between stop and entry';
+  if (s != null && t != null) return 'between the stop and the first target';
+  return null;
+}
+
+export function TpsLevelsSummary({ levels, currentPrice }: { levels?: TpsLevels | null; currentPrice?: number | null }) {
+  if (!levels) return null;
+  const parts: string[] = [];
+  if (isPrice(levels.entry)) parts.push(`Entry about ${fmt(levels.entry)}`);
+  if (isPrice(levels.stop)) parts.push(`stop ${fmt(levels.stop)}${pctFrom(levels.stop, levels.entry)}`);
+  if (isPrice(levels.tp1)) parts.push(`first target ${fmt(levels.tp1)}${pctFrom(levels.tp1, levels.entry)}`);
+  const sideWord = levels.side === 'long' ? 'Long' : levels.side === 'short' ? 'Short' : null;
+  if (!sideWord && parts.length === 0) return null;
+  let sentence = sideWord ? `${sideWord}.` : '';
+  if (parts.length) {
+    const body = parts.join(', ');
+    sentence += `${sentence ? ' ' : ''}${sideWord ? body : body.charAt(0).toUpperCase() + body.slice(1)}.`;
+  }
+  const where = isPrice(currentPrice) ? wherePriceSits(levels, currentPrice) : null;
+  return (
+    <div className="rounded-lg border border-indigo-700/60 bg-indigo-950/30 px-4 py-3 text-sm text-slate-200 space-y-1">
+      <div>{sentence}</div>
+      {where && (
+        <div className="text-slate-400">Now {fmt(currentPrice as number)}: {where}</div>
+      )}
+    </div>
+  );
+}
+
 export default function TpsPlanCard({ tpsPlan, title = 'TPS v0.1', withheldReason }: TpsPlanCardProps) {
   const [copied, setCopied] = useState(false);
   const hasPlan = !!tpsPlan && tpsPlan.trim().length > 0;
