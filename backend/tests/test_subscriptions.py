@@ -69,24 +69,25 @@ def test_double_subscribe_returns_201_once_row_and_emails_once(tmp_path, monkeyp
 
 
 def test_racing_insert_returns_existing_subscription(tmp_path, monkeypatch):
-    # Simulate a second tab winning the race: right before this request's commit,
-    # another session inserts the same (user, ticker), so the unique constraint
-    # makes this commit raise IntegrityError.
+    # Simulate a second tab winning the race: after this request's existence
+    # check but before it takes the user lock, another session inserts the same
+    # (user, ticker), so the unique constraint makes this commit raise
+    # IntegrityError. (Once the lock is held no other insert can land first.)
     holder = {}
 
     def wrap(db):
-        real_commit = db.commit
+        real_execute = db.execute
         state = {"done": False}
 
-        def racing_commit():
-            if not state["done"]:
+        def racing_execute(statement, *args, **kwargs):
+            if not state["done"] and "UPDATE users" in str(statement):
                 state["done"] = True
                 with holder["Session"]() as other:
                     other.add(Subscription(user_id=holder["user_id"], ticker="MSFT"))
                     other.commit()
-            return real_commit()
+            return real_execute(statement, *args, **kwargs)
 
-        db.commit = racing_commit
+        db.execute = racing_execute
 
     client, headers, Session, user_id, sent = _setup(tmp_path, monkeypatch, wrap)
     holder.update(Session=Session, user_id=user_id)
@@ -210,4 +211,68 @@ def test_subscribe_many_refuses_a_batch_past_the_limit(tmp_path, monkeypatch):
         added = subscription_service.subscribe_many(db, user_id, ["T0", "A1", "A2"])
         db.commit()
         assert {s.ticker for s in added} == {"A1", "A2"}
+    assert _count(Session, user_id) == 20
+
+
+def _run_in_parallel(workers):
+    # A barrier makes all threads hit the count check together, which is how
+    # parallel POST /api/subscriptions requests on the thread pool slipped past it.
+    import threading
+
+    barrier = threading.Barrier(len(workers))
+    results = [None] * len(workers)
+
+    def run(i, work):
+        barrier.wait()
+        try:
+            results[i] = work()
+        except Exception as exc:  # noqa: BLE001 - the test inspects what came back
+            results[i] = exc
+
+    threads = [threading.Thread(target=run, args=(i, w)) for i, w in enumerate(workers)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return results
+
+
+def test_parallel_subscribes_cannot_pass_the_limit(tmp_path, monkeypatch):
+    from services import subscription_service
+
+    _, _, Session, user_id, _ = _setup(tmp_path, monkeypatch)
+    _seed(Session, user_id, 18)
+
+    def worker(ticker):
+        def work():
+            with Session() as db:
+                _, created = subscription_service.subscribe(db, user_id, ticker)
+                return created
+        return work
+
+    results = _run_in_parallel([worker(f"P{i}") for i in range(10)])
+
+    assert results.count(True) == 2, results
+    assert sum(isinstance(r, subscription_service.SubscriptionLimitError) for r in results) == 8, results
+    assert _count(Session, user_id) == 20
+
+
+def test_parallel_subscribe_many_batches_cannot_pass_the_limit(tmp_path, monkeypatch):
+    from services import subscription_service
+
+    _, _, Session, user_id, _ = _setup(tmp_path, monkeypatch)
+    _seed(Session, user_id, 18)
+
+    def worker(i):
+        def work():
+            with Session() as db:
+                added = subscription_service.subscribe_many(db, user_id, [f"B{i}"])
+                db.commit()
+                return len(added)
+        return work
+
+    results = _run_in_parallel([worker(i) for i in range(10)])
+
+    assert results.count(1) == 2, results
+    assert sum(isinstance(r, subscription_service.SubscriptionLimitError) for r in results) == 8, results
     assert _count(Session, user_id) == 20
