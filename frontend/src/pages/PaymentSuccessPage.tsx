@@ -10,15 +10,22 @@ const PENDING_CHECK_INTERVAL_MS = 20_000;
 const PENDING_CHECK_ATTEMPTS = 9; // ~3 minutes
 const PENDING_MESSAGE = 'Payment received; your tokens will be added within a few minutes.';
 const FAILURE_MESSAGE = 'Failed to process payment. Please contact support.';
-// A 503 means the capture call failed and PayPal still shows the payment
-// unapproved, so the buyer is not charged and nothing on the server will finish
-// it: only calling /execute again can. Retrying is safe because the backend
-// credits a payment once no matter how many times /execute runs.
+// Two kinds of 503, told apart by the body's "status"; both are retried (the
+// backend credits a payment once however often /execute runs):
+// - "retry": PayPal did not apply the capture, so the buyer is not charged and
+//   only another /execute can finish it.
+// - "confirming": the capture was sent but the re-check failed, so the buyer
+//   may already be charged. Never tell them "not charged" or to pay again.
 const CAPTURE_RETRY_ATTEMPTS = 3;
 const CAPTURE_RETRY_DEFAULT_DELAY_MS = 5_000;
 const CAPTURE_RETRY_FAILED_MESSAGE =
   "We still couldn't confirm your payment with PayPal, and you have not been charged for it. " +
   'Please try the purchase again in a few minutes, or contact support if the problem continues.';
+const CONFIRMING_FALLBACK_MESSAGE =
+  "We're confirming your payment with PayPal. If it went through, your tokens will be added shortly.";
+const CONFIRMING_DONT_PAY_AGAIN =
+  'Please do not pay again. Check your balance in a few minutes, and contact support if the tokens never arrive.';
+const NOT_FOUND_FALLBACK_MESSAGE = 'This PayPal payment could not be found. Please start a new purchase.';
 const PENDING_TIMEOUT_MESSAGE =
   'Your payment was received, but the tokens have not arrived yet. ' +
   'They are usually added within a few minutes; if they are still missing later, please contact support.';
@@ -30,6 +37,8 @@ export default function PaymentSuccessPage() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
+  // Set on 404: the payment is gone, so offer a fresh purchase, not support.
+  const [buyAgain, setBuyAgain] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -49,12 +58,19 @@ export default function PaymentSuccessPage() {
         timer = setTimeout(resolve, ms);
       });
 
+    // Once any 503 said "confirming", a later "retry" 503 cannot prove the
+    // buyer was not charged, so the final message stays on the safe side.
+    let confirmingDetail: string | null = null;
+
     const executeWithRetry = async () => {
       for (let retries = 0; ; retries += 1) {
         try {
           return await paymentApi.executePayment(paymentId, payerId);
         } catch (err: any) {
           const response = err?.response;
+          if (response?.status === 503 && response.data?.status === 'confirming') {
+            confirmingDetail = response.data?.detail || CONFIRMING_FALLBACK_MESSAGE;
+          }
           if (response?.status !== 503 || retries >= CAPTURE_RETRY_ATTEMPTS || cancelled) throw err;
           setRetrying(response.data?.detail || null);
           const retryAfter = Number(response.headers?.['retry-after']);
@@ -117,7 +133,17 @@ export default function PaymentSuccessPage() {
       .catch((err: any) => {
         if (cancelled) return;
         setRetrying(null);
-        setError(err?.response?.status === 503 ? CAPTURE_RETRY_FAILED_MESSAGE : FAILURE_MESSAGE);
+        const status = err?.response?.status;
+        if (status === 503 && confirmingDetail) {
+          setError(`${confirmingDetail} ${CONFIRMING_DONT_PAY_AGAIN}`);
+        } else if (status === 503) {
+          setError(CAPTURE_RETRY_FAILED_MESSAGE);
+        } else if (status === 404) {
+          setError(err.response.data?.detail || NOT_FOUND_FALLBACK_MESSAGE);
+          setBuyAgain(true);
+        } else {
+          setError(FAILURE_MESSAGE);
+        }
         setProcessing(false);
       });
 
@@ -169,7 +195,8 @@ export default function PaymentSuccessPage() {
             onClick={() => navigate('/profile')}
             className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium"
           >
-            Back to Profile
+            {/* Token packages are sold on the profile page. */}
+            {buyAgain ? 'Buy Tokens Again' : 'Back to Profile'}
           </button>
         </div>
       </div>

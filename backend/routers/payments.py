@@ -65,11 +65,13 @@ async def create_payment(
 @router.post("/execute", responses={
     202: {"description": "Paid, but PayPal has not settled the sale yet; tokens are credited "
                          "automatically by reconciliation. Body: {\"status\": \"pending\", \"detail\": ...}"},
-    404: {"description": "PayPal has no payment with this id; retrying will not help."},
+    404: {"description": "PayPal has no payment with this id; retrying will not help. The buyer "
+                         "should start a new purchase."},
     400: {"description": "The payment does not match the signed-in account, package or amount."},
-    503: {"description": "PayPal could not be reached or did not apply the capture, and no credit was "
-                         "made. Retry /execute after the Retry-After header; the detail says whether "
-                         "the buyer may already be charged."},
+    503: {"description": "No credit was made; retry /execute after the Retry-After header. Body "
+                         "{\"status\": \"retry\"} means PayPal did not apply the capture, so the buyer "
+                         "is not charged. {\"status\": \"confirming\"} means the capture was sent but "
+                         "could not be checked, so the buyer may be charged and must not pay again."},
 })
 async def execute_payment(
     payment_id: str = Query(...),
@@ -92,7 +94,9 @@ async def execute_payment(
         # Re-check after the capture failed; a retried /execute (or reconcile)
         # credits it once if PayPal did capture.
         logger.warning("PayPal re-check failed for %s after capture; client should retry", payment_id)
-        return JSONResponse(status_code=503, content={"status": "retry", "detail": CONFIRMING_DETAIL},
+        # "confirming", not "retry": the success page must not tell this buyer
+        # "you have not been charged" when its retries run out.
+        return JSONResponse(status_code=503, content={"status": "confirming", "detail": CONFIRMING_DETAIL},
                             headers={"Retry-After": str(NOT_CAPTURED_RETRY_AFTER_SECONDS)})
     except paypal_service.PaymentNotCapturedError:
         # reconcile_payments never captures, so the client must retry /execute.

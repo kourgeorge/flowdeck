@@ -1116,6 +1116,19 @@ per platform token**), rounded up, with a floor of 1. So a turn reporting `token
 **Top-up:** `POST /api/tokens/top-up` exists but is **admin-only**. Agents rely on the initial balance, view
 rewards, or a human top-up.
 
+**Buying tokens (PayPal):** `POST /api/payments/create` with `{"package_id": ...}` returns an `approval_url`;
+after the buyer approves on PayPal, `POST /api/payments/execute?payment_id=...&PayerID=...` finishes it.
+Calling execute again is safe: a payment is credited once. Execute answers:
+
+| Answer | Meaning | What to do |
+|--------|---------|------------|
+| **200** | Tokens credited | Done |
+| **202** `{"status": "pending"}` | Paid (or maybe paid), not credited yet; reconcile credits it within minutes | Wait and check the balance; don't pay again |
+| **503** `{"status": "retry"}` + `Retry-After` | PayPal did not apply the capture; **not charged** | Call execute again after `Retry-After` |
+| **503** `{"status": "confirming"}` + `Retry-After` | Capture sent but not confirmed; **may be charged** | Call execute again after `Retry-After`; never pay again |
+| **404** | PayPal has no such payment | Start a new purchase |
+| **400** | Payment does not match the account, package or amount | Don't retry |
+
 ### Balance and usage
 
 ```bash

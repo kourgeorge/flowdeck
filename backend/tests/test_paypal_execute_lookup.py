@@ -88,8 +88,11 @@ def test_first_lookup_timeout_is_retryable_503_and_credits_nothing(runtime, monk
 
     response = _post_execute(runtime)
 
+    from routers import payments
     assert response.status_code == 503, response.text
-    assert response.json()['status'] == 'retry'
+    # "retry" is the not-charged 503; the may-be-charged one says "confirming".
+    assert response.json() == {'status': 'retry', 'detail': payments.NOT_CAPTURED_DETAIL}
+    assert response.json()['status'] != 'confirming'
     assert response.headers['Retry-After']
     assert _state(runtime) == ('created', 0)
 
@@ -134,7 +137,8 @@ def test_recheck_timeout_after_failed_capture_is_503_without_not_charged_claim(r
     response = _post_execute(runtime)
 
     assert response.status_code == 503, response.text
-    assert response.json() == {'status': 'retry', 'detail': payments.CONFIRMING_DETAIL}
+    assert response.json() == {'status': 'confirming', 'detail': payments.CONFIRMING_DETAIL}
+    assert response.headers['Retry-After'] == str(payments.NOT_CAPTURED_RETRY_AFTER_SECONDS)
     assert 'not been charged' not in response.json()['detail']
     assert _state(runtime) == ('created', 0)
 
@@ -151,7 +155,7 @@ def test_retry_after_unknown_capture_never_claims_not_charged(runtime, monkeypat
 
     first = _post_execute(runtime)
     assert first.status_code == 503
-    assert first.json()['detail'] == payments.CONFIRMING_DETAIL
+    assert first.json() == {'status': 'confirming', 'detail': payments.CONFIRMING_DETAIL}
 
     for _ in range(3):
         retry = _post_execute(runtime)
@@ -167,7 +171,9 @@ def test_payment_not_found_is_404_not_retryable(runtime, monkeypatch):
 
     response = _post_execute(runtime)
 
+    from routers import payments
     assert response.status_code == 404, response.text
+    assert response.json() == {'detail': payments.NOT_FOUND_DETAIL}
     assert 'Retry-After' not in response.headers
     assert _state(runtime) == ('created', 0)
 

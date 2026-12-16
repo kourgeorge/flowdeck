@@ -83,7 +83,13 @@ What the execute endpoint answers:
 |---|---|---|
 | 200 | Tokens credited | Show the new balance |
 | 202 `{"status": "pending"}` | The user paid, but PayPal has not settled the sale yet (for example a fraud review). Tokens are not credited yet | Tell the user it is pending. `reconcile_payments` credits it later |
-| 503 with `Retry-After` | The capture call failed or timed out and PayPal did not apply it. The user was not charged | Call execute again |
+| 202 `{"status": "pending"}` after an earlier capture | An earlier execute already sent the capture, but PayPal can't be checked now. The user may be charged. Tokens are not credited yet | Same as above: say it is pending, don't ask the user to pay again |
+| 503 `{"status": "retry"}` with `Retry-After` | PayPal could not be reached before the capture, or it did not apply the capture. The user was **not charged** | Call execute again after `Retry-After` |
+| 503 `{"status": "confirming"}` with `Retry-After` | The capture was sent, but checking it with PayPal failed. The user **may be charged** | Call execute again after `Retry-After`. If retries run out, show the server's `detail` and tell the user **not to pay again**: if the payment went through, the tokens arrive shortly |
+| 404 | PayPal has no payment with this id. Retrying will not help | Show the server's `detail` and let the user start a new purchase |
+| 400 | The payment does not match the signed-in user, package or amount, or PayPal refused the request | Show the error. Do not retry |
+
+No answer other than 200 credits tokens.
 
 Set `PAYPAL_TIMEOUT_SECONDS` in `backend/.env` to change how long to wait for PayPal (default 30).
 
@@ -109,13 +115,14 @@ All the frontend files exist. Read them instead of pasting code from a guide. Pa
 - [`frontend/src/services/paymentApi.ts`](../frontend/src/services/paymentApi.ts) - calls the three payment endpoints. It sends the signed-in user's token (stored under the `flowdeck_token` key) and takes the API base URL from `./api`.
 - [`frontend/src/components/TokenPurchase.tsx`](../frontend/src/components/TokenPurchase.tsx) - lists the packages and sends the user to PayPal. It is shown on the profile page by [`ProfileOverviewTab.tsx`](../frontend/src/components/profile/ProfileOverviewTab.tsx).
 - [`frontend/src/pages/PaymentSuccessPage.tsx`](../frontend/src/pages/PaymentSuccessPage.tsx) - where PayPal sends the user back. It follows the answer table above:
-  - **503:** it waits for the `Retry-After` time (about lines 52-62) and calls execute again.
-  - **202 pending:** it shows a "pending" message instead of "tokens added" (about line 72), then keeps checking the balance for a while.
+  - **503 (both kinds):** it waits for the `Retry-After` time and calls execute again, up to 3 times. If retries run out, it reads the body's `status`. After a `"retry"` 503 it says the user was not charged and can try again later. If any 503 said `"confirming"`, it shows the server's text and tells the user not to pay again.
+  - **404:** it shows the server's text ("start a new purchase") with a "Buy Tokens Again" button that opens the profile page, where packages are sold.
+  - **202 pending:** it shows a "pending" message instead of "tokens added", then keeps checking the balance for a while.
   - **200:** it shows the success message and refreshes the balance.
 - [`frontend/src/pages/PaymentCancelPage.tsx`](../frontend/src/pages/PaymentCancelPage.tsx) - shown when the user cancels on PayPal.
 - [`frontend/src/App.tsx`](../frontend/src/App.tsx) - already has the routes `/payment/success` and `/payment/cancel`.
 
-If you build your own client, treat 202 as "not credited yet" and 503 as "try again". Never treat every 2xx as success.
+If you build your own client, treat 202 as "not credited yet" and 503 as "try again". Never treat every 2xx as success, and never tell the user "not charged" after a 503 whose `status` is `"confirming"`.
 
 ## Testing (5 minutes)
 
@@ -185,7 +192,9 @@ PAYPAL_CLIENT_SECRET=your_live_secret
 ### "Tokens not credited"
 - A 202 "pending" answer is normal when PayPal has not settled the sale yet. Wait: `reconcile_payments` runs every 2 minutes and credits it once PayPal marks the sale completed.
 - Look at the row in `payment_orders`: `status` (`created`, `captured`, `credited`, `expired`) and `error_message` (why the last attempt failed).
-- A 503 means the capture did not reach PayPal. Call execute again.
+- A 503 with `"status": "retry"` means PayPal did not apply the capture: the user was not charged. Call execute again.
+- A 503 with `"status": "confirming"` means the capture was sent but could not be checked: the user may be charged. Call execute again, or wait for `reconcile_payments`. Don't ask the user to pay again.
+- A 404 means PayPal has no such payment. The user should start a new purchase.
 - If PayPal is slow, raise `PAYPAL_TIMEOUT_SECONDS` (default 30).
 - Check that the ledger has a `purchase` row with key `paypal:<payment id>`.
 
