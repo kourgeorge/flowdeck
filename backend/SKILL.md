@@ -106,7 +106,7 @@ This is irreversible. Answers:
 | **400** | Password account, but no `password` in the body. |
 | **401** | Wrong password, or the access token is missing or invalid. |
 | **403** | Called with an API key. This needs a signed-in session (JWT). |
-| **409** | Nothing was deleted: one of your analyses or chats is still running (wait for it to finish, or stop it), or you are the last administrator. |
+| **409** | Nothing was deleted: one of your analyses or chats is still running (wait for it to finish, then try again), or you are the last administrator. |
 | **422** | No JSON body sent. |
 | **429** | Too many wrong passwords. This shares the login count: 10 wrong passwords for this email (from login, this route or `PATCH /api/me` together), or 30 from your IP address, within 15 minutes. Nothing was deleted. Wait the number of seconds in the `Retry-After` header. |
 

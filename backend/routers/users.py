@@ -18,6 +18,7 @@ from config import get_frontend_url
 from database import get_db
 from models.db_models import User, OAuthState
 from services import login_limiter
+from services.admin_actions import OWN_ACCOUNT_RUNNING_ANALYSIS_MESSAGE
 from services.rate_window import client_ip
 from services.auth_service import (
     AuthError,
@@ -132,7 +133,7 @@ DELETE_ACCOUNT_RESPONSES = {
     403: _error_example("Called with an API key; this needs a signed-in session (JWT).", SESSION_REQUIRED_MESSAGE),
     409: _error_example(
         "Nothing was deleted: an analysis or chat is still running, or this is the last administrator.",
-        "Stop this analysis and wait for it to finish before deleting your account",
+        OWN_ACCOUNT_RUNNING_ANALYSIS_MESSAGE,
     ),
     429: {
         **_error_example(

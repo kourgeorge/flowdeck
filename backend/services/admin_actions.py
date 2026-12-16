@@ -67,8 +67,12 @@ _ADMIN_MESSAGES = {
     "running_chat": "Wait for this user's active chat to finish before deleting the account",
     "last_admin": "The last administrator cannot be deleted",
 }
+OWN_ACCOUNT_RUNNING_ANALYSIS_MESSAGE = (
+    "One of your analyses is still running. Wait for it to finish, then delete your account."
+)
 _OWN_ACCOUNT_MESSAGES = {
-    "running_analysis": "Stop this analysis and wait for it to finish before deleting your account",
+    # Users have no stop route (only admins do), so don't tell them to stop it.
+    "running_analysis": OWN_ACCOUNT_RUNNING_ANALYSIS_MESSAGE,
     "running_chat": "Wait for your active chat to finish before deleting your account",
     "last_admin": "The last administrator cannot delete their account",
 }
