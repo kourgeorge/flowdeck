@@ -70,6 +70,23 @@ def test_fundamentals_domain_implementation_is_independent_of_facade(monkeypatch
     assert yfinance_fundamentals.get_company_info("TEST")["name"] == "Actual Company"
 
 
+def test_domain_module_respects_facade_cleanup_patch(monkeypatch):
+    from data_layer.vendors import y_finance, yfinance_quotes
+
+    cleaned = []
+    ticker = object()
+
+    monkeypatch.setattr(
+        y_finance,
+        "close_orphaned_price_history_session",
+        lambda value: cleaned.append(value),
+    )
+
+    yfinance_quotes._close_orphaned_price_history_session(ticker)
+
+    assert cleaned == [ticker]
+
+
 from routers.data_api import router as data_router
 from services import data_cache
 from services import watchlist_update_service as service

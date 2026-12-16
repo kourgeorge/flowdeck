@@ -19,6 +19,7 @@ right after such a call.
 from __future__ import annotations
 
 import logging
+import sys
 
 from curl_cffi import requests as curl_requests
 
@@ -56,3 +57,25 @@ def close_orphaned_price_history_session(ticker_obj) -> None:
             session.close()
         except Exception:
             logger.warning("Error closing orphaned PriceHistory session", exc_info=True)
+
+
+def get_yf_session_with_facade_override() -> curl_requests.Session:
+    """Return the legacy facade's session hook when it is monkeypatched."""
+    facade = sys.modules.get(__package__ + ".y_finance")
+    configured = getattr(facade, "get_yf_session", get_yf_session)
+    if configured is not get_yf_session:
+        return configured()
+    return get_yf_session()
+
+
+def close_orphaned_price_history_session_with_facade_override(ticker_obj) -> None:
+    """Delegate cleanup to the legacy facade hook when it is monkeypatched."""
+    facade = sys.modules.get(__package__ + ".y_finance")
+    configured = getattr(
+        facade,
+        "close_orphaned_price_history_session",
+        close_orphaned_price_history_session,
+    )
+    if configured is not close_orphaned_price_history_session:
+        return configured(ticker_obj)
+    return close_orphaned_price_history_session(ticker_obj)

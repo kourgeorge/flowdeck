@@ -5,33 +5,18 @@ import yfinance_setup  # noqa: F401
 import yfinance as yf
 
 from ai_engine.processing.numbers import to_finite_float
-from .yf_session import close_orphaned_price_history_session, get_yf_session
+from .yf_session import (
+    close_orphaned_price_history_session_with_facade_override,
+    get_yf_session_with_facade_override,
+)
 from .yfinance_fundamentals import _is_fund_like
 
-import sys
-
-_ORIGINAL_get_yf_session = get_yf_session
-_ORIGINAL_close_orphaned_price_history_session = close_orphaned_price_history_session
-
-
 def _get_yf_session():
-    facade = sys.modules.get(__package__ + ".y_finance")
-    configured = getattr(facade, "get_yf_session", _ORIGINAL_get_yf_session)
-    if configured is not _ORIGINAL_get_yf_session:
-        return configured()
-    return get_yf_session()
+    return get_yf_session_with_facade_override()
 
 
 def _close_orphaned_price_history_session(ticker_obj):
-    facade = sys.modules.get(__package__ + ".y_finance")
-    configured = getattr(
-        facade,
-        "close_orphaned_price_history_session",
-        _ORIGINAL_close_orphaned_price_history_session,
-    )
-    if configured is not _ORIGINAL_close_orphaned_price_history_session:
-        return configured(ticker_obj)
-    return close_orphaned_price_history_session(ticker_obj)
+    return close_orphaned_price_history_session_with_facade_override(ticker_obj)
 def _to_date(value):
     if value is None:
         return None
