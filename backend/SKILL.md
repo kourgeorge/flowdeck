@@ -182,11 +182,13 @@ own `analysis_run_id`), `is_generating`, `generation_analysis_run_id`, `report_v
 
 `run_comparison` shows what changed since the previous completed run. It is `null` on a first run or while a
 report is generating. Fields: `previous_run_id`, `previous_date` (YYYY-MM-DD), `previous_call`, `current_call`,
-`call_changed`, `score_changes[]` (`report_type`, `name`, `previous`, `current`), `new_reports[]` and
+`call_changed`, `call_unchanged`, `score_changes[]` (`report_type`, `name`, `previous`, `current`), `new_reports[]` and
 `dropped_reports[]` (each `report_type`, `name`). A score missing in either run is not listed. A section in only
-one run goes under `new_reports` / `dropped_reports`, never as a change from 0.
+one run goes under `new_reports` / `dropped_reports`, never as a change from 0. `call_changed` is true only when both runs have a call and they differ;
+`call_unchanged` is true only when both runs have a call and they match. When `current_call` is null (the run
+saved without a call) both are false, so don't read `call_changed: false` as "same call".
 
-Example: `"run_comparison": {"previous_run_id": 41, "previous_date": "2026-12-01", "previous_call": "HOLD", "current_call": "BUY", "call_changed": true, "score_changes": [{"report_type": "fundamentals_report", "name": "Fundamentals", "previous": 5.5, "current": 7.0}], "new_reports": [], "dropped_reports": []}`
+Example: `"run_comparison": {"previous_run_id": 41, "previous_date": "2026-12-01", "previous_call": "HOLD", "current_call": "BUY", "call_changed": true, "call_unchanged": false, "score_changes": [{"report_type": "fundamentals_report", "name": "Fundamentals", "previous": 5.5, "current": 7.0}], "new_reports": [], "dropped_reports": []}`
 
 If the market data provider is down, this answers **503**
 `{"detail": "Market data provider unavailable, try again shortly"}` with `Retry-After: 30` instead of 404: the

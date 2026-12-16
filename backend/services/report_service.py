@@ -317,6 +317,9 @@ def diff_run_reports(
         "current_call": current_call,
         # Only a real flip counts: a run with no call is not "changed to nothing".
         "call_changed": bool(current_call and previous_call and current_call != previous_call),
+        # Separate flag because "not changed" is not "the same": a run saved after the
+        # Research Manager's structured answer failed has no call at all.
+        "call_unchanged": bool(current_call and previous_call and current_call == previous_call),
         "score_changes": score_changes,
         "new_reports": [{"report_type": r, "name": report_display_name(r)} for r in new_reports],
         "dropped_reports": [{"report_type": r, "name": report_display_name(r)} for r in dropped_reports],

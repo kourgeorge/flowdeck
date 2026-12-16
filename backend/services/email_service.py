@@ -310,8 +310,10 @@ def _report_change_lines(changes: Optional[dict]) -> List[str]:
     previous_call, current_call = changes.get("previous_call"), changes.get("current_call")
     if changes.get("call_changed"):
         lines.append(f"Call: {previous_call} → {current_call}")
-    elif previous_call and current_call:
+    elif changes.get("call_unchanged"):
         lines.append(f"Call: {current_call}, same as{since}")
+    elif previous_call and not current_call:
+        lines.append(f"Call: none in this report (was {previous_call}{since})")
     for item in changes.get("score_changes") or []:
         lines.append(f"{item['name']}: {_fmt_score(item['previous'])} → {_fmt_score(item['current'])}")
     for item in changes.get("new_reports") or []:

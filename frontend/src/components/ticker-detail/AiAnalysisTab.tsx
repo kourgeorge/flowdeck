@@ -21,18 +21,26 @@ interface RunComparison {
   previous_call: string | null;
   current_call: string | null;
   call_changed: boolean;
+  call_unchanged: boolean;
   score_changes: { report_type: string; name: string; previous: number; current: number }[];
   new_reports: { report_type: string; name: string }[];
   dropped_reports: { report_type: string; name: string }[];
 }
 
 function RunChanges({ comparison }: { comparison: RunComparison }) {
-  const { previous_call, previous_date, call_changed, score_changes, new_reports, dropped_reports } = comparison;
+  const { previous_call, current_call, previous_date, call_changed, call_unchanged, score_changes, new_reports, dropped_reports } = comparison;
   const since = previous_date ? ` on ${previous_date}` : '';
   return (
     <div className="mt-1 text-xs text-gray-400 space-y-0.5">
-      {previous_call && (
-        <div>{call_changed ? `Was ${previous_call}${since}` : `Same call as${since || ' last run'}`}</div>
+      {/* A run with no call (structured answer failed) must not read as "same call". */}
+      {previous_call && (call_changed || call_unchanged || !current_call) && (
+        <div>
+          {call_changed
+            ? `Was ${previous_call}${since}`
+            : call_unchanged
+              ? `Same call as${since || ' last run'}`
+              : `No call in this run (was ${previous_call}${since})`}
+        </div>
       )}
       {score_changes.map((c) => (
         <div key={c.report_type}>

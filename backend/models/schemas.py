@@ -187,6 +187,7 @@ class RunComparison(BaseModel):
     previous_call: Optional[str] = None
     current_call: Optional[str] = None
     call_changed: bool = False
+    call_unchanged: bool = False  # True only when both runs have a call and it matches
     score_changes: List[RunScoreChange] = []
     new_reports: List[RunSection] = []
     dropped_reports: List[RunSection] = []

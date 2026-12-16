@@ -69,6 +69,32 @@ def test_first_run_has_nothing_to_compare():
     assert ReportService().compare_runs(1, None) is None
 
 
+def test_run_without_call_is_neither_changed_nor_unchanged():
+    # A run saved after the Research Manager's structured answer failed has no call.
+    diff = diff_run_reports(_reports(None, market_report=3), _reports("HOLD", market_report=3))
+    assert diff["current_call"] is None and diff["previous_call"] == "HOLD"
+    assert diff["call_changed"] is False
+    assert diff["call_unchanged"] is False
+
+
+def test_same_call_is_unchanged_and_flip_is_changed():
+    same = diff_run_reports(_reports("HOLD", market_report=3), _reports("HOLD", market_report=3))
+    assert same["call_unchanged"] is True and same["call_changed"] is False
+    flip = diff_run_reports(_reports("BUY", market_report=3), _reports("HOLD", market_report=3))
+    assert flip["call_changed"] is True and flip["call_unchanged"] is False
+
+
+def test_email_for_run_without_call_says_no_call():
+    changes = diff_run_reports(
+        _reports(None, fundamentals_report=4), _reports("HOLD", fundamentals_report=3),
+        previous_date="2026-11-28",
+    )
+    _subject, text, html = email_service._build_report_email_bodies("AAPL", changes=changes)
+    assert "Call: none in this report (was HOLD on 2026-11-28)" in text
+    assert "same as" not in text
+    assert "none in this report" in html
+
+
 # --- previous run lookup against a real (temporary) database ---------------
 
 @pytest.fixture
