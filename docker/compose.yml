@@ -56,7 +56,7 @@ services:
       - AGENTMAIL_SMTP_PASSWORD=${AGENTMAIL_SMTP_PASSWORD:-}
       
       # Application settings
-      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3003,http://localhost:80}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3003,http://localhost:80,http://localhost:3000,http://127.0.0.1:3000}
       - JWT_SECRET=${JWT_SECRET:?Set a strong random JWT_SECRET of at least 32 characters}
       # Public address of the site, used for Google login, PayPal redirects and
       # share/email links. Without it the backend falls back to localhost:3003,
