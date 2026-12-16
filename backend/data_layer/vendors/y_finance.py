@@ -10,13 +10,7 @@ from yfinance.exceptions import YFDataException, YFInvalidPeriodError, YFTickerM
 from ai_engine.processing.numbers import to_finite_float
 from .yf_session import close_orphaned_price_history_session, get_yf_session
 from .quote import QuoteProviderUnavailable, _is_not_found_error
-
-
-class FundamentalsProviderUnavailable(QuoteProviderUnavailable):
-    """Yahoo could not be reached for fundamentals, statements or charts. Kept apart from an
-    empty answer because market.py caches these for 24h: one timeout or rate limit used to be
-    stored as "no fundamentals", and valuation then refused every analysis of that ticker for
-    the rest of the day (T-211). Subclasses the quote error so routers answer the same 503."""
+from .yfinance_fundamentals import FundamentalsProviderUnavailable
 
 
 def _provider_unavailable(what: str, ticker: str, exc: BaseException) -> FundamentalsProviderUnavailable:
@@ -1590,3 +1584,8 @@ def get_financial_charts(ticker: str, freq: str = "annual") -> dict:
         "dividend_sustainability": dividend_sustainability,
         "performance_metrics": performance_metrics,
     }
+
+# Module compatibility hooks: direct domain modules share these exact module attributes.
+from . import yfinance_quotes as _yfinance_quotes  # noqa: E402
+_yfinance_quotes.INDICATOR_DESCRIPTIONS = INDICATOR_DESCRIPTIONS
+_yfinance_quotes.SUPPORTED_INDICATORS = SUPPORTED_INDICATORS

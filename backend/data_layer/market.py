@@ -45,7 +45,7 @@ from data_layer.vendors.interface import (
     get_ticker_data as interface_get_ticker_data,
 )
 from data_layer.vendors.reddit_utils import get_reddit_company_social_online
-from data_layer.vendors.y_finance import (
+from data_layer.vendors.yfinance_fundamentals import (
     get_analyst_recommendations as yf_get_analyst_recommendations,
     get_company_info as yf_get_company_info,
     get_extended_info as yf_get_extended_info,
@@ -53,13 +53,12 @@ from data_layer.vendors.y_finance import (
     get_financial_statements as yf_get_financial_statements,
     get_fund_info as yf_get_fund_info,
     get_fundamentals_core as yf_get_fundamentals_core,
-    get_future_events as yf_get_future_events,
-    get_historical_app_format as yf_get_historical,
     get_insider_transactions_app_format as yf_get_insider_transactions,
-    get_news_app_format as yf_get_news,
     get_company_officers as yf_get_company_officers,
     FundamentalsProviderUnavailable,
 )
+from data_layer.vendors.yfinance_quotes import get_historical_app_format as yf_get_historical
+from data_layer.vendors.yfinance_news_events import get_future_events as yf_get_future_events, get_news_app_format as yf_get_news
 
 logger = logging.getLogger(__name__)
 T = TypeVar("T")

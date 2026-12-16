@@ -14,7 +14,7 @@ from typing import Any, Callable, Dict, List, Optional
 from ai_engine.processing.numbers import to_finite_float
 
 from .quote import _is_not_found_error
-from .y_finance import _provider_unavailable
+from .yfinance_fundamentals import _provider_unavailable
 
 logger = logging.getLogger(__name__)
 

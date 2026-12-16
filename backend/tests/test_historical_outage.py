@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 import pytest
+from data_layer.vendors import yfinance_fundamentals, yfinance_news_events, yfinance_quotes
 import yfinance.cache
 import yfinance.data
 from fastapi import FastAPI
@@ -22,6 +23,37 @@ import routers.data_api as data_api
 from data_layer import market
 from database import Base
 from models.db_models import Subscription, User, WatchlistUpdate
+
+
+def test_yahoo_vendor_domain_import_surface():
+    from data_layer.vendors import y_finance
+
+    assert yfinance_quotes.SUPPORTED_INDICATORS is y_finance.SUPPORTED_INDICATORS
+    assert yfinance_fundamentals.FundamentalsProviderUnavailable is y_finance.FundamentalsProviderUnavailable
+    assert yfinance_news_events.get_future_events is not None
+
+
+def test_domain_module_respects_facade_session_patch(monkeypatch):
+    from data_layer.vendors import y_finance
+
+    sessions = []
+
+    class FakeTicker:
+        def __init__(self, _ticker, session):
+            sessions.append(session)
+
+        @property
+        def info(self):
+            return {"quoteType": "ETF"}
+
+    monkeypatch.setattr(y_finance, "get_yf_session", lambda: None)
+    monkeypatch.setattr(y_finance.yf, "Ticker", FakeTicker)
+
+    yfinance_news_events.get_future_events("spy")
+
+    assert sessions == [None]
+
+
 from routers.data_api import router as data_router
 from services import data_cache
 from services import watchlist_update_service as service

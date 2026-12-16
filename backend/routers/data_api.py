@@ -43,7 +43,7 @@ from routers._public_report import public_reports, viewer_is_admin
 from data_layer.vendors.interface import NewsProviderUnavailable
 from data_layer.vendors.quote import QuoteProviderUnavailable
 from data_layer.vendors.reddit_utils import RedditUnavailable
-from data_layer.vendors.y_finance import SUPPORTED_INDICATORS
+from data_layer.vendors.yfinance_quotes import SUPPORTED_INDICATORS
 from services.share_service import get_share_url
 
 logger = logging.getLogger(__name__)
