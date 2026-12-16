@@ -82,6 +82,9 @@ OPENAPI_TAGS: List[Dict[str, str]] = [
 # and with no cap one logged-out request with thousands of symbols fanned out to
 # thousands of Yahoo calls (T-319).
 TICKER_LIST_MAX = 100
+# Cap on the news batch routes and POST /api/data/reports/batch. They used to keep
+# the first 50 and answer 200, so ticker 51+ was silently missing (T-508).
+BATCH_TICKER_MAX = 50
 
 # The one ticker-symbol rule for /api/analyses/start, subscriptions and the ticker list
 # routes. It used to be copied in each router; if they drift, users could subscribe to
@@ -235,7 +238,7 @@ is insufficient.
 | 403 | Admin access required | `"Admin access required"` |
 | 403 | Signed-in session required (API key used on a session-only route) | `"This action needs a signed-in session. ..."` |
 | 404 | Ticker or resource not found | `"Ticker 'ZZZZ' not found. Check the symbol and try again."` |
-| 422 | Invalid input | `"Invalid ticker symbol: '<SCRIPT>'"` or `"At most 100 tickers per request"` -- the `tickers=` list on `/api/tickers/widgets`, `/api/tickers/event-summaries` and `/api/tickers/events-batch` takes at most 100 symbols after removing blanks and repeats, each matching `""" + TICKER_PATTERN + """` (case-insensitive); send larger lists in chunks of 100. `/api/tickers/widgets` also answers `""" + _QUOTED_WIDGETS_BAD_DATE + """` when `date=` is not a real `YYYY-MM-DD` date |
+| 422 | Invalid input | `"Invalid ticker symbol: '<SCRIPT>'"` or `"At most 100 tickers per request"` -- the `tickers=` list on `/api/tickers/widgets`, `/api/tickers/event-summaries` and `/api/tickers/events-batch` takes at most 100 symbols after removing blanks and repeats, each matching `""" + TICKER_PATTERN + """` (case-insensitive); send larger lists in chunks of 100. `/api/data/news/batch`, `/api/data/news/batch/stream` and `POST /api/data/reports/batch` follow the same rule with a cap of 50 (`"At most 50 tickers per request"`). `/api/tickers/widgets` also answers `""" + _QUOTED_WIDGETS_BAD_DATE + """` when `date=` is not a real `YYYY-MM-DD` date |
 | 429 | Too many tries (password lock or contact form limit); wait `Retry-After` seconds | `""" + _QUOTED_LOGIN_LOCK + """` (wrong passwords on """ + _PASSWORD_LIMITED_LIST + """) or `""" + _QUOTED_CONTACT_LOCK + """` (contact) |
 | 500 | Server-side failure | e.g. analysis pipeline failed to start |
 | 503 | Upstream data source unavailable, so it is **not** a "not found" or "no data"; retry after `Retry-After` seconds. Either the market data provider is down (we could not check the ticker or fetch its data, e.g. fundamentals, financial statements, financial charts, analyst recommendations, insider transactions, company profile, extended info, fund info, company officers, similar tickers, price history from `/api/data/ticker-data/{ticker}` and `/api/data/historical/{ticker}`, technical indicators from `/api/data/indicators/{ticker}`, market movers from `/api/data/market-movers`, the market overview from `/api/data/market-overview` and `/api/data/market-overview/section` when no price at all came back), or every global news source failed (`/api/data/global-news`; a source that answers with no matching articles is still a 200), or Polymarket is down (`/api/polymarket/markets/relevant/{ticker}`, `/markets/trending`, `/market/{market_id}` and `/market/{market_id}/history`; there a 404 still means the market ID is unknown), or SEC EDGAR is down (`/api/data/edgar-filings/{ticker}` and `/api/data/edgar-filing-content/{ticker}`; a ticker that really is not an SEC filer still answers 200 with `error: "Ticker not found in SEC EDGAR"`), or Reddit is down (`/api/data/reddit-company-social/{ticker}`; the Reddit keys are missing or every subreddit failed; subreddits that answer with no posts still give a 200 with empty data) | `"Market data provider unavailable, try again shortly"`, `"Global news is temporarily unavailable, try again shortly"`, `"Polymarket data temporarily unavailable"`, `"SEC EDGAR temporarily unavailable, try again shortly"` or `"Reddit is temporarily unavailable, try again shortly"` |
@@ -364,6 +367,25 @@ TICKER_LIST_RESPONSES: Dict[Union[int, str], Dict[str, Any]] = {
             "application/json": {
                 "examples": {
                     "too_many": {"summary": "Too many tickers", "value": ERR_422_TOO_MANY_TICKERS},
+                    "bad_symbol": {"summary": "Invalid symbol", "value": ERR_422_BAD_TICKER},
+                }
+            }
+        },
+    },
+}
+
+# Same 422s for the /api/data batch routes, with their lower cap of BATCH_TICKER_MAX.
+ERR_422_TOO_MANY_BATCH_TICKERS: Dict[str, Any] = {"detail": f"At most {BATCH_TICKER_MAX} tickers per request"}
+BATCH_TICKER_RESPONSES: Dict[Union[int, str], Dict[str, Any]] = {
+    422: {
+        "description": (
+            f"More than {BATCH_TICKER_MAX} distinct tickers, or a symbol that does not match "
+            f"{TICKER_PATTERN}. Blank items and repeats are dropped before counting."
+        ),
+        "content": {
+            "application/json": {
+                "examples": {
+                    "too_many": {"summary": "Too many tickers", "value": ERR_422_TOO_MANY_BATCH_TICKERS},
                     "bad_symbol": {"summary": "Invalid symbol", "value": ERR_422_BAD_TICKER},
                 }
             }

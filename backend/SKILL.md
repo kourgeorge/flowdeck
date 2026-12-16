@@ -228,8 +228,8 @@ temporary failure, not a filing with no risk factors or no content; retry later.
 | GET | `/api/data/market-overview?range=1d` | Indices, sectors, regions, commodities in one payload. 503 if the market data provider is down |
 | GET | `/api/data/market-overview/section?section=indices` | One section only, paginated. 503 if the market data provider is down |
 | GET | `/api/data/news?ticker=AAPL` | News articles (optional: `lookback_days=7`) |
-| GET | `/api/data/news/batch?tickers=AAPL,MSFT` | Merged, de-duplicated news for up to 50 tickers |
-| GET | `/api/data/news/batch/stream?tickers=AAPL,MSFT` | Same, as an NDJSON progressive stream |
+| GET | `/api/data/news/batch?tickers=AAPL,MSFT` | Merged, de-duplicated news for up to 50 tickers. 422 `"At most 50 tickers per request"` for more, or `"Invalid ticker symbol: '...'"` for a bad symbol |
+| GET | `/api/data/news/batch/stream?tickers=AAPL,MSFT` | Same, as an NDJSON progressive stream. Same 422s, before the stream starts |
 | GET | `/api/data/global-news?curr_date=2026-08-19&lookback_days=7&limit=10` | Macro / world news (**`curr_date` required**, `YYYY-MM-DD`; optional `query`). 422 `"curr_date must be YYYY-MM-DD"` for a malformed date; 503 `"Global news is temporarily unavailable, try again shortly"` with `Retry-After: 30` when every news source fails (no matching articles is still a 200) |
 | GET | `/api/data/insider-transactions/{ticker}?limit=50` | Latest insider transactions |
 | GET | `/api/data/insider-sentiment/{ticker}?curr_date=YYYY-MM-DD` | Unavailable: always returns 503 (no data source configured). Use `insider-transactions` instead |
@@ -250,7 +250,7 @@ temporary failure, not a filing with no risk factors or no content; retry later.
 | GET | `/api/data/edgar-filing-content/{ticker}?form=10-K&limit=1` | Extracted SEC sections (risk factors, MD&A); uses LLM. Same 503 / "Ticker not found in SEC EDGAR" answers. A filing with `download_error` or `extraction_error` and empty sections is a temporary failure, not an empty filing; retry later |
 | GET | `/api/data/reports/{ticker}` | **[Auth]** Latest AI-generated reports with recommendations |
 | GET | `/api/data/reports/{ticker}/dates` | **[Auth]** `{ticker, dates: [...]}` — every date with a report |
-| POST | `/api/data/reports/batch` | **[Auth]** Batch fetch reports for up to 50 tickers |
+| POST | `/api/data/reports/batch` | **[Auth]** Batch fetch reports for up to 50 tickers. Same 422s as `news/batch` |
 
 Example:
 
@@ -282,7 +282,11 @@ curl "https://flowdeck.biz/api/data/news/batch?tickers=AAPL,MSFT,NVDA"
 curl -N "https://flowdeck.biz/api/data/news/batch/stream?tickers=AAPL,MSFT,NVDA"
 ```
 
-Up to **50** tickers. Articles are merged and de-duplicated across tickers, and every article carries a
+Up to **50** distinct tickers. Blank items and repeats are dropped before counting; more than 50 left
+answers **422** `{"detail": "At most 50 tickers per request"}`, and a symbol that does not match
+`[A-Z0-9.^=-]{1,32}` answers **422** `{"detail": "Invalid ticker symbol: '...'"}`. Nothing is dropped
+quietly, so split larger lists into chunks of 50. `POST /api/data/reports/batch` follows the same rule.
+Articles are merged and de-duplicated across tickers, and every article carries a
 `tickers` list telling you which symbols it matched. The `/stream` variant returns
 `application/x-ndjson` — one JSON object per line as each ticker's news lands, so a long fan-out
 delivers partial results immediately.

@@ -21,6 +21,8 @@ from pydantic import BaseModel
 from typing import List, Literal, Optional
 
 from api_docs import (
+    BATCH_TICKER_MAX,
+    BATCH_TICKER_RESPONSES,
     EDGAR_503_RESPONSES,
     ERR_400_REPORT_DATE,
     ERR_503_PROVIDER,
@@ -29,6 +31,7 @@ from api_docs import (
     data_responses,
     edgar_unavailable_error,
     global_news_unavailable_error,
+    is_valid_ticker,
     quote_provider_unavailable_error,
     upstream_unavailable_error,
 )
@@ -68,6 +71,32 @@ reports_router = APIRouter(prefix="/api/data", tags=["Reports"])
 
 def _gateway():
     return get_data_gateway()
+
+
+def _clean_batch_tickers(raw_items) -> List[str]:
+    """Strip, upper-case, drop blanks and repeats, then check symbols and the cap.
+
+    The batch routes used to slice to the first 50 and answer 200, so ticker 51+
+    was missing with no sign (not even the empty entry the docs promise). Same
+    rules as routers/tickers.py:_parse_ticker_list, with a cap of BATCH_TICKER_MAX.
+    """
+    result: List[str] = []
+    seen: set = set()
+    for raw in raw_items:
+        ticker = str(raw if raw is not None else "").strip().upper()
+        if not ticker or ticker in seen:
+            continue
+        if not is_valid_ticker(ticker):
+            # Echo at most 32 chars so a huge junk item can't bloat the error.
+            raise HTTPException(status_code=422, detail=f"Invalid ticker symbol: {ticker[:32]!r}")
+        seen.add(ticker)
+        result.append(ticker)
+        if len(result) > BATCH_TICKER_MAX:
+            raise HTTPException(
+                status_code=422,
+                detail=f"At most {BATCH_TICKER_MAX} tickers per request",
+            )
+    return result
 
 
 def _ticker_not_found_detail(ticker: str) -> str:
@@ -279,17 +308,16 @@ async def data_news(
     "/news/batch",
     summary="News for multiple tickers",
     response_description="Merged, deduped news across all requested tickers; each article carries a 'tickers' list.",
-    responses=data_responses("news_batch", ticker_404=False),
+    responses=data_responses("news_batch", ticker_404=False, extra=BATCH_TICKER_RESPONSES),
 )
 async def data_news_batch(
-    tickers: str = Query(..., description="Comma-separated ticker symbols (max 50)"),
+    tickers: str = Query(..., description="Comma-separated ticker symbols (at most 50 after removing blanks and repeats; each must match [A-Z0-9.^=-]{1,32}, else 422)"),
     lookback_days: int = Query(7, ge=1, le=90, description="Days to look back"),
 ):
     """Get merged, deduped news for multiple tickers in one request. Each article has a 'tickers' list."""
-    raw = [s.strip().upper() for s in tickers.split(",") if s.strip()]
-    if not raw:
+    tickers_list = _clean_batch_tickers(tickers.split(","))
+    if not tickers_list:
         return {"articles": [], "count": 0}
-    tickers_list = raw[:50]
     gw = _gateway()
     return await asyncio.to_thread(
         lambda: gw.get_news_batch(tickers_list, lookback_days=lookback_days)
@@ -317,11 +345,12 @@ async def data_news_batch(
                     ),
                 }
             },
-        }
+        },
+        **BATCH_TICKER_RESPONSES,
     },
 )
 async def data_news_batch_stream(
-    tickers: str = Query(..., description="Comma-separated ticker symbols (max 50)"),
+    tickers: str = Query(..., description="Comma-separated ticker symbols (at most 50 after removing blanks and repeats; each must match [A-Z0-9.^=-]{1,32}, else 422)"),
     lookback_days: int = Query(7, ge=1, le=90, description="Days to look back"),
 ):
     """
@@ -329,7 +358,8 @@ async def data_news_batch_stream(
     Returns newline-delimited JSON (NDJSON) with progressive updates.
     Each line is a JSON object with articles from completed tickers.
     """
-    tickers_list = list(dict.fromkeys(s.strip().upper() for s in tickers.split(",") if s.strip()))[:50]
+    # Checked before the stream starts, so a bad list is a real 422, not a 200 stream.
+    tickers_list = _clean_batch_tickers(tickers.split(","))
 
     async def news_stream():
         gw = _gateway()
@@ -1067,14 +1097,14 @@ async def data_reports_ticker_dates(
     "/reports/batch",
     summary="Reports for multiple tickers",
     response_description="Latest reports for each requested ticker, keyed by ticker.",
-    responses=data_responses("reports_batch", ticker_404=False, auth=True),
+    responses=data_responses("reports_batch", ticker_404=False, auth=True, extra=BATCH_TICKER_RESPONSES),
 )
 async def data_reports_batch(
     body: ReportsBatchBody,
     current_user=Depends(get_current_user),
 ):
     """Get latest reports for multiple tickers. Requires authentication. Body: { \"tickers\": [\"AAPL\", \"MSFT\", ...] }. Returns tickers -> { report_date, reports }."""
-    tickers = [str(t).upper() for t in (body.tickers or []) if t][:50]
+    tickers = _clean_batch_tickers(body.tickers or [])
     gw = _gateway()
     result = {}
     for t in tickers:
