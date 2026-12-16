@@ -449,7 +449,7 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
   // load must never read as "no new filings".
   const filingsAfterReport = canHaveSecFilings && !isLoadingEdgar && !edgarOutage && !edgarFilingsError
     && !stockData?.is_generating
-    ? filingsAfter(edgarFilings?.filings, activeAnalysisDateKey)
+    ? filingsAfter(edgarFilings?.filings, activeAnalysisDateKey, edgarFilings?.truncated_forms)
     : null;
   const activeInvestmentPlanReport = selectedRunId != null
     ? historicalReportsData?.investment_plan

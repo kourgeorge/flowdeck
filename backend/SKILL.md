@@ -209,6 +209,9 @@ The SEC EDGAR routes (`/api/data/edgar-filings/{ticker}` and `/api/data/edgar-fi
 **503** `{"detail": "SEC EDGAR temporarily unavailable, try again shortly"}` with `Retry-After: 30` when sec.gov
 is down; wait and retry. An unknown symbol still gets the usual **404**. A real, quoted symbol whose company
 does not file with the SEC answers **200** with `"error": "Ticker not found in SEC EDGAR"`.
+`/api/data/edgar-filings/{ticker}` lists only the newest 20 6-K filings. When a company has more, the answer
+has `"truncated_forms": {"6-K": "<oldest kept filing_date>"}`: older 6-Ks exist but are left out, so do not
+read the list as every filing since a date on or before that one. The key is left out when nothing was cut.
 On `/api/data/edgar-filing-content/{ticker}`, one filing in a **200** answer can carry
 `"download_error": "Filing document could not be downloaded right now; try again later"` (its document could not
 be fetched from sec.gov) or `"extraction_error": "Section extraction failed; try again later"` (the LLM section

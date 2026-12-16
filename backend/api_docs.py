@@ -458,6 +458,36 @@ ERR_504_SECTION: Dict[str, Any] = {
 # Hand-written 200 examples for cases a real capture rarely hits. They sit here, not in
 # the generated api_docs_examples.py, so a re-capture doesn't wipe them out.
 EXTRA_200_EXAMPLES: Dict[str, Dict[str, Dict[str, Any]]] = {
+    # Since T-503 the list says when a capped form was cut, so "N filings since
+    # date X" on a heavy 6-K filer is not read as exact when it is really the cap.
+    "edgar_filings": {
+        "truncated": {
+            "summary": "6-K list cut at its cap",
+            "description": (
+                "Only the newest 20 6-K filings are listed. When a company has more, the "
+                "answer has `truncated_forms`, mapping each cut form to the filing date of "
+                "the oldest one kept. Older filings of that form exist but are not in the "
+                "list, so do not count the list as every filing since a date on or before "
+                "that one. `truncated_forms` is left out when nothing was cut."
+            ),
+            "value": {
+                "cik": "0001046179",
+                "company_name": "TAIWAN SEMICONDUCTOR MANUFACTURING CO LTD",
+                "filings": [
+                    {
+                        "form": "6-K",
+                        "filing_date": "2026-12-10",
+                        "accession_number": "0001046179-26-000120",
+                        "url": "https://www.sec.gov/Archives/edgar/data/1046179/000104617926000120/a6k.htm",
+                        "description": "6-K filed 2026-12-10",
+                    }
+                ],
+                "error": None,
+                "unavailable": False,
+                "truncated_forms": {"6-K": "2026-09-15"},
+            },
+        },
+    },
     # Since T-202 a filing whose LLM section extraction failed comes back with empty
     # sections plus extraction_error, and is not cached. Callers must not read the
     # empty sections as "this filing has no risk factors".

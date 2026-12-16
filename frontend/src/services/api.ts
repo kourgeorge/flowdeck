@@ -1019,6 +1019,9 @@ export const tickerApi = {
       description: string;
     }>;
     error: string | null;
+    /** Only present when a capped form (6-K) had more filings than were listed:
+     *  form -> filing date of the oldest one kept. */
+    truncated_forms?: Record<string, string>;
   }> => {
     const response = await getCachedRequest(
       `edgar-filings:${ticker.toUpperCase()}`,

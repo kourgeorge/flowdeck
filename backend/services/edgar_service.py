@@ -599,6 +599,8 @@ Filing text:
                 "filings": [{"form", "filing_date", "accession_number", "url", "description"}],
                 "error": str | None,  # set on partial failure (e.g. ticker not in EDGAR)
                 "unavailable": bool,  # True when sec.gov could not be reached (retry later)
+                "truncated_forms": {form: oldest kept filing_date},  # only present when a
+                    # capped form (6-K) had more filings than its cap; absent otherwise
             }
         """
         ticker_upper = ticker.upper().strip()
@@ -653,20 +655,29 @@ Filing text:
         # SEC returns `recent` newest-first, so per-form counting keeps the newest N.
         seen: set = set()
         per_form_count: Dict[str, int] = {}
+        oldest_kept: Dict[str, str] = {}
+        truncated: Dict[str, str] = {}
         for i in range(n):
             form = (forms[i] or "").strip()
             if form not in FILING_FORMS:
                 continue
-            cap = FORM_LIST_CAPS.get(form)
-            if cap is not None and per_form_count.get(form, 0) >= cap:
-                continue
             acc = (accession_numbers[i] or "").strip()
             if not acc or acc in seen:
+                continue
+            cap = FORM_LIST_CAPS.get(form)
+            if cap is not None and per_form_count.get(form, 0) >= cap:
+                # Without this, a caller counting "filings since date X" on a heavy
+                # 6-K filer (TSMC: 26+ in six months) reads the cap as the real count
+                # (T-503). Record the oldest kept date so it can tell when the cut
+                # filings might fall after its date and say "20+" instead.
+                truncated[form] = oldest_kept.get(form, "")
                 continue
             seen.add(acc)
             per_form_count[form] = per_form_count.get(form, 0) + 1
             filing_date = (filing_dates[i] or "").strip()
             primary_doc = (primary_docs[i] or "").strip()
+            if filing_date and (form not in oldest_kept or filing_date < oldest_kept[form]):
+                oldest_kept[form] = filing_date
             # Direct link to primary document: Archives/edgar/data/{cik}/{accession_no_dashes}/{primaryDoc}
             acc_no_dashes = acc.replace("-", "")
             cik_int = str(int(cik))  # no leading zeros in path
@@ -681,6 +692,8 @@ Filing text:
             })
         # Sort by filing_date descending (most recent first)
         result["filings"].sort(key=lambda x: x["filing_date"], reverse=True)
+        if truncated:
+            result["truncated_forms"] = truncated
         return result
 
     def get_filing_content(

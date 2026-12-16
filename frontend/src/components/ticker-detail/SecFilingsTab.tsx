@@ -20,6 +20,12 @@ export default function SecFilingsTab({ isLoading, error, filings, onSelectFilin
   const afterByAccession = new Map(
     (filingsAfterReport ?? []).filter((f) => f.accessionNumber).map((f) => [f.accessionNumber as string, f]),
   );
+  // The backend cuts heavy 6-K filers at the newest 20 and says so in truncated_forms
+  // (T-503); without this note the list reads as every 6-K the company filed.
+  const cutNotes = Object.keys(filings?.truncated_forms ?? {}).map((form) => {
+    const kept = (filings?.filings ?? []).filter((f: any) => f.form === form).length;
+    return `Only the newest ${kept} ${form} filings are listed.`;
+  });
 
   return (
       <div className="bg-gray-800 rounded-lg border border-gray-700 p-4">
@@ -68,6 +74,9 @@ export default function SecFilingsTab({ isLoading, error, filings, onSelectFilin
                 ))}
               </tbody>
             </table>
+            {cutNotes.map((note) => (
+              <p key={note} className="mt-3 text-xs text-gray-400">{note}</p>
+            ))}
           </div>
         ) : (
           <p className="text-gray-400 text-sm">No SEC filings found for this symbol.</p>
