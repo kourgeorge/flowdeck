@@ -270,7 +270,8 @@ JWT_SECRET=...  # Generate with: openssl rand -hex 32
 
 # Required in production: the public address of your website.
 # Used for Google login and PayPal redirects and for share and email links.
-# If unset it defaults to http://localhost:3003, so users land on localhost.
+# If unset, Docker uses http://localhost:3000, so users land on localhost.
+# (A backend run outside Docker falls back to http://localhost:3003.)
 FRONTEND_URL=https://your-domain
 ```
 
