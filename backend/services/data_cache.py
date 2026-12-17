@@ -532,24 +532,30 @@ def get_cached_batch(
             key: _begin_inflight(key) for key in missing
         }
 
-        leaders_to_fetch: List[str] = []
-        for key, (call, is_leader) in inflight_by_key.items():
-            if not is_leader:
-                continue
+        # Every key we lead stays in `held` until it is resolved. If anything
+        # below raises (e.g. SQLite "database is locked" on the re-read, or the
+        # batch fetch itself), each held key must be released; otherwise the
+        # next request for it waits the full follower timeout and gets nothing.
+        held: Dict[str, _InflightCall[Any]] = {
+            key: call for key, (call, is_leader) in inflight_by_key.items() if is_leader
+        }
+        try:
+            leaders_to_fetch: List[str] = []
+            for key, call in list(held.items()):
+                cached = store.get(key)
+                if cached is not None:
+                    result[key] = cached
+                    del held[key]
+                    _finish_inflight_success(key, call, cached, from_cache=True)
+                else:
+                    leaders_to_fetch.append(key)
 
-            cached = store.get(key)
-            if cached is not None:
-                result[key] = cached
-                _finish_inflight_success(key, call, cached, from_cache=True)
-            else:
-                leaders_to_fetch.append(key)
-
-        if leaders_to_fetch:
-            try:
+            if leaders_to_fetch:
                 fetched = batch_fetch_fn(leaders_to_fetch)
                 for key in leaders_to_fetch:
-                    call, _ = inflight_by_key[key]
+                    call = held[key]
                     if key not in fetched:
+                        del held[key]
                         _finish_inflight_success(key, call, _MISSING, from_cache=False)
                         continue
 
@@ -557,12 +563,12 @@ def get_cached_batch(
                     result[key] = value
                     if value is not None:
                         store.set(key, value, ttl_by_key[key])
+                    del held[key]
                     _finish_inflight_success(key, call, value, from_cache=False)
-            except BaseException as exc:
-                for key in leaders_to_fetch:
-                    call, _ = inflight_by_key[key]
-                    _finish_inflight_error(key, call, exc)
-                raise
+        except BaseException as exc:
+            for key, call in held.items():
+                _finish_inflight_error(key, call, exc)
+            raise
 
         for key, (call, is_leader) in inflight_by_key.items():
             if is_leader:
