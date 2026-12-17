@@ -3,9 +3,6 @@
 import asyncio
 import logging
 import os
-import signal
-import threading
-import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
@@ -178,52 +175,25 @@ async def lifespan(app: FastAPI):
             if scheduler is None:
                 from apscheduler.schedulers.background import BackgroundScheduler
                 scheduler = BackgroundScheduler()
-            # Hard timeout (seconds) for each cache refresh job.  Movers regularly
-            # takes 45–95 s; give it a generous 4-minute ceiling so it can never
-            # hold the APScheduler slot across a full 5-minute interval cycle.
+            # Time limit (seconds) for each cache refresh job. Movers regularly
+            # takes 45-95 s; 4 minutes keeps a slow run from spanning a full
+            # 5-minute interval while still letting it finish normally.
             _REFRESH_TIMEOUT = int(os.environ.get("MARKET_CACHE_REFRESH_TIMEOUT", "240"))
 
             def _run_refresh(fn: str) -> None:
-                started_at = time.monotonic()
+                from data_layer import get_data_gateway
+                from services.cache_refresh import run_refresh_with_timeout
 
-                def _timeout_handler(signum, frame):
-                    raise TimeoutError(f"Market cache refresh '{fn}' exceeded {_REFRESH_TIMEOUT}s timeout")
-
-                # SIGALRM is Unix-only and only works on the main thread
-                use_alarm = (
-                    hasattr(signal, "SIGALRM")
-                    and threading.current_thread() is threading.main_thread()
-                )
-                if use_alarm:
-                    old_handler = signal.signal(signal.SIGALRM, _timeout_handler)
-                    signal.alarm(_REFRESH_TIMEOUT)
                 try:
-                    from data_layer import get_data_gateway
                     gateway = get_data_gateway()
-                    refresh_fn = getattr(gateway, fn, None)
-                    if refresh_fn is None:
-                        logger.warning("Market cache refresh skipped: gateway has no %s", fn)
-                        return
-                    logger.info("Starting market cache refresh: %s", fn)
-                    refresh_fn()
-                    logger.info(
-                        "Completed market cache refresh: %s in %.2fs",
-                        fn,
-                        time.monotonic() - started_at,
-                    )
-                except TimeoutError:
-                    logger.error(
-                        "Market cache refresh (%s) killed after %ss timeout (elapsed: %.1fs)",
-                        fn,
-                        _REFRESH_TIMEOUT,
-                        time.monotonic() - started_at,
-                    )
                 except Exception:
-                    logger.exception("Market cache refresh (%s) failed", fn)
-                finally:
-                    if use_alarm:
-                        signal.alarm(0)
-                        signal.signal(signal.SIGALRM, old_handler)
+                    logger.exception("Market cache refresh (%s) failed: no data gateway", fn)
+                    return
+                refresh_fn = getattr(gateway, fn, None)
+                if refresh_fn is None:
+                    logger.warning("Market cache refresh skipped: gateway has no %s", fn)
+                    return
+                run_refresh_with_timeout(fn, refresh_fn, _REFRESH_TIMEOUT)
 
             refresh_base = datetime.now()
             _JOB_KWARGS = dict(
