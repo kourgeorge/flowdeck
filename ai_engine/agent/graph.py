@@ -843,8 +843,9 @@ def _invoke_llm_with_streaming(
             llm_to_stream = llm.bind_tools(tools) if tools else llm
         except NotImplementedError:
             llm_to_stream = llm
+        content_parts: List[str] = []
+        saw_tool_call_chunks = False
         try:
-            content_parts: List[str] = []
             merged = AIMessageChunk(content="")
             # The usage chunk (sent last when stream_usage=True) is kept on its own so a
             # failed chunk merge below cannot silently drop the turn's token counts.
@@ -854,6 +855,8 @@ def _invoke_llm_with_streaming(
                 if delta:
                     token_queue.put(("token", delta))
                     content_parts.append(delta)
+                if getattr(chunk, "tool_call_chunks", None):
+                    saw_tool_call_chunks = True
                 if getattr(chunk, "usage_metadata", None):
                     usage_chunk = chunk
                 try:
@@ -884,6 +887,13 @@ def _invoke_llm_with_streaming(
             return result
         except Exception as exc:
             if isinstance(exc, LLMBudgetExceeded):
+                raise
+            if content_parts or saw_tool_call_chunks:
+                # The browser already shows the streamed pieces and the done event
+                # does not replace them, so a fresh invoke answer would be appended
+                # after the partial one ("Apple beat Apple beat estimates."). Fail
+                # the turn instead; the turn service releases the hold.
+                logger.warning("LLM stream failed after output was sent; failing the turn: %s", exc)
                 raise
             logger.warning("LLM stream failed, using invoke fallback: %s", exc)
             if tools:
