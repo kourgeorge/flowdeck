@@ -1,5 +1,6 @@
 """JWT authentication utilities."""
 
+import logging
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -10,11 +11,14 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 import jwt
 from jwt import PyJWTError
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from database import get_db
 from models.db_models import User
 from utils.time_utils import as_utc
+
+logger = logging.getLogger(__name__)
 
 # Secret for JWT signing. In production, use a strong env var.
 JWT_SECRET = os.environ.get("JWT_SECRET", "").strip()
@@ -115,6 +119,31 @@ def token_issued_after_password_change(user: User, token: str) -> bool:
     return iat + PASSWORD_CHANGE_CLOCK_SLACK_SECONDS >= as_utc(changed_at).timestamp()
 
 
+# last_used_at is only shown to people as "last used"; minute precision is
+# plenty, and skipping the write keeps most API-key requests read-only.
+LAST_USED_WRITE_INTERVAL = timedelta(seconds=60)
+
+
+def _touch_last_used(db: Session, api_key) -> None:
+    """Save api_key.last_used_at, at most once a minute, never failing the request.
+
+    The commit takes SQLite's write lock. When an analysis or brief holds that
+    lock past busy_timeout (5 s) the commit raises, and that used to turn a
+    valid API-key request into a 500 over a timestamp.
+    """
+    now = datetime.utcnow()
+    last = api_key.last_used_at
+    if last is not None and now - last < LAST_USED_WRITE_INTERVAL:
+        return
+    key_id = api_key.id  # read now: after a rollback the row is expired
+    api_key.last_used_at = now
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.warning("Could not save last_used_at for API key %s", key_id, exc_info=True)
+
+
 def get_current_user_optional(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(http_bearer),
     db: Session = Depends(get_db),
@@ -146,10 +175,8 @@ def get_current_user_optional(
         user = db.query(User).filter(User.id == api_key.user_id).first()
         if not user or not api_key.user_subject or api_key.user_subject != user.auth_subject:
             return None
-        # Update last_used_at
-        api_key.last_used_at = datetime.utcnow()
-        db.commit()
-        
+        _touch_last_used(db, api_key)
+
         # Return the user associated with this API key
         return user
     
