@@ -47,7 +47,10 @@ class PortfolioRiskProfile:
         self.volatility_metrics: Dict[str, float] = {}
         self.beta_analysis: Dict[str, Any] = {}
         self.risk_warnings: List[str] = []
-        self.risk_score: float = 0.0  # 0-100 scale
+        # None when too few parts were measured (see calculate_risk_score).
+        self.risk_score: Optional[float] = None
+        self.risk_score_parts: List[str] = []
+        self.risk_score_max: Optional[float] = None
         # Tickers whose sector could not be found; left out of sector exposure,
         # sector scoring and clusters.
         self.sector_unknown: List[str] = []
@@ -64,6 +67,8 @@ class PortfolioRiskProfile:
             "beta_analysis": self.beta_analysis,
             "risk_warnings": self.risk_warnings,
             "risk_score": self.risk_score,
+            "risk_score_parts": self.risk_score_parts,
+            "risk_score_max": self.risk_score_max,
             "sector_unknown": self.sector_unknown,
             "sector_analysis_available": self.sector_analysis_available,
         }
@@ -81,6 +86,17 @@ _NO_SECTOR_VALUES = {"", "unknown", "n/a", "na", "none", "null", "-", "—"}
 _MAX_UNKNOWN_SHARE = 0.5
 _MAX_UNKNOWN_SECTOR_SHARE = _MAX_UNKNOWN_SHARE
 _MAX_UNKNOWN_BETA_SHARE = _MAX_UNKNOWN_SHARE
+
+# Parts of the overall risk score and the most points each can add (in print order).
+# Position count is known whenever there are tickers, so on its own it would turn
+# "nothing else measured" into a confident-looking score; at least two are needed.
+RISK_SCORE_PART_MAX: Dict[str, int] = {
+    "sector": 30,
+    "concentration": 25,
+    "beta": 25,
+    "positions": 20,
+}
+_MIN_RISK_SCORE_PARTS = 2
 
 
 def _clean_sector(value: Any) -> Optional[str]:
@@ -420,15 +436,23 @@ def generate_risk_warnings(
     return warnings
 
 
-def calculate_risk_score(profile: PortfolioRiskProfile) -> float:
+def calculate_risk_score(profile: PortfolioRiskProfile) -> Optional[float]:
     """
-    Calculate overall risk score (0-100, higher = riskier).
-    Combines multiple risk factors.
+    Overall risk score (higher = riskier) from the parts that were measured.
+
+    Each part only adds points, so a part with no data silently counted as "no
+    risk": with nothing measured the report showed 0/100, the best possible score.
+    Now a part counts only when it was measured; with fewer than
+    _MIN_RISK_SCORE_PARTS measured the score is None. The parts used and the most
+    they can add up to are stored on the profile (risk_score_parts /
+    risk_score_max), because without position sizes the score can never reach 100.
     """
     score = 0.0
-    
+    parts: List[str] = []
+
     # Sector concentration (0-30 points)
     if profile.sector_exposure:
+        parts.append("sector")
         max_sector_pct = max(profile.sector_exposure.values())
         if max_sector_pct > 50:
             score += 30
@@ -436,22 +460,23 @@ def calculate_risk_score(profile: PortfolioRiskProfile) -> float:
             score += 20
         elif max_sector_pct > 30:
             score += 10
-    
+
     # Position concentration (0-25 points)
     conc = profile.concentration_risk
     top_3 = conc.get("top_3_concentration")
-    if top_3 is None:
-        pass  # no position sizes: nothing to score
-    elif top_3 > 60:
-        score += 25
-    elif top_3 > 50:
-        score += 15
-    elif top_3 > 40:
-        score += 8
-    
+    if top_3 is not None:
+        parts.append("concentration")
+        if top_3 > 60:
+            score += 25
+        elif top_3 > 50:
+            score += 15
+        elif top_3 > 40:
+            score += 8
+
     # Beta risk (0-25 points)
     beta = profile.beta_analysis.get("portfolio_beta")
     if beta is not None:
+        parts.append("beta")
         if beta > 1.5:
             score += 25
         elif beta > 1.3:
@@ -460,17 +485,25 @@ def calculate_risk_score(profile: PortfolioRiskProfile) -> float:
             score += 8
         elif beta < 0.6:
             score += 10  # Low beta also a risk (opportunity cost)
-    
+
     # Diversification (0-20 points)
-    total_positions = conc.get("total_positions", 0)
-    if total_positions < 5:
-        score += 20
-    elif total_positions < 10:
-        score += 10
-    elif total_positions > 40:
-        score += 5  # Over-diversification
-    
-    return min(100.0, round(score, 1))
+    total_positions = conc.get("total_positions") or 0
+    if total_positions > 0:
+        parts.append("positions")
+        if total_positions < 5:
+            score += 20
+        elif total_positions < 10:
+            score += 10
+        elif total_positions > 40:
+            score += 5  # Over-diversification
+
+    if len(parts) < _MIN_RISK_SCORE_PARTS:
+        profile.risk_score_parts = []
+        profile.risk_score_max = None
+        return None
+    profile.risk_score_parts = parts
+    profile.risk_score_max = float(sum(RISK_SCORE_PART_MAX[p] for p in parts))
+    return round(score, 1)
 
 
 def analyze_portfolio_risk(
@@ -500,7 +533,7 @@ def analyze_portfolio_risk(
     profile.risk_score = calculate_risk_score(profile)
     
     logger.info(
-        "Portfolio risk analysis complete | risk_score=%.1f | warnings=%d",
+        "Portfolio risk analysis complete | risk_score=%s | warnings=%d",
         profile.risk_score,
         len(profile.risk_warnings),
     )

@@ -38,6 +38,7 @@ from .prompts import (
     PORTFOLIO_QUESTIONS_INTRO_SYSTEM,
     PORTFOLIO_QUESTIONS_INTRO_USER,
     format_position_concentration,
+    format_risk_score,
 )
 from .source_quality import apply_reliability_to_evidence
 from .state import Claim, ResearchState
@@ -535,8 +536,8 @@ async def analyze_portfolio_risk_node(state: ResearchState, config: RunnableConf
     questions_dict = [q.to_dict() for q in questions]
     
     logger.info(
-        "Step: analyze_portfolio_risk — done | risk_score=%.1f | questions=%d",
-        risk_profile_dict.get("risk_score", 0),
+        "Step: analyze_portfolio_risk — done | risk_score=%s | questions=%d",
+        risk_profile_dict.get("risk_score"),
         len(questions_dict),
     )
     
@@ -584,11 +585,10 @@ async def deliver(state: ResearchState, config: RunnableConfig) -> Dict[str, Any
     risk_section_html = ""
     if risk_profile:
         risk_warnings = risk_profile.get("risk_warnings", [])
-        risk_score = risk_profile.get("risk_score", 0)
         sector_exposure = risk_profile.get("sector_exposure", {})
-        
+
         risk_section = f"\n\n## Portfolio Risk Profile\n\n"
-        risk_section += f"**Risk Score:** {risk_score:.0f}/100\n\n"
+        risk_section += f"**Risk Score:** {format_risk_score(risk_profile)}\n\n"
         risk_section += (
             "**Position concentration:** "
             f"{format_position_concentration(risk_profile.get('concentration_risk', {}))}\n\n"

@@ -129,7 +129,7 @@ Be direct and specific. Use numbers. Avoid jargon."""
 RISK_PROFILE_SUMMARY_USER = """Portfolio: {tickers}
 
 Risk Metrics:
-- Risk Score: {risk_score}/100
+- Risk Score: {risk_score}
 - Sector Exposure: {sector_exposure}
 - Position concentration: {position_concentration}
 - Portfolio beta: {portfolio_beta}
@@ -172,12 +172,50 @@ def format_position_concentration(concentration_risk: dict) -> str:
         return "not available (no position sizes)"
     return f"top 3 positions = {top_3:.1f}% of portfolio"
 
+
+# Plain names for the risk score parts, in the order they are listed.
+_RISK_SCORE_PART_LABELS = {
+    "sector": "sector",
+    "beta": "beta",
+    "concentration": "position sizes",
+    "positions": "number of positions",
+}
+
+
+def _join_plain(items: list) -> str:
+    if len(items) <= 1:
+        return "".join(items)
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def format_risk_score(risk_profile: dict) -> str:
+    """Value for {risk_score} in the prompts and the report's "Risk Score" line.
+
+    "out of 100" overstated the score: without position sizes it can't pass 75,
+    and with nothing measured it read 0/100, the best possible. So the line names
+    the parts used and their real maximum, or says the score is not available.
+    """
+    risk_profile = risk_profile or {}
+    score = risk_profile.get("risk_score")
+    parts = risk_profile.get("risk_score_parts") or []
+    if score is None:
+        missing = [
+            label for key, label in _RISK_SCORE_PART_LABELS.items()
+            if key not in parts and key != "positions"
+        ]
+        return f"not available ({_join_plain(missing)} missing)"
+    labels = [_RISK_SCORE_PART_LABELS.get(p, p) for p in parts]
+    return (
+        f"{score:.0f} out of a possible {risk_profile.get('risk_score_max') or 0:.0f} "
+        f"(based on: {', '.join(labels)})"
+    )
+
 PORTFOLIO_QUESTIONS_INTRO_SYSTEM = """You are a portfolio advisor who asks tough questions. Given the critical questions about a portfolio, write a brief introduction that frames why these questions matter.
 
 Be direct and slightly provocative. Make the investor think. 2-3 sentences max."""
 
 PORTFOLIO_QUESTIONS_INTRO_USER = """Portfolio: {tickers}
-Risk Score: {risk_score}/100
+Risk Score: {risk_score}
 
 Critical Questions:
 {questions_list}

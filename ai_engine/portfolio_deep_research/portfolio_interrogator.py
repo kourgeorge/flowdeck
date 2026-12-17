@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -259,17 +259,25 @@ def generate_macro_questions(
 
 def generate_behavioral_questions(
     tickers: List[str],
-    risk_score: float,
+    risk_score: Optional[float],
+    risk_score_max: Optional[float] = None,
 ) -> List[PortfolioQuestion]:
-    """Generate questions about investor behavior and psychology."""
+    """Generate questions about investor behavior and psychology.
+
+    No risk score (too few parts measured) means no score-based question: it
+    used to read a "nothing measured" 0 as a calm, low-risk portfolio.
+    """
     questions = []
-    
+    if risk_score is None:
+        return questions
+    out_of = f"out of a possible {risk_score_max:.0f}" if risk_score_max else "/100"
+
     if risk_score > 60:
         questions.append(PortfolioQuestion(
             question="Have you stress-tested your emotional response to a 30% drawdown?",
             category="behavioral",
             urgency="high",
-            context=f"Your portfolio risk score is {risk_score:.0f}/100 (high risk). "
+            context=f"Your portfolio risk score is {risk_score:.0f} {out_of} (high risk). "
                     f"In a market correction, you could experience significant losses. "
                     f"Many investors panic-sell at the bottom, locking in losses.",
             suggested_action="Write down your plan for a 20-30% drawdown NOW, before it happens. "
@@ -297,7 +305,8 @@ def generate_portfolio_questions(
     concentration_risk = risk_profile_dict.get("concentration_risk", {})
     beta_analysis = risk_profile_dict.get("beta_analysis", {})
     correlation_clusters = risk_profile_dict.get("correlation_clusters", [])
-    risk_score = risk_profile_dict.get("risk_score", 0.0)
+    risk_score = risk_profile_dict.get("risk_score")
+    risk_score_max = risk_profile_dict.get("risk_score_max")
     
     # Generate questions from each category
     questions.extend(generate_sector_concentration_questions(sector_exposure, tickers))
@@ -305,7 +314,7 @@ def generate_portfolio_questions(
     questions.extend(generate_beta_questions(beta_analysis, tickers))
     questions.extend(generate_correlation_questions(correlation_clusters, sector_exposure))
     questions.extend(generate_macro_questions(tickers, sector_exposure, beta_analysis))
-    questions.extend(generate_behavioral_questions(tickers, risk_score))
+    questions.extend(generate_behavioral_questions(tickers, risk_score, risk_score_max))
     
     # Sort by urgency (high -> medium -> low)
     urgency_order = {"high": 0, "medium": 1, "low": 2}

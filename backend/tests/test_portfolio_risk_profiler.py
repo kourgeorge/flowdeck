@@ -27,8 +27,8 @@ def test_all_sectors_missing_is_not_scored(monkeypatch):
     assert profile.correlation_clusters == []
     assert profile.sector_unknown == TEN
     assert profile.sector_analysis_available is False
-    # 10 equal positions: top 3 = 30%, no beta, 10 positions -> nothing scores.
-    assert profile.risk_score == 0.0
+    # Only the position count is known: too little for an overall score.
+    assert profile.risk_score is None
     text = " ".join(profile.risk_warnings)
     assert "not available" in text and "sector unknown" in text
     assert "move together" not in text
@@ -97,8 +97,8 @@ def test_one_beta_of_ten_gives_no_portfolio_beta(monkeypatch):
     assert beta["beta_known"] == ["TSLA"]
     assert beta["beta_unknown"] == DEFENSIVE[1:]
     assert not any("beta" in w.lower() for w in profile.risk_warnings)
-    # Sector, concentration and size all score 0 here, so any points would be beta's.
-    assert profile.risk_score == 0.0
+    # No sector, beta or position sizes: no overall score at all.
+    assert profile.risk_score is None
     assert pi.generate_beta_questions(beta, DEFENSIVE) == []
 
     line = format_portfolio_beta(beta)
@@ -156,8 +156,8 @@ def test_no_weights_gives_no_concentration(monkeypatch):
     assert conc["total_positions"] == 4
     assert conc["concentration_available"] is False
     assert not any("Top 3 positions" in w for w in profile.risk_warnings)
-    # Only the "fewer than 5 positions" points (20) remain; concentration adds 0.
-    assert profile.risk_score == 20.0
+    # Only the position count is known, so there is no overall score.
+    assert profile.risk_score is None
     assert any("only 4 positions" in w for w in profile.risk_warnings)
 
     questions = pi.generate_concentration_questions(conc, list("ABCD"))
@@ -193,3 +193,50 @@ def test_prompt_says_concentration_not_available():
         risk_warnings="",
     )
     assert "Position concentration: not available (no position sizes)" in text
+
+
+# --- Overall risk score: refuse when its parts weren't measured ---
+
+from ai_engine.portfolio_deep_research.prompts import (
+    PORTFOLIO_QUESTIONS_INTRO_USER, format_risk_score,
+)
+
+
+def test_nothing_measured_gives_no_risk_score(monkeypatch):
+    # It used to read 0/100, the best possible score, with nothing measured.
+    _patch(monkeypatch)
+    profile = prp.analyze_portfolio_risk(TEN, {})
+    data = profile.to_dict()
+
+    assert data["risk_score"] is None
+    assert data["risk_score_parts"] == []
+    assert data["risk_score_max"] is None
+    line = format_risk_score(data)
+    assert line == "not available (sector, beta and position sizes missing)"
+    assert "Risk Score: not available" in PORTFOLIO_QUESTIONS_INTRO_USER.format(
+        tickers="", risk_score=line, questions_list="",
+    )
+    assert pi.generate_behavioral_questions(TEN, None) == []
+    questions = pi.generate_portfolio_questions(TEN, data)
+    assert not any(q.category == "behavioral" for q in questions)
+
+
+def test_sector_and_beta_score_out_of_their_real_max(monkeypatch):
+    # No position sizes, so the score can't reach 100 and must not say "/100".
+    _patch(monkeypatch, {"A": "Technology", "B": "Technology", "C": "Energy", "D": "Utilities"},
+           beta=1.4)
+    profile = prp.analyze_portfolio_risk(list("ABCD"), {})
+
+    # Sector 50% (+20), beta 1.4 (+15), 4 positions (+20).
+    assert profile.risk_score == 55.0
+    assert profile.risk_score_parts == ["sector", "beta", "positions"]
+    assert profile.risk_score_max == 75.0
+    line = format_risk_score(profile.to_dict())
+    assert line == "55 out of a possible 75 (based on: sector, beta, number of positions)"
+    assert "/100" not in line
+
+
+def test_high_score_question_names_the_real_max():
+    questions = pi.generate_behavioral_questions(list("ABCD"), 65.0, 75.0)
+    assert len(questions) == 1
+    assert "65 out of a possible 75" in questions[0].context
