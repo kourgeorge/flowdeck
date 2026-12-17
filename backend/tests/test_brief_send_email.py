@@ -27,7 +27,7 @@ from auth import get_current_user
 from database import Base
 from models.db_models import Execution, Report, User
 from routers import digest as digest_router
-from services import email_service
+from services import email_delivery, email_service
 from services.email_service import FAILED, NO_BRIEF, NOT_CONFIGURED, SENT, UNKNOWN
 
 A, B = 1, 2
@@ -236,8 +236,8 @@ def test_sender_crash_does_not_use_the_limit(brief_db, monkeypatch):
 def _transports(monkeypatch, smtp=None, api=None):
     """Fake SMTP and API senders; each returns the given outcome for everyone."""
     used = {"smtp": [], "api": []}
-    monkeypatch.setattr(email_service, "_get_smtp_password", lambda: "pw" if smtp else None)
-    monkeypatch.setattr(email_service, "_get_api_key", lambda: "key" if api else None)
+    monkeypatch.setattr(email_delivery, "_get_smtp_password", lambda: "pw" if smtp else None)
+    monkeypatch.setattr(email_delivery, "_get_api_key", lambda: "key" if api else None)
 
     def _smtp(to, *args, **kwargs):
         used["smtp"].append(list(to))
@@ -247,8 +247,8 @@ def _transports(monkeypatch, smtp=None, api=None):
         used["api"].append(list(to))
         return {e: api for e in to}
 
-    monkeypatch.setattr(email_service, "_smtp_send_each", _smtp)
-    monkeypatch.setattr(email_service, "_api_send_each", _api)
+    monkeypatch.setattr(email_delivery, "_smtp_send_each", _smtp)
+    monkeypatch.setattr(email_delivery, "_api_send_each", _api)
     from services import share_service
     monkeypatch.setattr(share_service, "get_share_url", lambda execution_id: None)
     return used

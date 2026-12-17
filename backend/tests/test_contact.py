@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from routers import contact
-from services import email_service
+from services import email_delivery, email_service
 
 VALID = {"name": "Ada", "email": "ada@example.com", "message": "Hello"}
 
@@ -104,8 +104,8 @@ def _real_sender(monkeypatch, smtp=None, api=None, smtp_password=None, api_key=N
             return {e: outcome for e in to_emails}
         return send
 
-    monkeypatch.setattr(email_service, "_smtp_send_each", fake_transport("smtp", smtp))
-    monkeypatch.setattr(email_service, "_api_send_each", fake_transport("api", api))
+    monkeypatch.setattr(email_delivery, "_smtp_send_each", fake_transport("smtp", smtp))
+    monkeypatch.setattr(email_delivery, "_api_send_each", fake_transport("api", api))
     monkeypatch.setattr(contact, "deliver_contact_form_email", email_service.deliver_contact_form_email)
     return used
 

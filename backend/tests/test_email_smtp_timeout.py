@@ -10,7 +10,7 @@ import socket
 import time
 from types import SimpleNamespace
 
-from services import email_service
+from services import email_delivery, email_service
 
 
 class _RecordingSMTP:
@@ -57,8 +57,8 @@ class _FakeSession:
 
 
 def _use_smtp_only(monkeypatch):
-    monkeypatch.setattr(email_service, "_get_smtp_password", lambda: "pw")
-    monkeypatch.setattr(email_service, "_get_api_key", lambda: None)
+    monkeypatch.setattr(email_delivery, "_get_smtp_password", lambda: "pw")
+    monkeypatch.setattr(email_delivery, "_get_api_key", lambda: None)
 
 
 def _brief_session(span_label):
@@ -73,8 +73,8 @@ def _brief_session(span_label):
 def test_every_public_sender_passes_a_finite_smtp_timeout(monkeypatch):
     _use_smtp_only(monkeypatch)
     _RecordingSMTP.timeouts = []
-    monkeypatch.setattr(email_service.smtplib, "SMTP_SSL", _RecordingSMTP)
-    monkeypatch.setattr(email_service.smtplib, "SMTP", _RecordingSMTP)
+    monkeypatch.setattr(email_delivery.smtplib, "SMTP_SSL", _RecordingSMTP)
+    monkeypatch.setattr(email_delivery.smtplib, "SMTP", _RecordingSMTP)
     from services import share_service
     monkeypatch.setattr(share_service, "get_share_url", lambda execution_id: None)
 
@@ -102,7 +102,7 @@ def test_every_public_sender_passes_a_finite_smtp_timeout(monkeypatch):
 
 def test_silent_smtp_server_makes_send_return_false_quickly(monkeypatch):
     _use_smtp_only(monkeypatch)
-    monkeypatch.setattr(email_service, "SMTP_TIMEOUT_SECONDS", 1)
+    monkeypatch.setattr(email_delivery, "SMTP_TIMEOUT_SECONDS", 1)
 
     # Listening socket that the kernel accepts connections on but which never
     # sends a byte, like a mail server that hangs after the TCP handshake.
@@ -111,8 +111,8 @@ def test_silent_smtp_server_makes_send_return_false_quickly(monkeypatch):
     server.listen(5)
     try:
         port = server.getsockname()[1]
-        monkeypatch.setattr(email_service, "_get_smtp_host", lambda: "127.0.0.1")
-        monkeypatch.setattr(email_service, "_get_smtp_port", lambda: port)
+        monkeypatch.setattr(email_delivery, "_get_smtp_host", lambda: "127.0.0.1")
+        monkeypatch.setattr(email_delivery, "_get_smtp_port", lambda: port)
 
         start = time.monotonic()
         result = email_service.send_welcome_email("a@example.invalid")
