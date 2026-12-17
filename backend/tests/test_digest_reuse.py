@@ -7,7 +7,8 @@ Brief page or a client/proxy retry paid twice for the same brief.
 from __future__ import annotations
 
 import sys
-from datetime import datetime, timezone
+import threading
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -184,3 +185,130 @@ def test_failed_earlier_brief_is_not_reused(env):
     assert second["reused"] is False
     assert second["execution_id"] != first["execution_id"]
     assert len(env.charges) == 2
+
+
+# --- A second request while the same brief is still being made -------------
+# Two tabs, an API retry, or a click during the scheduled run each paid 20
+# tokens and ran the pipeline again, because the charge only checked the
+# balance and only finished briefs were reused.
+
+
+def _block_first_run(env, monkeypatch):
+    """Make the first pipeline run wait on an Event; later runs finish at once."""
+    started = threading.Event()
+    release = threading.Event()
+
+    def _run(**kw):
+        env.runs.append(kw)
+        if len(env.runs) == 1:
+            started.set()
+            assert release.wait(10), "test never released the first run"
+        return _result(len(env.runs))
+
+    monkeypatch.setattr(briefing_agent, "run_digest", _run)
+    return started, release
+
+
+def _start_in_thread(env, **params):
+    box = {}
+
+    def _go():
+        box["response"] = env.client.get("/api/digest", params={"date": DAY, **params})
+
+    t = threading.Thread(target=_go)
+    t.start()
+    return t, box
+
+
+@pytest.mark.parametrize("second_params", [{}, {"fresh": "true"}], ids=["plain", "fresh"])
+def test_overlapping_get_for_same_slot_gets_409_and_charges_once(env, monkeypatch, second_params):
+    started, release = _block_first_run(env, monkeypatch)
+    t, box = _start_in_thread(env)
+    try:
+        assert started.wait(10)
+        second = env.client.get("/api/digest", params={"date": DAY, **second_params})
+        assert second.status_code == 409, second.text
+        assert second.json()["detail"] == (
+            "Your brief for this day is still being made. Try again in a minute."
+        )
+        assert int(second.headers["Retry-After"]) > 0
+        assert len(env.charges) == 1
+        assert len(env.runs) == 1
+    finally:
+        release.set()
+        t.join(10)
+
+    assert box["response"].status_code == 200, box["response"].text
+    first = box["response"].json()
+
+    # Once the first is finished, the same request gets it back free.
+    third = _get(env)
+    assert third["reused"] is True
+    assert third["execution_id"] == first["execution_id"]
+    assert len(env.charges) == 1
+    assert len(env.runs) == 1
+
+
+def test_overlapping_get_for_other_slot_is_not_blocked(env, monkeypatch):
+    started, release = _block_first_run(env, monkeypatch)
+    t, box = _start_in_thread(env)
+    try:
+        assert started.wait(10)
+        weekly = _get(env, span="weekly")
+        other_day = _get(env, date="2026-11-17")
+        assert weekly["reused"] is False
+        assert other_day["reused"] is False
+    finally:
+        release.set()
+        t.join(10)
+    assert box["response"].status_code == 200, box["response"].text
+    assert len(env.charges) == 3
+
+
+def _running_execution(env, created_at):
+    env.db.add(
+        Execution(
+            execution_type="daily_digest",
+            subject_type="user_date",
+            subject_id=f"1:{DAY}",
+            creator_id=1,
+            created_at=created_at,
+            status="running",
+        )
+    )
+    env.db.commit()
+
+
+def test_get_while_a_running_digest_execution_exists_gets_409(env):
+    # E.g. the scheduler's run, or one that survived a restart.
+    _running_execution(env, datetime.now(timezone.utc).replace(tzinfo=None))
+    for params in ({}, {"fresh": "true"}):
+        r = env.client.get("/api/digest", params={"date": DAY, **params})
+        assert r.status_code == 409, r.text
+        assert "Retry-After" in r.headers
+    assert env.charges == []
+    assert env.runs == []
+
+
+def test_stuck_running_execution_does_not_block_forever(env):
+    _running_execution(env, datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=2))
+    assert _get(env)["reused"] is False
+    assert len(env.charges) == 1
+
+
+def test_scheduler_path_skips_slot_already_being_made(env, monkeypatch):
+    # The scheduler calls run_and_store_digest too, so it gets the same refusal
+    # (before any charge) instead of paying for a second copy.
+    import asyncio
+
+    from services import digest_service
+
+    _running_execution(env, datetime.now(timezone.utc).replace(tzinfo=None))
+    with pytest.raises(digest_service.BriefInProgress):
+        asyncio.run(
+            digest_service.run_and_store_digest(env.db, 1, digest_date=DAY, span_type="daily")
+        )
+    assert env.charges == []
+    # The claim is given back after the refusal.
+    assert digest_service._try_claim_slot(1, DAY)
+    digest_service._release_slot(1, DAY)

@@ -280,6 +280,13 @@ export default function BriefPage() {
       setDigestBriefsForDay(listRes.briefs);
       setSelectedBrief(listRes.briefs[0] ?? null);
     } catch (e: unknown) {
+      // 409: this day's brief is still being made (another tab or the scheduled
+      // run). Nothing was charged; the fixed text also covers a proxy that
+      // drops the backend detail.
+      if ((e as { response?: { status?: number } })?.response?.status === 409) {
+        setDigestError('Your brief for this day is still being made. Try again in a minute.');
+        return;
+      }
       setDigestError(getErrorMessage(e, 'Failed to generate brief. Please try again.'));
     } finally {
       setDigestLoading(false);

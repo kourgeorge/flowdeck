@@ -1007,6 +1007,14 @@ never reused. A different note, style or focus list makes a new brief. `max_prio
 the match. Pass `fresh=true` to force a new, charged brief. To list or read past briefs, use the free history
 routes below.
 
+**Already being made.** Only one brief per user, `date` and `span` is made at a time. If one is still being made
+(another request, another tab, or your scheduled brief), the answer is **409**
+`"Your brief for this day is still being made. Try again in a minute."` with a `Retry-After` header (seconds),
+and nothing is charged. This holds with and without `fresh=true`. Once that brief is finished, the same request
+returns it free as described under Reuse. A brief for another date or span is not blocked. A run that has been
+marked running for more than 30 minutes is treated as stuck and no longer blocks. The scheduled brief skips a
+user whose brief for that slot is already being made.
+
 The response carries `narrative`, `what_to_watch`, `priority_tickers`, `important_events`, `span_type` /
 `span_label`, `references`, `resources`, `agent_steps`, `focus_snapshot`, `execution_id`, a `share_url` for the
 brief, `reused` (true when an existing brief was returned free), `created_at` (set for reused briefs) and
@@ -1027,7 +1035,8 @@ The brief is returned even when the email fails.
 
 Returns **400** (nothing charged) for a bad `date`: `Invalid date, expected a real date as YYYY-MM-DD`. A bad
 `timezone` also returns **400** (nothing charged): `Choose a valid IANA timezone, such as America/New_York.`
-Returns **402** when the balance is under 20 tokens, **503** if the digest engine is unavailable.
+Returns **402** when the balance is under 20 tokens, **409** (nothing charged, with `Retry-After`) while the
+same brief is still being made, **503** if the digest engine is unavailable.
 
 ### Digest history
 

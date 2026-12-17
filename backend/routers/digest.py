@@ -22,6 +22,8 @@ from routers._dates import is_strict_iso_date
 from routers.schedule import MAX_FOCUS_TICKERS, normalize_focus_tickers
 from database import get_db
 from services.digest_service import (
+    BRIEF_IN_PROGRESS_RETRY_AFTER_SECONDS,
+    BriefInProgress,
     DateOutOfRangeError,
     InsufficientDigestBalance,
     email_new_brief,
@@ -178,6 +180,10 @@ async def get_digest(
     "reused": true and its created_at. Otherwise, or with fresh=true, a new brief
     is generated, stored and charged (20 tokens).
 
+    If a brief for the same date and span is still being made (another request
+    or the scheduled run), the answer is 409 with a Retry-After header and
+    nothing is charged, also with fresh=true.
+
     A new brief uses the user's subscribed tickers, ranks them by attention (moves,
     news), fetches evidence and platform reports, then runs interpretation agents to
     produce a narrative brief and a "what to watch" section. Use span=daily (default)
@@ -260,6 +266,14 @@ async def get_digest(
             user_note=user_note,
             narrative_style=narrative_style,
             user_focus_tickers=user_focus_tickers,
+        )
+    except BriefInProgress as e:
+        # Checked before the charge, with and without fresh=true: a second tab,
+        # a client retry or a click during the scheduled run used to pay twice.
+        raise HTTPException(
+            status_code=409,
+            detail=str(e),
+            headers={"Retry-After": str(BRIEF_IN_PROGRESS_RETRY_AFTER_SECONDS)},
         )
     except InsufficientDigestBalance as e:
         # Only a failed balance check is a 402. Any other RuntimeError falls

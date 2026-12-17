@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import threading
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 from zoneinfo import ZoneInfo
@@ -28,6 +29,65 @@ class InsufficientDigestBalance(RuntimeError):
     the router send 402 only when the balance check really failed. It still
     subclasses RuntimeError so older callers that catch RuntimeError keep working.
     """
+
+
+class BriefInProgress(RuntimeError):
+    """A brief for this user and slot is already being made; nothing was charged.
+
+    Two tabs, an API retry, or a click while the scheduled brief was running
+    each paid 20 tokens, ran the pipeline and emailed again, because the charge
+    only checked the balance.
+    """
+
+
+# Seconds a client should wait before asking again after BriefInProgress.
+BRIEF_IN_PROGRESS_RETRY_AFTER_SECONDS = 60
+
+# A "running" digest Execution older than this is treated as stuck (crashed
+# process; cleanup_stuck_executions.py only runs by hand), not as in progress,
+# so a dead run cannot block the user's slot for the rest of the day.
+_RUNNING_BRIEF_MAX_AGE = timedelta(minutes=30)
+
+# The backend is a single process, so an in-process set is enough to stop two
+# requests (or a request and the scheduler) from both charging for one slot.
+_claims_lock = threading.Lock()
+_claimed_slots: set[tuple[int, str]] = set()
+
+
+def _try_claim_slot(user_id: int, slot: str) -> bool:
+    with _claims_lock:
+        key = (user_id, slot)
+        if key in _claimed_slots:
+            return False
+        _claimed_slots.add(key)
+        return True
+
+
+def _release_slot(user_id: int, slot: str) -> None:
+    with _claims_lock:
+        _claimed_slots.discard((user_id, slot))
+
+
+def _running_brief_exists(db: Session, user_id: int, subject_id: str) -> bool:
+    """A recent digest run for this slot that has not finished yet.
+
+    Catches runs the in-process claim cannot see, e.g. one started before a
+    restart that is still marked running.
+    """
+    cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - _RUNNING_BRIEF_MAX_AGE
+    return (
+        db.query(Execution.id)
+        .filter(
+            Execution.execution_type == "daily_digest",
+            Execution.subject_type == "user_date",
+            Execution.creator_id == user_id,
+            Execution.subject_id == subject_id,
+            Execution.status == "running",
+            Execution.created_at >= cutoff,
+        )
+        .first()
+        is not None
+    )
 
 
 class DigestBriefItem:
@@ -331,6 +391,8 @@ async def run_and_store_digest(
     """
     Shared helper used by both the HTTP API and the scheduler.
 
+    - Raises BriefInProgress, without charging, when a brief for this user and
+      slot is already being made (by this process or a recent running run).
     - Deducts tokens and creates an Execution.
     - Runs the digest workflow.
     - Persists the Report with metadata.
@@ -338,6 +400,47 @@ async def run_and_store_digest(
       email_new_brief directly to get it).
     - Returns (result, metadata, execution_id, slot).
     """
+    slot = _build_slot(span_type, digest_date)
+    subject_id = f"{user_id}:{slot}"
+    if not _try_claim_slot(user_id, slot):
+        raise BriefInProgress("Your brief for this day is still being made. Try again in a minute.")
+    try:
+        try:
+            running = _running_brief_exists(db, user_id, subject_id)
+        except Exception as e:
+            # The in-process claim above still guards this process.
+            logger.warning("Running-brief lookup failed for user_id=%s slot=%s: %s", user_id, slot, e)
+            running = False
+        if running:
+            raise BriefInProgress("Your brief for this day is still being made. Try again in a minute.")
+        return await _run_and_store_digest_claimed(
+            db,
+            user_id,
+            digest_date=digest_date,
+            span_type=span_type,
+            max_priority_tickers=max_priority_tickers,
+            user_note=user_note,
+            narrative_style=narrative_style,
+            user_focus_tickers=user_focus_tickers,
+            user_email=user_email,
+        )
+    finally:
+        _release_slot(user_id, slot)
+
+
+async def _run_and_store_digest_claimed(
+    db: Session,
+    user_id: int,
+    *,
+    digest_date: str,
+    span_type: str,
+    max_priority_tickers: int,
+    user_note: Optional[str],
+    narrative_style: Optional[str],
+    user_focus_tickers: Optional[list[str]],
+    user_email: Optional[str],
+) -> Tuple["DigestResultProtocol", dict, int, str]:
+    """run_and_store_digest's work once the caller holds the slot claim."""
     # Import before charging: a broken ai_engine should fail without taking tokens.
     try:
         from ai_engine.briefing_agent import run_digest  # noqa: F401  imported lazily
