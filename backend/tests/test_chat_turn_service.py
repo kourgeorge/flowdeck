@@ -522,3 +522,85 @@ def test_turn_whose_submit_raises_fails_and_frees_everything(chat_db, monkeypatc
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --- plain pytest: the GET poll routes fail a dead "running" turn too (T-571) ---
+
+
+def test_poll_routes_report_dead_running_turn_as_failed_and_refund_once(chat_client, chat_db):
+    _seed_balance(chat_db, 100)
+    service = chat_turn_module.get_chat_turn_service()
+    dead_id, session_id, _ = _start_turn(service)
+    # As if every failure write was lost and the worker has exited.
+    service._release_live(dead_id)
+
+    r = chat_client.get(f"/api/chat/turns/{dead_id}")
+    assert r.status_code == 200
+    assert r.json()["status"] == "failed"
+    assert r.json()["error_message"] == chat_turn_module.STALE_TURN_MESSAGE
+    for _ in range(2):
+        assert chat_client.get(f"/api/chat/turns/{dead_id}").json()["status"] == "failed"
+        detail = chat_client.get(f"/api/chat/sessions/{session_id}")
+        assert detail.status_code == 200
+        listed = chat_client.get("/api/chat/sessions")
+        assert listed.status_code == 200
+        assert all(s["active_turn"] is None for s in listed.json()["sessions"])
+
+    assert _release_rows(chat_db, dead_id) == 1
+    db = chat_db()
+    try:
+        assert token_service.get_balance(1, db) == 100
+    finally:
+        db.close()
+
+
+def test_session_detail_reports_dead_running_turn_as_failed(chat_client, chat_db):
+    _seed_balance(chat_db, 100)
+    service = chat_turn_module.get_chat_turn_service()
+    dead_id, session_id, _ = _start_turn(service)
+    service._release_live(dead_id)
+
+    first = chat_client.get(f"/api/chat/sessions/{session_id}")
+    assert first.status_code == 200
+    active = first.json()["active_turn"]
+    assert active["id"] == dead_id
+    assert active["status"] == "failed"
+    assert active["error_message"] == chat_turn_module.STALE_TURN_MESSAGE
+    # Once failed it is no longer the session's active turn.
+    assert chat_client.get(f"/api/chat/sessions/{session_id}").json()["active_turn"] is None
+    assert chat_client.get(f"/api/chat/turns/{dead_id}").json()["status"] == "failed"
+    assert _release_rows(chat_db, dead_id) == 1
+
+
+def test_poll_routes_keep_a_live_turn_running(chat_client, chat_db):
+    _seed_balance(chat_db, 100)
+    service = chat_turn_module.get_chat_turn_service()
+    live_id, session_id, _ = _start_turn(service)
+    try:
+        assert chat_client.get(f"/api/chat/turns/{live_id}").json()["status"] == "running"
+        assert chat_client.get(f"/api/chat/sessions/{session_id}").json()["active_turn"]["status"] == "running"
+        listed = chat_client.get("/api/chat/sessions").json()["sessions"]
+        assert [s["active_turn"]["status"] for s in listed if s["id"] == session_id] == ["running"]
+    finally:
+        service._release_live(live_id)
+    assert _release_rows(chat_db, live_id) == 0
+
+
+def test_poll_routes_still_answer_200_when_the_cleanup_write_fails(chat_client, chat_db, monkeypatch):
+    _seed_balance(chat_db, 100)
+    service = chat_turn_module.get_chat_turn_service()
+    dead_id, session_id, _ = _start_turn(service)
+    service._release_live(dead_id)
+
+    def locked(db, turn_id, error_message):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(service, "_fail_turn", locked)
+    r = chat_client.get(f"/api/chat/turns/{dead_id}")
+    assert r.status_code == 200
+    assert r.json()["status"] == "running"
+    detail = chat_client.get(f"/api/chat/sessions/{session_id}")
+    assert detail.status_code == 200
+    assert detail.json()["active_turn"]["status"] == "running"
+    assert chat_client.get("/api/chat/sessions").status_code == 200
+    assert _release_rows(chat_db, dead_id) == 0

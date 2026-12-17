@@ -21,7 +21,7 @@ from ai_engine.agent.tool import redact_tool_output
 from api_docs import is_valid_ticker
 from auth import get_current_user
 from database import get_db
-from models.db_models import ChatMessage
+from models.db_models import ChatMessage, ChatTurn
 from services import token_service
 from services.chat_persistence import (
     create_session_for_user,
@@ -333,6 +333,28 @@ def _message_to_out(m: ChatMessage) -> ChatMessageOut:
     )
 
 
+def _without_dead_run(db: Session, turn: ChatTurn) -> ChatTurn:
+    """Fail ``turn`` first if it is "running" with no worker left in this process.
+
+    Otherwise the frontend polls a dead turn every 2 s forever with send
+    disabled, and API clients told to "poll until it ends" never see it end.
+    fail_dead_turn never raises; if its write fails the row is returned as is.
+    """
+    if turn.status != "running":
+        return turn
+    turn_id = turn.id
+    get_chat_turn_service().fail_dead_turn(db, turn_id)
+    # fail_dead_turn commits or rolls back, which expires ``turn``; reload it.
+    return db.get(ChatTurn, turn_id, populate_existing=True) or turn
+
+
+def _active_turn_out(db: Session, session_id: int, user_id: int) -> Optional[ChatTurnStatusOut]:
+    turn = get_active_turn_for_session(db, session_id, user_id)
+    if turn is None:
+        return None
+    return ChatTurnStatusOut(**turn_to_payload(_without_dead_run(db, turn)))
+
+
 @router.get("/chat/sessions", response_model=SessionListResponse)
 async def list_sessions(
     current_user=Depends(get_current_user),
@@ -347,11 +369,7 @@ async def list_sessions(
                 id=s.id,
                 title=s.title,
                 updated_at=s.updated_at.isoformat() if s.updated_at else "",
-                active_turn=(
-                    ChatTurnStatusOut(**turn_to_payload(active_turn))
-                    if (active_turn := get_active_turn_for_session(db, s.id, current_user.id)) is not None
-                    else None
-                ),
+                active_turn=_active_turn_out(db, s.id, current_user.id),
             )
             for s in sessions
         ]
@@ -392,11 +410,7 @@ async def get_session(
         created_at=session.created_at.isoformat() if session.created_at else "",
         updated_at=session.updated_at.isoformat() if session.updated_at else "",
         messages=[_message_to_out(m) for m in messages],
-        active_turn=(
-            ChatTurnStatusOut(**turn_to_payload(active_turn))
-            if (active_turn := get_active_turn_for_session(db, session.id, current_user.id)) is not None
-            else None
-        ),
+        active_turn=_active_turn_out(db, session.id, current_user.id),
     )
 
 
@@ -410,7 +424,7 @@ async def get_turn_status(
     turn = get_turn_for_user(db, turn_id, current_user.id)
     if turn is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Turn not found")
-    return ChatTurnStatusOut(**turn_to_payload(turn))
+    return ChatTurnStatusOut(**turn_to_payload(_without_dead_run(db, turn)))
 
 
 _TURN_CONFLICT_409 = {

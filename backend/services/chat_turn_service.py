@@ -240,13 +240,25 @@ class ChatTurnService:
             ).all()
         ]
         for turn_id in running_ids:
-            if self.has_live_worker_in_process(turn_id):
-                continue
-            try:
-                self._fail_turn(db, turn_id, STALE_TURN_MESSAGE)
-            except Exception:
-                logger.exception("Failed to clear stale chat turn turn_id=%s", turn_id)
-                db.rollback()
+            self.fail_dead_turn(db, turn_id)
+
+    def fail_dead_turn(self, db: Session, turn_id: int) -> bool:
+        """Fail one "running" turn if no worker here owns it; True if it was failed.
+
+        Used by the GET poll routes too, which would otherwise report such a
+        turn as "running" forever and keep the frontend polling with send
+        disabled. A failed write is logged and rolled back, never raised, so a
+        read never errors because of this cleanup.
+        """
+        if self.has_live_worker_in_process(turn_id):
+            return False
+        try:
+            self._fail_turn(db, turn_id, STALE_TURN_MESSAGE)
+            return True
+        except Exception:
+            logger.exception("Failed to clear stale chat turn turn_id=%s", turn_id)
+            db.rollback()
+            return False
 
     def subscribe(self, turn_id: int) -> queue.Queue[Optional[Dict[str, Any]]]:
         q: queue.Queue[Optional[Dict[str, Any]]] = queue.Queue()
