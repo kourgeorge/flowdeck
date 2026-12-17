@@ -672,7 +672,13 @@ def build_digest_context(
 
     all_peers = list({p for peers in peer_tickers.values() for p in peers})
     peer_quotes_raw = fetcher.get_quotes_batch(all_peers) if all_peers else {}
-    peer_quotes: Dict[str, Any] = dict(peer_quotes_raw or {})
+    # get_quotes_batch maps a symbol it has no quote for (delisted, typo, vendor
+    # outage for that one symbol) to None. Run 4194 failed the whole paid brief on
+    # peer_quotes.QCOM=None, so drop those peers: no quote means no data, and the
+    # prompt and snapshot readers already treat a missing peer as "no quote".
+    peer_quotes: Dict[str, Any] = {
+        p: q for p, q in (peer_quotes_raw or {}).items() if isinstance(q, dict)
+    }
 
     polymarket_markets = _fetch_polymarket_markets(priority_tickers)
 
