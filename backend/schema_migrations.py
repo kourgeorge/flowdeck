@@ -32,6 +32,11 @@ def migrate(engine):
             "ticker VARCHAR(32) NOT NULL PRIMARY KEY, "
             "last_checked_at DATETIME NOT NULL)"
         )
+        # A nullable column with no backfill (NULL = no note yet) only needs to exist,
+        # so a column check is enough and needs no version row either.
+        sub_columns = {c['name'] for c in inspect(conn).get_columns('subscriptions')}
+        if 'note' not in sub_columns:
+            conn.exec_driver_sql("ALTER TABLE subscriptions ADD COLUMN note VARCHAR(500)")
 
 
 def _migrate_v2(conn):

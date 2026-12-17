@@ -1,7 +1,9 @@
 """Ticker subscription endpoints."""
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from typing import Optional
+
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from api_docs import is_valid_ticker
@@ -42,11 +44,17 @@ class SubscriptionResponse(BaseModel):
     id: int
     ticker: str
     email_updates: bool
+    note: Optional[str] = None
     created_at: str
 
 
+NOTE_MAX_LENGTH = 500
+
+
 class PatchSubscriptionRequest(BaseModel):
-    email_updates: bool
+    email_updates: Optional[bool] = None
+    # Private "why I hold this" text. Omit to keep it; "" or null clears it.
+    note: Optional[str] = Field(default=None, max_length=NOTE_MAX_LENGTH)
 
 
 class SubscriptionsListResponse(BaseModel):
@@ -58,6 +66,7 @@ def _sub_to_response(s) -> SubscriptionResponse:
         id=s.id,
         ticker=s.ticker,
         email_updates=getattr(s, "email_updates", True),
+        note=getattr(s, "note", None),
         created_at=s.created_at.isoformat(),
     )
 
@@ -123,10 +132,16 @@ def update_subscription(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Update email_updates preference for a subscription."""
+    """Update email_updates and/or the private note. Fields left out are kept."""
+    changes = {}
+    if req.email_updates is not None:
+        changes["email_updates"] = req.email_updates
+    # model_fields_set tells "note left out" apart from "note: null", which clears it.
+    if "note" in req.model_fields_set:
+        changes["note"] = req.note
     try:
-        sub = subscription_service.update_email_updates(
-            db, current_user.id, ticker, req.email_updates
+        sub = subscription_service.update_subscription(
+            db, current_user.id, ticker, **changes
         )
     except ValueError:
         raise HTTPException(status_code=404, detail="Subscription not found")

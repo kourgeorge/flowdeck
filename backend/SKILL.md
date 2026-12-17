@@ -573,6 +573,20 @@ Content-Type: application/json
 {"email_updates": false}
 ```
 
+Each subscription can hold a private note ("why I hold this"), up to 500 characters:
+```bash
+PATCH /api/subscriptions/AAPL
+Content-Type: application/json
+
+{"note": "Services margin story; recheck after Q3"}
+```
+
+Both fields are optional; any field you leave out is kept as it is, so a PATCH with only
+`email_updates` never touches the note. `""` (or `null`) clears the note. More than 500 characters
+answers **422**. The response, and `GET /api/subscriptions`, include `note` (`null` when empty).
+The note is only ever shown to you: it is never sent to the AI, put in emails, or shown on share
+links or public ticker pages.
+
 Unsubscribe (**204**):
 ```bash
 DELETE /api/subscriptions/AAPL

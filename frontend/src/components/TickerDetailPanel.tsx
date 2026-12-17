@@ -15,6 +15,7 @@ import { subscriptionApi, type Subscription } from '../services/subscriptionApi'
 import { OVERVIEW_TAB_KEY, CHAT_TAB_KEY } from './ReportTabs';
 import { getErrorMessage } from '../utils/errorHandling';
 import SubscribeButton from './SubscribeButton';
+import { TickerNoteButton } from './DashboardTickerSidebar';
 import AuthModal from './AuthModal';
 import SecFilingModal from './SecFilingModal';
 import PriceTrendWidget from './PriceTrendWidget';
@@ -247,7 +248,7 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
   const [isLoadingEvents, setIsLoadingEvents] = useState(false);
   const [analystPriceHistory, setAnalystPriceHistory] = useState<HistoricalPriceEntry[]>([]);
   const [isLoadingAnalystPriceHistory, setIsLoadingAnalystPriceHistory] = useState(false);
-  const [subscriptionForTicker, setSubscriptionForTicker] = useState<Subscription | null>(null);
+  const [subscriptionForTicker, setSubscriptionForTicker] = useState<(Subscription & { note?: string | null }) | null>(null);
   const [emailPreferenceToggling, setEmailPreferenceToggling] = useState(false);
   const [similarTickers, setSimilarTickers] = useState<SimilarTickersResponse | null>(null);
   const [similarTickerPages, setSimilarTickerPages] = useState<Record<number, SimilarTicker[]>>({});
@@ -1454,6 +1455,13 @@ function StockDetailPanelBody({ ticker, prefetchedData, onSubscriptionChange }: 
                         onChange={(e) => handleEmailUpdatesToggle(e.target.checked)}
                         className="w-4 h-4 rounded border-gray-600 bg-gray-700 text-blue-600 focus:ring-blue-500 focus:ring-offset-gray-800" />
                     </label>
+                  )}
+                  {subscriptionForTicker && (
+                    <TickerNoteButton
+                      ticker={ticker}
+                      note={subscriptionForTicker.note ?? null}
+                      onSaved={(note) => setSubscriptionForTicker((s) => (s ? { ...s, note } : s))}
+                    />
                   )}
                 </div>
               </div>

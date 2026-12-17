@@ -4,6 +4,116 @@ import type { TickerWidget as TickerWidgetType } from '../services/types';
 import { formatPrice } from '../utils/currency';
 import { changeTone, formatChangePercent } from '../utils/dailyChange';
 import { buildWatchlistCsv } from '../utils/watchlistCsv';
+import { subscriptionNoteApi, SUBSCRIPTION_NOTE_MAX_LENGTH } from '../services/api';
+import { getErrorMessage } from '../utils/errorHandling';
+
+/**
+ * Note icon plus a small editor for the private "why I hold this" note on a followed ticker.
+ * Shared by the dashboard watchlist and the ticker page header. The editor is a fixed
+ * overlay so the watchlist's scrolling list cannot clip it.
+ */
+export function TickerNoteButton({
+  ticker,
+  note,
+  onSaved,
+  className = '',
+}: {
+  ticker: string;
+  note: string | null;
+  onSaved: (note: string | null) => void;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const openEditor = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setDraft(note ?? '');
+    setError(null);
+    setOpen(true);
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      onSaved(await subscriptionNoteApi.update(ticker, draft));
+      setOpen(false);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={openEditor}
+        title={note ? `Your note: ${note}` : `Add a private note on why you follow ${ticker}`}
+        aria-label={note ? `Edit your note on ${ticker}` : `Add a note on ${ticker}`}
+        className={`shrink-0 w-6 h-6 flex items-center justify-center rounded transition-colors ${
+          note ? 'text-amber-300 hover:text-amber-200' : 'text-gray-500 hover:text-gray-200'
+        } hover:bg-gray-600/40 ${className}`}
+      >
+        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
+            d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+        </svg>
+      </button>
+      {open && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={(e) => { e.stopPropagation(); if (!saving) setOpen(false); }}
+        >
+          <div
+            role="dialog"
+            aria-label={`Note on ${ticker}`}
+            className="w-full max-w-md rounded-lg border border-gray-700 bg-gray-800 p-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-1 text-sm font-semibold text-white">Why I follow {ticker}</div>
+            <div className="mb-2 text-xs text-gray-400">Only you can see this note.</div>
+            <textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              maxLength={SUBSCRIPTION_NOTE_MAX_LENGTH}
+              rows={4}
+              autoFocus
+              placeholder="e.g. Services margin story; recheck after earnings"
+              className="w-full resize-y rounded border border-gray-600 bg-gray-900 px-2 py-1.5 text-sm text-white focus:border-blue-500 focus:outline-none"
+            />
+            <div className="mt-1 flex items-center justify-between text-xs text-gray-500">
+              <span>{draft.length}/{SUBSCRIPTION_NOTE_MAX_LENGTH}</span>
+              {error && <span className="text-red-400">{error}</span>}
+            </div>
+            <div className="mt-3 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                disabled={saving}
+                className="rounded border border-gray-600 px-3 py-1 text-sm text-gray-300 hover:border-gray-400 hover:text-white"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={save}
+                disabled={saving}
+                className="rounded bg-blue-600 px-3 py-1 text-sm text-white hover:bg-blue-500 disabled:opacity-60"
+              >
+                {saving ? 'Saving…' : 'Save'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
 
 interface Ticker {
   ticker: string;
@@ -204,11 +314,16 @@ function SidebarRow({
   isSelected,
   onSelect,
   onRemove,
+  note,
+  onNoteSaved,
 }: {
   item: TickerSidebarItem;
   isSelected: boolean;
   onSelect: (ticker: string) => void;
   onRemove?: (ticker: string) => void;
+  /** Only passed for followed tickers; a note lives on the subscription. */
+  note?: string | null;
+  onNoteSaved?: (ticker: string, note: string | null) => void;
 }) {
   const changeColor = changeTone(item.daily_change_percent, 'text-green-400', 'text-red-400', 'text-gray-400');
 
@@ -243,6 +358,14 @@ function SidebarRow({
           )}
         </div>
       </button>
+      {onNoteSaved && (
+        <TickerNoteButton
+          ticker={item.ticker}
+          note={note ?? null}
+          onSaved={(saved) => onNoteSaved(item.ticker, saved)}
+          className={note ? '' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'}
+        />
+      )}
       {onRemove && (
         <button
           type="button"
@@ -269,6 +392,25 @@ export default function DashboardTickerSidebar({
   onRemove,
 }: DashboardTickerSidebarProps) {
   const subscribedTickers = new Set(subscribedWidgets.map((w) => w.ticker));
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  // Reload when the followed set changes, so a newly added ticker starts without a note.
+  const subscribedKey = [...subscribedTickers].sort().join(',');
+  useEffect(() => {
+    if (!subscribedKey) { setNotes({}); return; }
+    let cancelled = false;
+    subscriptionNoteApi.list()
+      .then((loaded) => { if (!cancelled) setNotes(loaded); })
+      .catch(() => { /* notes are optional; the list still works without them */ });
+    return () => { cancelled = true; };
+  }, [subscribedKey]);
+  const handleNoteSaved = (ticker: string, note: string | null) => {
+    setNotes((prev) => {
+      const next = { ...prev };
+      if (note) next[ticker.toUpperCase()] = note;
+      else delete next[ticker.toUpperCase()];
+      return next;
+    });
+  };
   const recentOnly = recentWidgets.filter((w) => !subscribedTickers.has(w.ticker));
 
   const toItem = (w: TickerWidgetType, source: TickerSidebarItem['source']): TickerSidebarItem => ({
@@ -350,6 +492,8 @@ export default function DashboardTickerSidebar({
                 isSelected={selectedTicker === item.ticker}
                 onSelect={onSelect}
                 onRemove={onRemove}
+                note={notes[item.ticker.toUpperCase()] ?? null}
+                onNoteSaved={handleNoteSaved}
               />
             ))}
           </div>

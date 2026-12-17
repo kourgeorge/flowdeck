@@ -131,6 +131,9 @@ class Subscription(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     ticker = Column(String(32), nullable=False, index=True)
     email_updates = Column(Boolean, nullable=False, default=True)
+    # The user's own "why I hold this" text. Only ever returned to its owner by
+    # /api/subscriptions; never put it in prompts, emails, share links or public pages.
+    note = Column(String(500), nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
     user = relationship("User", back_populates="subscriptions")

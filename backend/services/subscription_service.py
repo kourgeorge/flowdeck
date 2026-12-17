@@ -193,6 +193,34 @@ def update_email_updates(
     return sub
 
 
+_UNSET = object()
+
+
+def update_subscription(
+    db: Session,
+    user_id: int,
+    ticker: str,
+    email_updates: Optional[bool] = None,
+    note=_UNSET,
+) -> Subscription:
+    """Update only the fields the caller sent. Raises ValueError if not found.
+
+    `note` is left alone unless passed; blank text or None clears it, so a PATCH
+    that only toggles email_updates never wipes the user's note.
+    """
+    sub = get_by_ticker_for_user(db, user_id, ticker)
+    if not sub:
+        raise ValueError("Subscription not found")
+    if email_updates is not None:
+        sub.email_updates = email_updates
+    if note is not _UNSET:
+        cleaned = (note or "").strip()
+        sub.note = cleaned or None
+    db.commit()
+    db.refresh(sub)
+    return sub
+
+
 def unsubscribe(db: Session, user_id: int, ticker: str) -> bool:
     """Remove subscription if it exists. Returns True if removed."""
     sub = get_by_ticker_for_user(db, user_id, ticker)

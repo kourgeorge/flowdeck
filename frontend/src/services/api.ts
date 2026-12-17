@@ -1361,6 +1361,34 @@ export const watchlistNotificationApi = {
   },
 };
 
+// Same limit as the backend's String(500) column; longer text answers 422.
+export const SUBSCRIPTION_NOTE_MAX_LENGTH = 500;
+
+// The private "why I hold this" note on each followed ticker. Only the owner ever sees it.
+export const subscriptionNoteApi = {
+  /** Map of ticker (upper case) to note, for followed tickers that have one. */
+  list: async (): Promise<Record<string, string>> => {
+    const token = getStoredToken();
+    if (!token) return {};
+    const response = await api.get<{ subscriptions: { ticker: string; note?: string | null }[] }>(
+      '/api/subscriptions', { headers: { Authorization: `Bearer ${token}` } });
+    const notes: Record<string, string> = {};
+    for (const s of response.data.subscriptions) {
+      if (s.note) notes[s.ticker.toUpperCase()] = s.note;
+    }
+    return notes;
+  },
+  /** Saves the note; empty text clears it. Returns the saved note (null when cleared). */
+  update: async (ticker: string, note: string): Promise<string | null> => {
+    const token = getStoredToken();
+    if (!token) throw new Error('Sign in to add a note');
+    const response = await api.patch<{ note?: string | null }>(
+      `/api/subscriptions/${encodeURIComponent(ticker.toUpperCase())}`,
+      { note }, { headers: { Authorization: `Bearer ${token}` } });
+    return response.data.note ?? null;
+  },
+};
+
 export const digestScheduleApi = {
   getSchedules: async (): Promise<DigestSchedulesResponse> => {
     const token = getStoredToken();
