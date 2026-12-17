@@ -259,6 +259,58 @@ def test_stop_fails_orphaned_run_so_it_can_be_deleted(ctx, monkeypatch):
     assert client.delete(f'/api/admin/analyses/{run}', headers=headers).status_code == 200
 
 
+def _orphaned_run_with_failing_status_write(ctx, monkeypatch):
+    """A charged, "running" AAPL run with no live worker whose failure write always raises."""
+    db, client, headers = ctx
+    ok, run = token_service.deduct_for_analysis(2, 'AAPL', db)
+    assert ok
+    db.get(Execution, run).status = 'running'
+    db.add(AnalysisJob(execution_id=run, active_key='orphan:AAPL', parameters_json='{}'))
+    db.commit()
+    import app_services
+    from services import analysis_service
+    monkeypatch.setattr(app_services, '_analysis_service', _ServiceWithWorkers(live=()))
+    # No retry sleeps: the test needs the "every attempt failed" outcome, not the backoff.
+    monkeypatch.setattr(analysis_service, '_FAIL_WRITE_RETRY_DELAYS', ())
+
+    def db_unreachable(*args, **kwargs):
+        raise RuntimeError('database is locked')
+    monkeypatch.setattr(analysis_service, 'update_execution_status', db_unreachable)
+    return run
+
+
+def test_stop_orphaned_run_is_503_when_failure_write_never_lands(ctx, monkeypatch):
+    # _fail_analysis swallows the write error, so stop must re-read the row and say so
+    # rather than report success for a run that is still holding the ticker lock.
+    db, client, headers = ctx
+    run = _orphaned_run_with_failing_status_write(ctx, monkeypatch)
+
+    response = client.post(f'/api/admin/running-analyses/{run}/stop', headers=headers)
+    assert response.status_code == 503
+    assert response.json()['detail'] == 'Could not mark the analysis as failed; try again'
+    db.expire_all()
+    assert db.get(Execution, run).status == 'running'
+    assert db.get(AnalysisJob, run).active_key == 'orphan:AAPL'
+    assert token_service.get_balance(2, db) == 800  # no refund for an unsaved failure
+    assert db.query(Usage).filter_by(user_id=2, transaction_type='refund').count() == 0
+
+
+def test_stop_orphaned_run_after_a_failed_write_can_be_stopped_again(ctx, monkeypatch):
+    db, client, headers = ctx
+    run = _orphaned_run_with_failing_status_write(ctx, monkeypatch)
+    assert client.post(f'/api/admin/running-analyses/{run}/stop', headers=headers).status_code == 503
+
+    from services import analysis_service, report_service
+    monkeypatch.setattr(analysis_service, 'update_execution_status', report_service.update_execution_status)
+    response = client.post(f'/api/admin/running-analyses/{run}/stop', headers=headers)
+    assert response.status_code == 200 and response.json()['finalized'] is True
+    db.expire_all()
+    assert db.get(Execution, run).status == 'failed'
+    assert db.get(AnalysisJob, run).active_key is None
+    assert token_service.get_balance(2, db) == 1000
+    assert db.query(Usage).filter_by(user_id=2, transaction_type='refund').count() == 1
+
+
 def test_grants_are_idempotent_and_audited(ctx):
     db, client, headers = ctx
     body = grant_body()
