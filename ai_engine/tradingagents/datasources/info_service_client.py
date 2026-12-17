@@ -565,8 +565,12 @@ def _reports_error(exc: Exception) -> ReportsUnavailable:
     return ReportsUnavailable(f"reports API error ({detail})")
 
 
+def _status(exc: Exception) -> Optional[int]:
+    return getattr(getattr(exc, "response", None), "status_code", None)
+
+
 def _is_not_found(exc: Exception) -> bool:
-    return getattr(getattr(exc, "response", None), "status_code", None) == 404
+    return _status(exc) == 404
 
 
 def get_reports(
@@ -577,7 +581,10 @@ def get_reports(
     """Fetch reports for a ticker from /api/data/reports/{ticker}. Auth required.
 
     Returns dict with report_run_id, report_date, reports; None when not configured or
-    the backend answered 404 (no run for that date). Any other failure (401/403 without
+    the backend answered 404 (no run for that date) or 400 (the date is neither
+    YYYY-MM-DD nor a run id, e.g. a model passing "last week"). That 400 is the same
+    "no report for that date" answer the in-process path gives, so the caller can list
+    the available dates instead of blaming FLOWDECK_API_KEY. Any other failure (401/403 without
     FLOWDECK_API_KEY, 5xx, network) raises ReportsUnavailable, so callers do not tell
     the user that no reports exist when they simply could not be read.
     """
@@ -591,7 +598,7 @@ def get_reports(
     try:
         data = _get(None, base_url, path, params=params if params else None, headers=_reports_headers())
     except Exception as exc:
-        if _is_not_found(exc):
+        if _is_not_found(exc) or _status(exc) == 400:
             return None
         raise _reports_error(exc) from None
     if not isinstance(data, dict):

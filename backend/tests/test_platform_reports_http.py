@@ -115,3 +115,46 @@ def test_key_not_leaked_in_message(monkeypatch):
     out = pr._fetch_platform_reports("AAPL")
     assert "secret-key-xyz" not in out
     assert "HTTP 403" in out
+
+
+def _setup_by_path(monkeypatch, reports_resp, dates_resp, key="user-key-123"):
+    """Like _setup, but the reports and dates endpoints answer differently."""
+    calls = _setup(monkeypatch, 200, {}, key=key)
+
+    def fake_get(url, params=None, timeout=None, headers=None):
+        calls.append({"url": url, "params": params, "headers": headers or {}})
+        return _FakeResponse(*(dates_resp if url.endswith("/dates") else reports_resp))
+
+    monkeypatch.setattr(isc.requests, "get", fake_get)
+    return calls
+
+
+def test_400_bad_date_lists_available_dates(monkeypatch):
+    # The reports route answers 400 for a date that is neither YYYY-MM-DD nor a run id;
+    # that is the model's mistake, not a missing key, so answer as in-process does.
+    calls = _setup_by_path(
+        monkeypatch,
+        (400, {"detail": "Invalid date"}),
+        (200, {"dates": ["2026-12-01", "2026-11-15"]}),
+    )
+    out = pr._fetch_platform_reports("AAPL", date="last week")
+    assert out == (
+        "No reports found for AAPL on date 'last week'. "
+        "Available dates: 2026-12-01, 2026-11-15."
+    )
+    assert "couldn't be loaded" not in out
+    assert "FLOWDECK_API_KEY" not in out
+    assert calls[0]["params"] == {"date": "last week"}
+
+
+def test_401_on_dated_lookup_still_says_couldnt_be_loaded(monkeypatch):
+    _setup_by_path(
+        monkeypatch,
+        (401, {"detail": "Not authenticated"}),
+        (200, {"dates": ["2026-12-01"]}),
+        key=None,
+    )
+    out = pr._fetch_platform_reports("AAPL", date="last week")
+    assert "couldn't be loaded" in out
+    assert "FLOWDECK_API_KEY" in out
+    assert "No reports found" not in out

@@ -383,3 +383,61 @@ def test_login_session_can_still_manage_keys_and_delete_account(tmp_path):
     assert resp.status_code == 204
     with Session() as db:
         assert db.query(User).count() == 0
+
+
+# --- last_used_at is bookkeeping: it must never fail the request ---
+#
+# Every API-key request used to commit last_used_at, so it took SQLite's write
+# lock and answered 500 when an analysis or brief held the lock past
+# busy_timeout.
+
+
+def _last_used(Session, key_id):
+    with Session() as db:
+        return db.get(ApiKey, key_id).last_used_at
+
+
+def test_api_key_still_authenticates_when_last_used_save_fails(tmp_path, monkeypatch):
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.orm import Session as OrmSession
+
+    client, headers, Session = _setup(tmp_path)
+    key_id, key = _new_key(client, headers)
+
+    real_commit = OrmSession.commit
+    calls = {"n": 0}
+
+    def flaky_commit(self):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OperationalError("UPDATE api_keys", {}, Exception("database is locked"))
+        return real_commit(self)
+
+    monkeypatch.setattr(OrmSession, "commit", flaky_commit)
+    resp = client.get("/api/api-keys", headers=_bearer(key))
+    assert resp.status_code == 200
+    assert [k["id"] for k in resp.json()] == [key_id]
+    assert calls["n"] == 1
+    assert _last_used(Session, key_id) is None
+
+    # The rolled-back save left nothing broken: the next request saves fine.
+    assert client.get("/api/api-keys", headers=_bearer(key)).status_code == 200
+    assert _last_used(Session, key_id) is not None
+
+
+def test_last_used_at_is_written_at_most_once_a_minute(tmp_path):
+    client, headers, Session = _setup(tmp_path)
+    key_id, key = _new_key(client, headers)
+
+    assert client.get("/api/api-keys", headers=_bearer(key)).status_code == 200
+    first = _last_used(Session, key_id)
+    assert first is not None
+    assert client.get("/api/api-keys", headers=_bearer(key)).status_code == 200
+    assert _last_used(Session, key_id) == first
+
+    stale = first - timedelta(seconds=61)
+    with Session() as db:
+        db.get(ApiKey, key_id).last_used_at = stale
+        db.commit()
+    assert client.get("/api/api-keys", headers=_bearer(key)).status_code == 200
+    assert _last_used(Session, key_id) > stale
