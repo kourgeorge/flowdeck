@@ -410,13 +410,40 @@ async def get_turn_status(
     return ChatTurnStatusOut(**turn_to_payload(turn))
 
 
-@router.delete("/chat/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+_TURN_CONFLICT_409 = {
+    "description": "A turn is already running in this session. Poll `GET /api/chat/turns/{turn_id}` "
+    "until it ends, then retry. Nothing is charged.",
+    "content": {"application/json": {"example": {"detail": "A turn is already running in this session"}}},
+}
+
+
+@router.delete(
+    "/chat/sessions/{session_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        404: {"content": {"application/json": {"example": {"detail": "Session not found"}}}},
+        409: {
+            "description": "The session has a running turn; nothing was deleted. Poll "
+            "`GET /api/chat/turns/{turn_id}` until it ends, then retry.",
+            "content": {
+                "application/json": {
+                    "example": {"detail": "Wait for the running turn to finish before deleting this session"}
+                }
+            },
+        },
+    },
+)
 async def delete_session(
     session_id: int,
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Delete a session and all its messages. 404 if not found or not owned by user."""
+    """Delete a session and all its messages. 404 if not found or not owned by user.
+
+    Returns 409 "Wait for the running turn to finish before deleting this session" while a turn in
+    the session is still running; the session is kept. Poll ``GET /api/chat/turns/{turn_id}`` until
+    the turn ends, then retry.
+    """
     try:
         if not delete_session_for_user(db, session_id, current_user.id):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
@@ -424,7 +451,7 @@ async def delete_session(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@router.post("/chat", response_model=ChatResponse)
+@router.post("/chat", response_model=ChatResponse, responses={409: _TURN_CONFLICT_409})
 async def chat(
     body: ChatRequest,
     current_user=Depends(get_current_user),
@@ -437,6 +464,9 @@ async def chat(
     - Deducts tokens based on agent trajectory length (tool calls + LLM steps).
     - Minimum cost: 1 token per message.
     - Returns 402 if the user has insufficient token balance.
+    - Returns 409 "A turn is already running in this session" if session_id names a session whose
+      turn has not finished; a session runs one turn at a time. Nothing is charged. Poll
+      ``GET /api/chat/turns/{turn_id}`` until it ends, then retry.
     """
     balance = token_service.get_balance(current_user.id, db)
     if balance < 1:
@@ -520,6 +550,7 @@ async def chat(
             }
         },
         404: {"content": {"application/json": {"example": {"detail": "Session not found"}}}},
+        409: _TURN_CONFLICT_409,
     },
 )
 async def chat_stream(
@@ -551,6 +582,9 @@ async def chat_stream(
 
     - Requires authentication (Bearer token).
     - Returns 402 if the user has insufficient token balance.
+    - Returns 409 "A turn is already running in this session" if session_id names a session whose
+      turn has not finished; a session runs one turn at a time. Nothing is charged. Poll
+      ``GET /api/chat/turns/{turn_id}`` until it ends, then retry.
     - If session_id is set: load session history, append body.messages, then persist new user + assistant messages on done.
     """
     balance = token_service.get_balance(current_user.id, db)

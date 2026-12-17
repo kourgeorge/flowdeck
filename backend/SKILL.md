@@ -669,7 +669,7 @@ inside `token` text; if you see one, parse it as a chart rather than rendering i
 GET    /api/chat/sessions              # list; each item may carry an active_turn
 POST   /api/chat/sessions              # create a session explicitly
 GET    /api/chat/sessions/{id}         # full message history + active_turn
-DELETE /api/chat/sessions/{id}         # 204
+DELETE /api/chat/sessions/{id}         # 204, or 409 while a turn is running
 GET    /api/chat/turns/{turn_id}       # status of one turn
 ```
 
@@ -677,11 +677,24 @@ GET    /api/chat/turns/{turn_id}       # status of one turn
 `{id, session_id, status, last_thinking_status, error_message, created_at, updated_at}` — use it to poll a
 turn whose SSE stream you dropped, instead of re-sending the message and paying twice.
 
+**One turn at a time.** A session runs one turn at a time. While a turn is still running (its `status` is
+`running`):
+
+- `POST /api/chat` or `POST /api/chat/stream` with that `session_id` answers **409**
+  `"A turn is already running in this session"`. Nothing is charged and no turn is started.
+- `DELETE /api/chat/sessions/{id}` answers **409**
+  `"Wait for the running turn to finish before deleting this session"`. Nothing is deleted.
+
+In both cases, poll `GET /api/chat/turns/{turn_id}` until its `status` is no longer `running`
+(`completed` or `failed`), then retry. If you don't have the `turn_id`, `GET /api/chat/sessions/{id}`
+shows it as `active_turn`. Turns in different sessions do not block each other.
+
 Stored messages (`GET /api/chat/sessions/{id}`) include `tool_call_events`, `skill_activation_events`,
 `charts`, `follow_up_questions`, `cost_usd`, and `model_metadata` alongside the text.
 
 **Token cost:** variable, derived from the LLM tokens the turn consumed. Minimum **1** platform token per
-message. Returns **402** if the balance is insufficient.
+message. Returns **402** if the balance is insufficient, and **409** (nothing charged) if the session
+already has a running turn.
 
 **Context:** the optional `context` object can include `tickers`, a list of at most **500** ticker symbols
 (same symbol rule as `/api/subscriptions`: letters, digits and `. ^ = -`, up to 32 characters). Symbols are
@@ -1285,10 +1298,10 @@ API keys do **not** work on the analysis WebSocket — its `?token=` parameter i
 | POST | `/api/subscriptions` | Yes | Subscribe (`ticker`, `email_updates`); 409 past 20 stocks |
 | PATCH | `/api/subscriptions/{ticker}` | Yes | Update subscription preferences |
 | DELETE | `/api/subscriptions/{ticker}` | Yes | Unsubscribe (204) |
-| POST | `/api/chat` | Yes | Chat with AI analyst (variable tokens) |
-| POST | `/api/chat/stream` | Yes | Chat with SSE streaming (variable tokens) |
+| POST | `/api/chat` | Yes | Chat with AI analyst (variable tokens); 409 if the session's turn is still running |
+| POST | `/api/chat/stream` | Yes | Chat with SSE streaming (variable tokens); 409 if the session's turn is still running |
 | GET/POST | `/api/chat/sessions` | Yes | List / create chat sessions |
-| GET/DELETE | `/api/chat/sessions/{id}` | Yes | Session history / delete (204) |
+| GET/DELETE | `/api/chat/sessions/{id}` | Yes | Session history / delete (204, or 409 while a turn is running) |
 | GET | `/api/chat/turns/{turn_id}` | Yes | Poll a turn's status |
 | POST | `/api/analyses/start` | Yes | Start AI analysis (200 tokens) |
 | GET | `/api/analyses/{analysis_run_id}/status` | Yes | Analysis status |
