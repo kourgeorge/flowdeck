@@ -26,6 +26,7 @@ from database import get_db
 from services.digest_service import (
     DateOutOfRangeError,
     InsufficientDigestBalance,
+    email_new_brief,
     find_reusable_brief,
     run_and_store_digest,
     delete_brief as svc_delete_brief,
@@ -73,6 +74,11 @@ class DigestResponse(BaseModel):
     reused: bool = False
     # When the returned brief was made (ISO, UTC). Set for reused briefs.
     created_at: Optional[str] = None
+    # What happened to the email of a newly made brief. Null for a reused
+    # brief or when no send was tried (no address on the account). "sent" or
+    # "unknown" means it may be in the inbox already, so clients should not
+    # offer "Email this brief" again straight away.
+    emailed: Optional[Literal["sent", "unknown", "failed", "not_configured"]] = None
 
 
 class DigestDatesResponse(BaseModel):
@@ -178,6 +184,12 @@ async def get_digest(
     news), fetches evidence and platform reports, then runs interpretation agents to
     produce a narrative brief and a "what to watch" section. Use span=daily (default)
     or span=weekly.
+
+    A newly made brief is also emailed to the account's address before the
+    response is sent, so the response can wait for the mail server (up to about
+    45 seconds when SMTP is slow). "emailed" says what happened: "sent",
+    "unknown" (may have arrived; do not resend straight away), "failed" or
+    "not_configured". It is null for a reused brief or when no email was tried.
     """
     if date is not None:
         # Check before run_and_store_digest charges tokens. The agent used to be
@@ -250,7 +262,6 @@ async def get_digest(
             user_note=user_note,
             narrative_style=narrative_style,
             user_focus_tickers=user_focus_tickers,
-            user_email=current_user.email,
         )
     except InsufficientDigestBalance as e:
         # Only a failed balance check is a 402. Any other RuntimeError falls
@@ -275,6 +286,12 @@ async def get_digest(
         # so it stays in the log and the client gets a fixed message.
         raise HTTPException(status_code=500, detail="Digest generation failed")
 
+    # Sent here, after the brief is saved and paid for, so the outcome can go in
+    # the response. It used to be sent inside run_and_store_digest with the
+    # result thrown away, so users did not know the brief was already mailed
+    # and pressed "Email this brief" for a second copy.
+    emailed = await email_new_brief(execution_id, current_user.id, getattr(current_user, "email", None))
+
     share_url = get_share_url(execution_id) if execution_id else None
     return DigestResponse(
         # BriefPage's "send email" button needs this id for a brief made just now.
@@ -298,6 +315,7 @@ async def get_digest(
         raw_metadata=metadata,
         share_url=share_url,
         focus_snapshot=getattr(result, "focus_snapshot", None),
+        emailed=emailed,
     )
 
 

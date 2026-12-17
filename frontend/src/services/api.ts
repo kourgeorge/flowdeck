@@ -1142,6 +1142,11 @@ export interface DigestResponse {
   reused?: boolean;
   /** When the returned brief was made (ISO, UTC); set for reused briefs. */
   created_at?: string | null;
+  /**
+   * What happened to the email of a newly made brief. Null for a reused brief or
+   * when no email was tried. "sent" and "unknown" mean it may already be in the inbox.
+   */
+  emailed?: 'sent' | 'unknown' | 'failed' | 'not_configured' | null;
   references?: {
     label: string;
     url?: string | null;

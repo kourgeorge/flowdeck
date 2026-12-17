@@ -1,6 +1,6 @@
 """The on-demand brief's email must not block the event loop.
 
-send_daily_digest_email_to_user is a blocking SMTP send (30 s timeout, then a
+deliver_daily_digest_email_to_user is a blocking SMTP send (30 s timeout, then a
 15 s API fallback). It used to run on the loop, so a slow mail server froze
 every other request in the single backend process while a brief was emailed.
 """
@@ -65,7 +65,7 @@ def _patch(monkeypatch, send):
         calls["emails"].append((execution_id, user_email))
         return send()
 
-    monkeypatch.setattr(email_service, "send_daily_digest_email_to_user", _send)
+    monkeypatch.setattr(email_service, "deliver_daily_digest_email_to_user", _send)
     monkeypatch.setattr(digest_router, "get_share_url", lambda execution_id: None)
     return calls
 
@@ -84,7 +84,7 @@ def _app():
 
 
 def test_slow_email_does_not_block_other_requests(monkeypatch):
-    calls = _patch(monkeypatch, send=lambda: time.sleep(2) or True)
+    calls = _patch(monkeypatch, send=lambda: time.sleep(2) or email_service.SENT)
     app = _app()
 
     async def scenario():
@@ -128,6 +128,7 @@ def test_failing_email_still_returns_brief(monkeypatch):
 
     assert r.status_code == 200, r.text
     assert r.json()["execution_id"] == 42
+    assert r.json()["emailed"] == "failed"
     assert calls["status"] == [(42, "completed")]
     assert calls["saved"] == [42]
     assert calls["refunds"] == []

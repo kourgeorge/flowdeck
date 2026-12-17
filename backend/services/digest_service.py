@@ -334,7 +334,8 @@ async def run_and_store_digest(
     - Deducts tokens and creates an Execution.
     - Runs the digest workflow.
     - Persists the Report with metadata.
-    - Sends email notification to user if user_email is provided.
+    - Emails the brief if user_email is provided (outcome only logged; use
+      email_new_brief directly to get it).
     - Returns (result, metadata, execution_id, slot).
     """
     # Import before charging: a broken ai_engine should fail without taking tokens.
@@ -448,19 +449,51 @@ async def run_and_store_digest(
     except Exception as e:
         logger.warning("Failed to update Usage entry with LLM data: %s", e)
 
-    # Send email notification to user if email is provided (best-effort; do not fail digest)
+    # The HTTP route emails through email_new_brief itself so it can report the
+    # outcome; this stays for callers that only want the send.
     if user_email:
-        try:
-            from services.email_service import send_daily_digest_email_to_user
-            # A blocking SMTP send (30 s timeout, then a 15 s API fallback) used to
-            # run on the event loop and freeze every request in the process. The
-            # function opens its own SessionLocal, so the thread never touches `db`.
-            await asyncio.to_thread(send_daily_digest_email_to_user, execution_id, user_email)
-            logger.info("Brief email sent to user_id=%s execution_id=%s", user_id, execution_id)
-        except Exception as e:
-            logger.warning("Failed to send brief email to user_id=%s execution_id=%s: %s", user_id, execution_id, e)
+        await email_new_brief(execution_id, user_id, user_email)
 
     return result, metadata, execution_id, slot
+
+
+async def email_new_brief(execution_id: Optional[int], user_id: int, user_email: Optional[str]) -> Optional[str]:
+    """Email a just-made brief to `user_email`; return the delivery outcome.
+
+    Returns None when no send was attempted (no run id or no address),
+    otherwise SENT, UNKNOWN, FAILED or NOT_CONFIGURED. This used to throw the
+    result away and always log "Brief email sent", even when SMTP failed or no
+    mail service was set up. The send never fails the brief: a crash in the
+    sender counts as FAILED.
+    """
+    if not execution_id or not user_email:
+        return None
+    from services import email_service
+
+    try:
+        # A blocking SMTP send (30 s timeout, then a 15 s API fallback) used to
+        # run on the event loop and freeze every request in the process. The
+        # function opens its own SessionLocal, so the thread never touches `db`.
+        outcome = await asyncio.to_thread(
+            email_service.deliver_daily_digest_email_to_user, execution_id, user_email
+        )
+    except Exception as e:
+        logger.warning(
+            "Brief email failed for user_id=%s execution_id=%s: %s", user_id, execution_id, e
+        )
+        return email_service.FAILED
+
+    if outcome == email_service.SENT:
+        logger.info("Brief email sent to user_id=%s execution_id=%s", user_id, execution_id)
+        return outcome
+    if outcome not in (email_service.UNKNOWN, email_service.FAILED, email_service.NOT_CONFIGURED):
+        # NO_BRIEF (the run was just saved, so this means a lost report) or an
+        # unexpected value: nothing reached the user.
+        outcome = email_service.FAILED
+    logger.warning(
+        "Brief email not confirmed for user_id=%s execution_id=%s: %s", user_id, execution_id, outcome
+    )
+    return outcome
 
 
 def _completed_brief_filters(user_id: int) -> tuple:

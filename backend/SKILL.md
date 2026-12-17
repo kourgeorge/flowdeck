@@ -1002,7 +1002,22 @@ routes below.
 
 The response carries `narrative`, `what_to_watch`, `priority_tickers`, `important_events`, `span_type` /
 `span_label`, `references`, `resources`, `agent_steps`, `focus_snapshot`, `execution_id`, a `share_url` for the
-brief, `reused` (true when an existing brief was returned free) and `created_at` (set for reused briefs).
+brief, `reused` (true when an existing brief was returned free), `created_at` (set for reused briefs) and
+`emailed` (see below).
+
+**Email.** A newly made brief is also emailed to your account address before the response comes back, so the
+request can wait for the mail server (up to about 45 seconds when it is slow). `emailed` says what happened:
+
+| `emailed` | Meaning | Use `send-email` for this brief? |
+|-----------|---------|-------------------|
+| `"sent"` | Sent. | No, you would get it twice |
+| `"unknown"` | The mail server timed out after it may have taken the email. | No, or you may get it twice |
+| `"failed"` | Not sent. | Yes, later |
+| `"not_configured"` | No mail service, or no usable address on your account. Not sent. | No, it would fail the same way |
+| `null` | No email was tried: the brief was reused, or your account has no address. | Yes, if you want it |
+
+The brief is returned even when the email fails.
+
 Returns **400** (nothing charged) for a bad `date`: `Invalid date, expected a real date as YYYY-MM-DD`. A bad
 `timezone` also returns **400** (nothing charged): `Choose a valid IANA timezone, such as America/New_York.`
 Returns **402** when the balance is under 20 tokens, **503** if the digest engine is unavailable.

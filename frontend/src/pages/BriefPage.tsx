@@ -198,6 +198,10 @@ export default function BriefPage() {
   // digestError so a failed send doesn't hide the brief's empty state.
   const [emailBriefNotice, setEmailBriefNotice] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
   const [newBriefModalOpen, setNewBriefModalOpen] = useState<boolean>(false);
+  // Briefs the server already emailed when it made them ("sent", or "unknown"
+  // after a mail-server timeout). Offering "Email this brief" for them right
+  // away got users a second copy.
+  const [autoEmailedIds, setAutoEmailedIds] = useState<Record<number, 'sent' | 'unknown'>>({});
 
   useEffect(() => {
     if (!user || digestDates.length > 0) return;
@@ -255,6 +259,11 @@ export default function BriefPage() {
       params.fresh = true;
       const data = await digestApi.getDigest(params);
       setDigest(data);
+      const executionId = data.execution_id;
+      const emailed = data.emailed;
+      if (executionId != null && (emailed === 'sent' || emailed === 'unknown')) {
+        setAutoEmailedIds((prev) => ({ ...prev, [executionId]: emailed }));
+      }
       const slot = data.span_type === 'weekly' ? `w:${data.digest_date}` : data.digest_date;
       setSelectedDigestDate(slot);
       setDigestDates((prev) => (prev.includes(slot) ? prev : [...prev, slot].sort()));
@@ -980,15 +989,19 @@ export default function BriefPage() {
                             <button
                               type="button"
                               onClick={() => handleSendBriefEmail(selectedBrief.execution_id)}
-                              disabled={emailBriefSendingId === selectedBrief.execution_id}
+                              disabled={emailBriefSendingId === selectedBrief.execution_id || autoEmailedIds[selectedBrief.execution_id] != null}
                               className={`inline-flex items-center justify-center p-1.5 rounded border hover:bg-gray-800/80 ${
-                                emailBriefSentId === selectedBrief.execution_id
+                                emailBriefSentId === selectedBrief.execution_id || autoEmailedIds[selectedBrief.execution_id] != null
                                   ? 'border-emerald-500/70 text-emerald-400'
                                   : 'border-gray-500 text-gray-300'
                               } disabled:opacity-60 disabled:cursor-not-allowed`}
                               title={
                                 emailBriefSendingId === selectedBrief.execution_id
                                   ? 'Sending email…'
+                                  : autoEmailedIds[selectedBrief.execution_id] === 'sent'
+                                    ? 'Already emailed to you'
+                                    : autoEmailedIds[selectedBrief.execution_id] === 'unknown'
+                                      ? 'This brief may already have been emailed to you'
                                   : emailBriefSentId === selectedBrief.execution_id
                                     ? 'Emailed!'
                                     : 'Email this brief to me'
@@ -996,6 +1009,10 @@ export default function BriefPage() {
                               aria-label={
                                 emailBriefSendingId === selectedBrief.execution_id
                                   ? 'Sending email'
+                                  : autoEmailedIds[selectedBrief.execution_id] === 'sent'
+                                    ? 'Already emailed to you'
+                                    : autoEmailedIds[selectedBrief.execution_id] === 'unknown'
+                                      ? 'This brief may already have been emailed to you'
                                   : emailBriefSentId === selectedBrief.execution_id
                                     ? 'Emailed!'
                                     : 'Email this brief to me'
@@ -1003,7 +1020,7 @@ export default function BriefPage() {
                             >
                               {emailBriefSendingId === selectedBrief.execution_id ? (
                                 <SpinnerIcon />
-                              ) : emailBriefSentId === selectedBrief.execution_id ? (
+                              ) : emailBriefSentId === selectedBrief.execution_id || autoEmailedIds[selectedBrief.execution_id] != null ? (
                                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.5 12.75l6 6 9-13.5" />
                                 </svg>
@@ -1179,15 +1196,19 @@ export default function BriefPage() {
                             <button
                               type="button"
                               onClick={() => handleSendBriefEmail(digest.execution_id!)}
-                              disabled={emailBriefSendingId === digest.execution_id}
+                              disabled={emailBriefSendingId === digest.execution_id || autoEmailedIds[digest.execution_id!] != null}
                               className={`inline-flex items-center justify-center p-1.5 rounded border hover:bg-gray-800/80 ${
-                                emailBriefSentId === digest.execution_id
+                                emailBriefSentId === digest.execution_id || autoEmailedIds[digest.execution_id!] != null
                                   ? 'border-emerald-500/70 text-emerald-400'
                                   : 'border-gray-500 text-gray-300'
                               } disabled:opacity-60 disabled:cursor-not-allowed`}
                               title={
                                 emailBriefSendingId === digest.execution_id
                                   ? 'Sending email…'
+                                  : autoEmailedIds[digest.execution_id!] === 'sent'
+                                    ? 'Already emailed to you'
+                                    : autoEmailedIds[digest.execution_id!] === 'unknown'
+                                      ? 'This brief may already have been emailed to you'
                                   : emailBriefSentId === digest.execution_id
                                     ? 'Emailed!'
                                     : 'Email this brief to me'
@@ -1195,6 +1216,10 @@ export default function BriefPage() {
                               aria-label={
                                 emailBriefSendingId === digest.execution_id
                                   ? 'Sending email'
+                                  : autoEmailedIds[digest.execution_id!] === 'sent'
+                                    ? 'Already emailed to you'
+                                    : autoEmailedIds[digest.execution_id!] === 'unknown'
+                                      ? 'This brief may already have been emailed to you'
                                   : emailBriefSentId === digest.execution_id
                                     ? 'Emailed!'
                                     : 'Email this brief to me'
@@ -1202,7 +1227,7 @@ export default function BriefPage() {
                             >
                               {emailBriefSendingId === digest.execution_id ? (
                                 <SpinnerIcon />
-                              ) : emailBriefSentId === digest.execution_id ? (
+                              ) : emailBriefSentId === digest.execution_id || autoEmailedIds[digest.execution_id!] != null ? (
                                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.5 12.75l6 6 9-13.5" />
                                 </svg>
