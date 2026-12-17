@@ -136,6 +136,25 @@ def test_alpha_vantage_request_error_is_not_chained_to_keyed_error(monkeypatch, 
         assert isinstance(exc, alpha_vantage_common.AlphaVantageRateLimitError)
 
 
+def test_alpha_vantage_timeout_stays_a_timeout_without_the_key(monkeypatch):
+    # test_vendor_request_timeouts expects requests.Timeout; the redacted error must still be one.
+    monkeypatch.setenv("ALPHA_VANTAGE_API_KEY", AV_KEY)
+
+    def timed_out(url, params=None, timeout=None):
+        prepared = requests.Request("GET", url, params=params).prepare()
+        raise requests.Timeout(f"Read timed out. (url: {prepared.url})")
+
+    monkeypatch.setattr(alpha_vantage_common.requests, "get", timed_out)
+
+    with pytest.raises(requests.Timeout) as excinfo:
+        alpha_vantage_common._make_api_request("RSI", {"symbol": "AAPL"})
+
+    exc = excinfo.value
+    assert isinstance(exc, alpha_vantage_common.AlphaVantageError)
+    assert exc.__cause__ is None and exc.__suppress_context__
+    _assert_no_key(AV_KEY, str(exc), _exception_text(exc))
+
+
 @pytest.mark.parametrize("mode", FAILURES)
 def test_fred_failure_hides_key(monkeypatch, caplog, capsys, mode):
     monkeypatch.setattr(mrs, "FRED_API_KEY", FRED_KEY)

@@ -38,6 +38,14 @@ class AlphaVantageRateLimitError(AlphaVantageError):
     pass
 
 
+class AlphaVantageTimeoutError(AlphaVantageError, requests.Timeout):
+    """A timed-out call, re-raised with the key removed from its text.
+
+    Also a requests.Timeout so callers (and test_vendor_request_timeouts) that tell a
+    timeout apart from other failures still can after the T-527 redaction.
+    """
+
+
 # Keys Alpha Vantage uses for its "no data for you" replies.
 _MESSAGE_KEYS = ("Information", "Note", "Error Message")
 
@@ -78,6 +86,10 @@ def _make_api_request(function_name: str, params: dict) -> Union[dict, str]:
         if status == 429:
             raise AlphaVantageRateLimitError(
                 f"Alpha Vantage {function_name} rate limited (HTTP 429): {detail}"
+            ) from None
+        if isinstance(e, requests.Timeout):
+            raise AlphaVantageTimeoutError(
+                f"Alpha Vantage {function_name} timed out: {detail}"
             ) from None
         raise AlphaVantageError(f"Alpha Vantage {function_name} request failed: {detail}") from None
 
