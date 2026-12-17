@@ -29,7 +29,12 @@ from ai_engine.llm_usage import (
 from ai_engine.tradingagents.agents.utils.trace_utils import json_safe, make_agent_step, preview_text
 from ai_engine.processing import build_important_events
 
-from .context_builder import PlatformReportsLoader, PortfolioTickersLoader, build_digest_context
+from .context_builder import (
+    PlatformReportsLoader,
+    PortfolioTickersLoader,
+    build_digest_context,
+    close_as_of,
+)
 from .agents import (
     run_focus_selector,
     run_ticker_interpreter,
@@ -239,6 +244,25 @@ def _format_span_label(span_type: SpanType, start_date: Optional[str], end_date:
 
 def _append_workflow_step(state: DigestWorkflowState, **kwargs: Any) -> None:
     state.agent_steps.append(make_agent_step(**kwargs))
+
+
+def _snapshot_price(quote: Dict[str, Any], bars: List[Dict[str, Any]], digest_date: str) -> Optional[float]:
+    """Price shown for a ticker on the brief: the live quote for a brief for today,
+    the close on the brief's date for a past brief, None for a date past the history.
+
+    A bar dated after digest_date means the brief is for a past date, so the live quote
+    would show today's price next to that date's moves. Without bars there is nothing to
+    judge by and the live quote stays, as before.
+    """
+    live = quote.get("current_price") or quote.get("price")
+    if not bars:
+        return float(live) if live is not None else None
+    cutoff = digest_date[:10]
+    if any(str(b.get("date") or "")[:10] > cutoff for b in bars):
+        return close_as_of(bars, digest_date)
+    if close_as_of(bars, digest_date) is None:
+        return None
+    return float(live) if live is not None else None
 
 
 def _build_ticker_resource_snapshot(ctx: Any, ticker: str) -> Dict[str, Any]:
@@ -533,9 +557,10 @@ def run_digest(
         returns_1d = getattr(ctx, "returns_1d", {}) or {}
         returns_5d = getattr(ctx, "returns_5d", {}) or {}
         returns_span = getattr(ctx, "returns_span", {}) or {}
+        ohlcv_history = getattr(ctx, "ohlcv_history", {}) or {}
         for t in ctx.priority_tickers:
             q = quotes.get(t) or {}
-            price = q.get("current_price") or q.get("price")
+            price = _snapshot_price(q, ohlcv_history.get(t) or [], end_date or digest_date)
             name = q.get("name") or q.get("shortName")
             change_pct = None
             if span_type == "daily":

@@ -94,3 +94,113 @@ def test_run_digest_daily_has_no_span(monkeypatch):
     seen = _captured_context_kwargs(monkeypatch, span_type="daily")
     assert seen["span_trading_days"] is None
     assert seen["span_start_date"] is None
+
+
+# --- T-548: moves are measured up to the brief's date, not up to the newest bar ---
+
+
+def _history_past_brief_date():
+    # Weekdays from Mon 2026-10-05 to Thu 2026-12-17, closes 100, 101, ... 153
+    bars = _weekday_bars(date(2026, 10, 5), [float(c) for c in range(100, 154)])
+    assert bars[-1]["date"] == "2026-12-17"
+    return bars
+
+
+def _close(bars, day):
+    return next(b["close"] for b in bars if b["date"] == day)
+
+
+def _last_on_or_before(bars, day):
+    return [b for b in bars if b["date"] <= day][-1]
+
+
+def test_past_weekly_brief_measures_up_to_brief_date():
+    bars = _history_past_brief_date()
+    r1, r5, span, _ = _compute_returns_and_abnormal(
+        {"T": bars}, ["T"], span_trading_days=7, span_start_date="2026-10-25", end_date="2026-11-01"
+    )
+    # 2026-11-01 is a Sunday: the end close is Fri 2026-10-30, the start close Fri 2026-10-23.
+    end = _last_on_or_before(bars, "2026-11-01")
+    start = _last_on_or_before(bars, "2026-10-25")
+    assert end["date"] == "2026-10-30" and start["date"] == "2026-10-23"
+    assert span["T"] == pytest.approx((end["close"] - start["close"]) / start["close"] * 100)
+    # 1-day move: the last bar on or before the brief date against the bar before it.
+    prev = _close(bars, "2026-10-29")
+    assert r1["T"] == pytest.approx((end["close"] - prev) / prev * 100)
+    c5 = _close(bars, "2026-10-23")
+    assert r5["T"] == pytest.approx((end["close"] - c5) / c5 * 100)
+
+
+def test_past_daily_brief_one_day_move_is_for_brief_date():
+    bars = _history_past_brief_date()
+    r1, _, _, _ = _compute_returns_and_abnormal({"T": bars}, ["T"], end_date="2026-11-04")
+    c_now, c_prev = _close(bars, "2026-11-04"), _close(bars, "2026-11-03")
+    assert r1["T"] == pytest.approx((c_now - c_prev) / c_prev * 100)
+
+
+def test_future_brief_date_gives_no_moves():
+    bars = _history_past_brief_date()
+    r1, r5, span, abnormal = _compute_returns_and_abnormal(
+        {"T": bars}, ["T"], span_trading_days=7, span_start_date="2027-01-08", end_date="2027-01-15"
+    )
+    assert r1["T"] is None and r5["T"] is None and span["T"] is None
+    assert abnormal["T"] is False
+
+
+def test_span_start_and_end_on_same_bar_is_none_not_zero():
+    bars = _history_past_brief_date()
+    # Start Sat 2026-10-24 and end Sun 2026-10-25 both land on Fri 2026-10-23.
+    _, _, span, _ = _compute_returns_and_abnormal(
+        {"T": bars}, ["T"], span_trading_days=7, span_start_date="2026-10-24", end_date="2026-10-25"
+    )
+    assert span["T"] is None
+
+
+def test_brief_for_today_is_unchanged():
+    bars = _history_past_brief_date()
+    kwargs = dict(span_trading_days=7, span_start_date="2026-12-10")
+    before = _compute_returns_and_abnormal({"T": bars}, ["T"], **kwargs)
+    after = _compute_returns_and_abnormal({"T": bars}, ["T"], end_date="2026-12-17", **kwargs)
+    assert after == before
+    assert after[0]["T"] == pytest.approx((153 - 152) / 152 * 100)
+
+
+def test_build_digest_context_measures_up_to_digest_date(monkeypatch):
+    from ai_engine.briefing_agent import context_builder
+
+    seen = {}
+
+    def fake_compute(history, tickers, **kwargs):
+        seen.update(kwargs)
+        raise _Stop()
+
+    class _Fetcher:
+        def get_quotes_batch(self, tickers):
+            return {}
+
+    monkeypatch.setattr(context_builder, "_fetch_market_context", lambda *a, **k: ({}, None, None))
+    monkeypatch.setattr(context_builder, "_get_user_context_snapshot", lambda *a, **k: {})
+    monkeypatch.setattr(context_builder, "_load_ohlcv_history", lambda *a, **k: {})
+    monkeypatch.setattr(context_builder, "_compute_returns_and_abnormal", fake_compute)
+    with pytest.raises(_Stop):
+        context_builder.build_digest_context(
+            user_id=1,
+            digest_date="2026-11-01",
+            max_priority_tickers=3,
+            db=None,
+            fetcher=_Fetcher(),
+            portfolio_tickers_loader=lambda uid, db: ["T"],
+        )
+    assert seen["end_date"] == "2026-11-01"
+
+
+def test_snapshot_price_for_past_brief_is_end_date_close():
+    bars = _history_past_brief_date()
+    live = {"current_price": 999.0}
+    assert runner._snapshot_price(live, bars, "2026-11-01") == _close(bars, "2026-10-30")
+    # Today: the live quote, as before.
+    assert runner._snapshot_price(live, bars, "2026-12-17") == 999.0
+    # Future date: no price rather than today's.
+    assert runner._snapshot_price(live, bars, "2027-01-15") is None
+    # No history to judge by: the live quote, as before.
+    assert runner._snapshot_price(live, [], "2026-12-17") == 999.0

@@ -179,8 +179,14 @@ def _load_rsi_maps(
     return out
 
 
-def _close_on_or_before(data: List[Dict[str, Any]], date_str: str) -> Optional[float]:
-    """Close of the latest bar dated on or before date_str, or None if no bar is that old."""
+# How far before the brief's end date the last close may be and still count as that
+# day's close: covers a weekend plus a holiday (e.g. Thanksgiving Thu -> Sun brief).
+# Older than that means the brief date is past the history (a future date), so no move.
+END_CLOSE_MAX_GAP_DAYS = 4
+
+
+def _bar_on_or_before(data: List[Dict[str, Any]], date_str: str) -> Tuple[Optional[str], Optional[float]]:
+    """(day, close) of the latest bar dated on or before date_str, or (None, None) if no bar is that old."""
     cutoff = date_str[:10]
     best_date: Optional[str] = None
     best_close: Optional[float] = None
@@ -193,7 +199,30 @@ def _close_on_or_before(data: List[Dict[str, Any]], date_str: str) -> Optional[f
         day = str(d)[:10]
         if day <= cutoff and (best_date is None or day >= best_date):
             best_date, best_close = day, float(c)
-    return best_close
+    return best_date, best_close
+
+
+def _close_on_or_before(data: List[Dict[str, Any]], date_str: str) -> Optional[float]:
+    """Close of the latest bar dated on or before date_str, or None if no bar is that old."""
+    return _bar_on_or_before(data, date_str)[1]
+
+
+def _bars_up_to(data: List[Dict[str, Any]], end_date: str) -> Optional[List[Dict[str, Any]]]:
+    """Bars dated on or before end_date (order kept), or None when the last of them is
+    more than END_CLOSE_MAX_GAP_DAYS before end_date, so no close stands for that day."""
+    cutoff = end_date[:10]
+    kept = [row for row in data if row.get("date") is not None and str(row["date"])[:10] <= cutoff]
+    last_day, _ = _bar_on_or_before(kept, cutoff)
+    if last_day is None:
+        return None
+    gap = (datetime.strptime(cutoff, "%Y-%m-%d") - datetime.strptime(last_day, "%Y-%m-%d")).days
+    return kept if gap <= END_CLOSE_MAX_GAP_DAYS else None
+
+
+def close_as_of(data: List[Dict[str, Any]], end_date: str) -> Optional[float]:
+    """Close standing for end_date (see _bars_up_to), or None."""
+    kept = _bars_up_to(data, end_date)
+    return _close_on_or_before(kept, end_date) if kept else None
 
 
 def _compute_returns_and_abnormal(
@@ -201,6 +230,7 @@ def _compute_returns_and_abnormal(
     tickers: List[str],
     span_trading_days: Optional[int] = None,
     span_start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
 ) -> tuple[
     Dict[str, Optional[float]],
     Dict[str, Optional[float]],
@@ -214,6 +244,11 @@ def _compute_returns_and_abnormal(
     needs this: 7 bars back is ~9-11 calendar days, so a "week" move was really a
     7-trading-day move, and counting bars also drifts across holidays. If no close is
     that old, the span return is None rather than a shorter window.
+
+    When end_date (YYYY-MM-DD) is given, only bars dated on or before it count, so a
+    brief for a past date shows the moves up to that date, not up to the newest bar (a
+    brief for 2026-11-01 built on 2026-12-17 showed +33.6% for "the week"). If no bar is
+    on or within END_CLOSE_MAX_GAP_DAYS before end_date, every move is None.
     """
     returns_1d: Dict[str, Optional[float]] = {}
     returns_5d: Dict[str, Optional[float]] = {}
@@ -226,6 +261,8 @@ def _compute_returns_and_abnormal(
     for ticker in tickers:
         try:
             data = history_map.get(ticker) or []
+            if end_date:
+                data = _bars_up_to(data, end_date) or []
             if len(data) < min_bars:
                 returns_1d[ticker] = None
                 returns_5d[ticker] = None
@@ -250,9 +287,14 @@ def _compute_returns_and_abnormal(
             returns_1d[ticker] = r1
             returns_5d[ticker] = r5
             if need_span and span_start_date:
-                c_start = _close_on_or_before(data, span_start_date)
+                start_day, c_start = _bar_on_or_before(data, span_start_date)
+                end_day, _ = _bar_on_or_before(data, end_date or "9999-12-31")
+                # Start and end on the same bar (e.g. a span inside one weekend) is no
+                # measured move, so None rather than a made-up 0%.
                 returns_span[ticker] = (
-                    (c_now - c_start) / c_start * 100.0 if c_start else None
+                    (c_now - c_start) / c_start * 100.0
+                    if c_start and start_day != end_day
+                    else None
                 )
             elif need_span and len(closes) >= span_trading_days + 1:
                 c_start = closes[-(span_trading_days + 1)]
@@ -570,7 +612,12 @@ def build_digest_context(
     quotes = fetcher.get_quotes_batch(tickers) or {}
     ohlcv_history = _load_ohlcv_history(fetcher, tickers)
     returns_1d, returns_5d, returns_span, abnormal_signal = _compute_returns_and_abnormal(
-        ohlcv_history, tickers, span_trading_days=span_trading_days, span_start_date=span_start_date
+        ohlcv_history,
+        tickers,
+        span_trading_days=span_trading_days,
+        span_start_date=span_start_date,
+        # Custom spans end at end_date; weekly/daily end_date is digest_date.
+        end_date=end_date or digest_date,
     )
     future_events = _load_future_events(fetcher, tickers)
     insider = _load_insider_transactions(fetcher, tickers, limit=20)
