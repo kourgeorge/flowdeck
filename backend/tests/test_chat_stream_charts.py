@@ -88,3 +88,27 @@ def test_follow_ups_after_chart_still_work(monkeypatch):
     assert _charts(events) == [SPEC_A]
     assert events[-1]["type"] == "done"
     assert events[-1]["follow_up_questions"] == ["More?", "Less?"]
+
+
+def test_last_line_and_middle_lines_follow_the_same_rules(monkeypatch):
+    # The last line goes through the same drain as every other line, so a
+    # follow-up line mid-reply and one on the last line are handled alike,
+    # and the chart event always comes before done.
+    mid = _run(
+        monkeypatch,
+        ['FOLLOW_UP_JSON:["More?"]\n', "CHART_JSON:" + json.dumps(SPEC_A)],
+    )
+    assert [e["type"] for e in mid if e["type"] != "token"] == ["chart", "done"]
+    assert _charts(mid) == [SPEC_A]
+    assert mid[-1]["follow_up_questions"] == ["More?"]
+
+
+def test_reply_ending_in_newline_adds_nothing_at_done(monkeypatch):
+    events = _run(monkeypatch, ["CHART_JSON:" + json.dumps(SPEC_A) + "\n"])
+    assert _charts(events) == [SPEC_A]
+    assert events[-1] == {
+        "type": "done",
+        "tokens_used": 5,
+        "tools_called": 0,
+        "follow_up_questions": [],
+    }

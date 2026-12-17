@@ -479,17 +479,15 @@ class ChatService:
                     # Flush reply buffer and inject follow_up_questions into done event
                     if '"type":"done"' in event or '"type": "done"' in event:
                         try:
-                            fu_remainder, cleaned_remainder = _extract_follow_ups(reply_buffer)
-                            if fu_remainder:
-                                follow_ups_list = fu_remainder
                             # The last line has no trailing newline, so
-                            # drain_reply_buffer never saw it; a chart there
-                            # would otherwise be lost (the UI and the saved
-                            # turn only keep chart events).
-                            chart_specs, _ = _extract_chart_specs(cleaned_remainder)
-                            reply_buffer = ""
-                            for spec in chart_specs:
-                                yield f"data: {json.dumps({'type': 'chart', 'spec': spec})}\n\n"
+                            # drain_reply_buffer has not seen it yet; a chart
+                            # there would otherwise be lost (the UI and the
+                            # saved turn only keep chart events). Closing the
+                            # line and draining it keeps one copy of the
+                            # follow-up/chart rules: a hand-written second copy
+                            # here already drifted once (T-542).
+                            reply_buffer += "\n"
+                            yield from drain_reply_buffer()
                             payload = json.loads(event.removeprefix("data: ").strip())
                             payload["follow_up_questions"] = follow_ups_list
                             yield f"data: {json.dumps(payload)}\n\n"
