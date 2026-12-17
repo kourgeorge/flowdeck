@@ -400,12 +400,18 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# PATCH is required: /api/me, /api/me/investor-profile, /api/subscriptions/{ticker}
+# and the API key toggles are PATCH routes, and when the API has its own address
+# the browser's pre-check refuses any method missing here. Kept as a fixed list
+# (not "*") so only the methods the API actually serves are allowed.
+CORS_ALLOW_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+
 # CORS middleware - must be added before routes (origins from CORS_ORIGINS env or config)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=CORS_ALLOW_METHODS,
     allow_headers=["*"],
     expose_headers=["*"],
 )
