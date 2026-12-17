@@ -3,9 +3,7 @@
 import os
 import hashlib
 import logging
-import math
 import secrets
-import threading
 import time
 from datetime import datetime, timedelta
 from typing import Optional
@@ -22,7 +20,7 @@ from database import get_db
 from models.db_models import User, OAuthState
 from services import login_limiter
 from services.admin_actions import OWN_ACCOUNT_RUNNING_ANALYSIS_MESSAGE
-from services.rate_window import SlidingWindow, client_ip
+from services.rate_window import SlotLimit, client_ip
 from services.auth_service import (
     AuthError,
     PasswordTriesLocked,
@@ -87,36 +85,29 @@ REGISTER_RATE_LIMITED_MESSAGE = (
 
 # Indirection so tests can move the clock without sleeping.
 _register_clock = time.monotonic
-_register_hits = SlidingWindow(
-    REGISTER_RATE_LIMIT_WINDOW_SECONDS, _REGISTER_RATE_LIMIT_MAX_KEYS, clock=lambda: _register_clock()
+# The slot is taken in the same locked step as the check, so a burst of
+# parallel sign-ups can't all see a free slot before any is counted; a sign-up
+# that then fails hands its slot back with _register_undo.
+_register_slots = SlotLimit(
+    REGISTER_RATE_LIMIT_MAX,
+    REGISTER_RATE_LIMIT_WINDOW_SECONDS,
+    _REGISTER_RATE_LIMIT_MAX_KEYS,
+    clock=lambda: _register_clock(),
 )
-_register_lock = threading.Lock()
 
 
 def reset_register_rate_limit() -> None:
     """Clear all sign-up limit state (used by tests)."""
-    with _register_lock:
-        _register_hits.clear()
+    _register_slots.clear()
 
 
 def _register_try_begin(ip: str) -> Optional[int]:
-    """Take a sign-up slot for `ip`, or return the seconds to wait if none is free.
-
-    The slot is taken in the same locked step as the check, so a burst of
-    parallel sign-ups can't all see a free slot before any is counted; a
-    sign-up that then fails hands its slot back with _register_undo.
-    """
-    with _register_lock:
-        if _register_hits.count(ip) >= REGISTER_RATE_LIMIT_MAX:
-            wait = _register_hits.wait_seconds(ip, REGISTER_RATE_LIMIT_MAX)
-            return max(1, math.ceil(wait))
-        _register_hits.add(ip)
-        return None
+    """Take a sign-up slot for `ip`, or return the seconds to wait if none is free."""
+    return _register_slots.try_take(ip)
 
 
 def _register_undo(ip: str) -> None:
-    with _register_lock:
-        _register_hits.remove_latest(ip)
+    _register_slots.give_back(ip)
 
 
 REGISTER_RESPONSES = {

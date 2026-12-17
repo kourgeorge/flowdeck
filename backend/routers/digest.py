@@ -1,8 +1,6 @@
 """User Daily Brief API: generate and retrieve tailored daily market briefs for the current user."""
 
 import logging
-import math
-import threading
 import time
 from datetime import datetime, timezone
 from typing import Literal, Optional
@@ -44,7 +42,7 @@ from services.email_service import (
     UNKNOWN,
     deliver_daily_digest_email_to_user,
 )
-from services.rate_window import SlidingWindow
+from services.rate_window import SlotLimit
 from models.db_models import Execution
 
 logger = logging.getLogger(__name__)
@@ -462,16 +460,17 @@ SEND_EMAIL_RESPONSES = {
 # Indirection so tests can move the clock without sleeping.
 _clock = time.monotonic
 
-_send_email_hits = SlidingWindow(
-    SEND_EMAIL_RATE_LIMIT_WINDOW_SECONDS, _SEND_EMAIL_RATE_LIMIT_MAX_KEYS, clock=lambda: _clock()
+_send_email_slots = SlotLimit(
+    SEND_EMAIL_RATE_LIMIT_MAX,
+    SEND_EMAIL_RATE_LIMIT_WINDOW_SECONDS,
+    _SEND_EMAIL_RATE_LIMIT_MAX_KEYS,
+    clock=lambda: _clock(),
 )
-_send_email_lock = threading.Lock()
 
 
 def reset_send_email_rate_limit() -> None:
     """Clear all "Email this brief" limiter state (used by tests)."""
-    with _send_email_lock:
-        _send_email_hits.clear()
+    _send_email_slots.clear()
 
 
 @router.post("/digest/briefs/{execution_id}/send-email", status_code=204, responses=SEND_EMAIL_RESPONSES)
@@ -503,15 +502,13 @@ def send_brief_email(
     key = str(current_user.id)
     # Check and record in one step so parallel requests can't all slip under
     # the limit; the hit is taken back below unless something may have gone out.
-    with _send_email_lock:
-        if _send_email_hits.count(key) >= SEND_EMAIL_RATE_LIMIT_MAX:
-            wait = _send_email_hits.wait_seconds(key, SEND_EMAIL_RATE_LIMIT_MAX)
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=SEND_EMAIL_RATE_LIMITED_MESSAGE,
-                headers={"Retry-After": str(max(1, math.ceil(wait)))},
-            )
-        _send_email_hits.add(key)
+    wait = _send_email_slots.try_take(key)
+    if wait is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=SEND_EMAIL_RATE_LIMITED_MESSAGE,
+            headers={"Retry-After": str(wait)},
+        )
 
     outcome = FAILED
     try:
@@ -522,8 +519,7 @@ def send_brief_email(
     finally:
         if outcome not in (SENT, UNKNOWN):
             # Nothing went out, so this try must not use up the user's sends.
-            with _send_email_lock:
-                _send_email_hits.remove_latest(key)
+            _send_email_slots.give_back(key)
 
     if outcome == SENT:
         return None

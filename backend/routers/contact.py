@@ -1,7 +1,6 @@
 """Contact form submission – sends email to admin."""
 
 import logging
-import threading
 import time
 from typing import Any
 
@@ -16,7 +15,7 @@ from services.email_service import (
     UNKNOWN,
     deliver_contact_form_email,
 )
-from services.rate_window import SlidingWindow, client_ip
+from services.rate_window import SlotLimit, client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -72,23 +71,21 @@ RATE_LIMITED_MESSAGE = "Too many messages sent. Please wait a few minutes and tr
 # Indirection so tests can move the clock without sleeping.
 _clock = time.monotonic
 
-_hits = SlidingWindow(RATE_LIMIT_WINDOW_SECONDS, _RATE_LIMIT_MAX_KEYS, clock=lambda: _clock())
-_hits_lock = threading.Lock()
+_slots = SlotLimit(
+    RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_SECONDS, _RATE_LIMIT_MAX_KEYS, clock=lambda: _clock()
+)
 
 
 def reset_rate_limit() -> None:
     """Clear all limiter state (used by tests)."""
-    with _hits_lock:
-        _hits.clear()
+    _slots.clear()
 
 
 def _check_rate_limit(ip: str) -> bool:
     """Record a hit for `ip`; return False if it is over the limit."""
-    with _hits_lock:
-        if _hits.count(ip) >= RATE_LIMIT_MAX:
-            return False
-        _hits.add(ip)
-        return True
+    # The wait seconds are ignored on purpose: contact answers with a fixed
+    # Retry-After of the whole window.
+    return _slots.try_take(ip) is None
 
 
 @router.post("/contact")

@@ -1,4 +1,5 @@
-"""Shared pieces of the in-memory rate limits (login lock and contact form).
+"""Shared pieces of the in-memory rate limits (login lock, sign-up, contact
+form and "Email this brief").
 
 Both limits used to carry their own copy of the same sliding-window code,
 including the key-cap clean-up, and neither copy had a test of its own.
@@ -6,9 +7,11 @@ including the key-cap clean-up, and neither copy had a test of its own.
 
 from __future__ import annotations
 
+import math
+import threading
 import time
 from collections import deque
-from typing import Callable
+from typing import Callable, Optional
 
 from fastapi import Request
 
@@ -102,3 +105,45 @@ class SlidingWindow:
 
     def clear(self) -> None:
         self._hits.clear()
+
+
+class SlotLimit:
+    """At most `limit` slots per key in the last `window` seconds, thread-safe.
+
+    Sign-up, contact and "Email this brief" each had their own copy of this
+    (a window, a lock, check-then-add in one locked step, and a hand-back for
+    tries that should not count).
+    """
+
+    def __init__(
+        self,
+        limit: int,
+        window: float,
+        max_keys: int,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.limit = limit
+        self._hits = SlidingWindow(window, max_keys, clock=clock)
+        self._lock = threading.Lock()
+
+    def try_take(self, key: str) -> Optional[int]:
+        """Take a slot for `key` (None), or return whole seconds to wait (>= 1).
+
+        The check and the take happen under one lock, so a burst of parallel
+        requests can't all see a free slot before any is counted.
+        """
+        with self._lock:
+            if self._hits.count(key) >= self.limit:
+                wait = self._hits.wait_seconds(key, self.limit)
+                return max(1, math.ceil(wait))
+            self._hits.add(key)
+            return None
+
+    def give_back(self, key: str) -> None:
+        """Hand back the newest slot for `key` (the try should not count)."""
+        with self._lock:
+            self._hits.remove_latest(key)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._hits.clear()

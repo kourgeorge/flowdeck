@@ -1,8 +1,9 @@
-"""Tests for the shared sliding window used by the login and contact limits."""
+"""Tests for the shared sliding window and slot limit used by the rate limits."""
 
+import threading
 from types import SimpleNamespace
 
-from services.rate_window import SlidingWindow, client_ip
+from services.rate_window import SlidingWindow, SlotLimit, client_ip
 
 
 def _window(window=10, max_keys=100):
@@ -80,3 +81,41 @@ def test_client_ip_uses_socket_peer_only():
     req = SimpleNamespace(client=SimpleNamespace(host="203.0.113.5"), headers={"X-Forwarded-For": "1.2.3.4"})
     assert client_ip(req) == "203.0.113.5"
     assert client_ip(SimpleNamespace(client=None)) == "unknown"
+
+
+def test_slot_limit_take_wait_give_back_clear():
+    now = [1000.0]
+    slots = SlotLimit(2, 10, 100, clock=lambda: now[0])
+    assert slots.try_take("a") is None
+    now[0] += 3.2
+    assert slots.try_take("a") is None
+    # Full: the oldest slot frees at 1010, 6.8s away, rounded up to whole seconds.
+    assert slots.try_take("a") == 7
+    assert slots.try_take("b") is None  # keys are counted apart
+    # A tiny wait still answers at least 1 second.
+    now[0] = 1009.99
+    assert slots.try_take("a") == 1
+    slots.give_back("a")  # hands back the newest slot, so one is free again
+    assert slots.try_take("a") is None
+    assert slots.try_take("a") is not None
+    slots.clear()
+    assert slots.try_take("a") is None
+    assert slots.try_take("b") is None
+
+
+def test_slot_limit_parallel_takes_never_exceed_limit():
+    slots = SlotLimit(5, 60, 100, clock=lambda: 1000.0)
+    start = threading.Barrier(40)
+    taken = []
+
+    def worker():
+        start.wait()
+        if slots.try_take("ip") is None:
+            taken.append(1)
+
+    threads = [threading.Thread(target=worker) for _ in range(40)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(taken) == 5
