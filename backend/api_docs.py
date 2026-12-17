@@ -102,10 +102,22 @@ def is_valid_ticker(ticker: str) -> bool:
 # router, because the error table in API_DESCRIPTION below quotes it too.
 WIDGETS_BAD_DATE_DETAIL = "date must be YYYY-MM-DD"
 
+# "Email this brief" limit (T-519). Defined here, not in routers/digest.py, because the
+# rate-limit text and 429 row below quote it, and importing routers.digest from here would
+# loop back through routers.schedule, which imports this module.
+SEND_EMAIL_RATE_LIMIT_MAX = 5
+SEND_EMAIL_RATE_LIMIT_WINDOW_SECONDS = 600
+SEND_EMAIL_RATE_LIMITED_MESSAGE = (
+    f"You've emailed {SEND_EMAIL_RATE_LIMIT_MAX} briefs in the last "
+    f"{SEND_EMAIL_RATE_LIMIT_WINDOW_SECONDS // 60} minutes. Please wait a few minutes and try again."
+)
+SEND_EMAIL_ROUTE = "POST /api/digest/briefs/{execution_id}/send-email"
+
 
 _QUOTED_LOGIN_LOCK = '"' + login_limiter.LOCKED_MESSAGE + '"'
 _QUOTED_CONTACT_LOCK = '"' + CONTACT_LOCKED_MESSAGE + '"'
 _QUOTED_WIDGETS_BAD_DATE = '"' + WIDGETS_BAD_DATE_DETAIL + '"'
+_QUOTED_SEND_EMAIL_LOCK = '"' + SEND_EMAIL_RATE_LIMITED_MESSAGE + '"'
 
 # Every route whose wrong passwords feed the shared login lock (T-481). Both the rate-limit
 # text and the 429 error row are built from this, so adding a route here updates both.
@@ -127,7 +139,10 @@ RATE_LIMITS_TEXT = (
     "While locked, even the right password is refused, and a password change or account deletion "
     "is not done.\n"
     f"- `POST /api/contact` allows {CONTACT_MAX} messages per IP address every "
-    f"{CONTACT_WINDOW // 60} minutes, then returns `429`.\n\n"
+    f"{CONTACT_WINDOW // 60} minutes, then returns `429`.\n"
+    f"- `{SEND_EMAIL_ROUTE}` allows {SEND_EMAIL_RATE_LIMIT_MAX} sends per user every "
+    f"{SEND_EMAIL_RATE_LIMIT_WINDOW_SECONDS // 60} minutes, then returns `429` with a `Retry-After` "
+    "header. A `202` (\"may have been sent\") counts as a send; tries that sent nothing do not.\n\n"
     "Still back off on 5xx rather than assuming a specific ceiling."
 )
 
@@ -239,7 +254,7 @@ is insufficient.
 | 403 | Signed-in session required (API key used on a session-only route) | `"This action needs a signed-in session. ..."` |
 | 404 | Ticker or resource not found | `"Ticker 'ZZZZ' not found. Check the symbol and try again."` |
 | 422 | Invalid input | `"Invalid ticker symbol: '<SCRIPT>'"` or `"At most 100 tickers per request"` -- the `tickers=` list on `/api/tickers/widgets`, `/api/tickers/event-summaries` and `/api/tickers/events-batch` takes at most 100 symbols after removing blanks and repeats, each matching `""" + TICKER_PATTERN + """` (case-insensitive); send larger lists in chunks of 100. `/api/data/news/batch`, `/api/data/news/batch/stream` and `POST /api/data/reports/batch` follow the same rule with a cap of 50 (`"At most 50 tickers per request"`). `/api/tickers/widgets` also answers `""" + _QUOTED_WIDGETS_BAD_DATE + """` when `date=` is not a real `YYYY-MM-DD` date |
-| 429 | Too many tries (password lock or contact form limit); wait `Retry-After` seconds | `""" + _QUOTED_LOGIN_LOCK + """` (wrong passwords on """ + _PASSWORD_LIMITED_LIST + """) or `""" + _QUOTED_CONTACT_LOCK + """` (contact) |
+| 429 | Too many tries (password lock, contact form limit or "Email this brief" limit); wait `Retry-After` seconds | `""" + _QUOTED_LOGIN_LOCK + """` (wrong passwords on """ + _PASSWORD_LIMITED_LIST + """), `""" + _QUOTED_CONTACT_LOCK + """` (contact) or `""" + _QUOTED_SEND_EMAIL_LOCK + """` (`""" + SEND_EMAIL_ROUTE + """`) |
 | 500 | Server-side failure | e.g. analysis pipeline failed to start |
 | 503 | Upstream data source unavailable, so it is **not** a "not found" or "no data"; retry after `Retry-After` seconds. Either the market data provider is down (we could not check the ticker or fetch its data, e.g. fundamentals, financial statements, financial charts, analyst recommendations, insider transactions, company profile, extended info, fund info, company officers, similar tickers, price history from `/api/data/ticker-data/{ticker}` and `/api/data/historical/{ticker}`, technical indicators from `/api/data/indicators/{ticker}`, market movers from `/api/data/market-movers`, the market overview from `/api/data/market-overview` and `/api/data/market-overview/section` when no price at all came back), or every global news source failed (`/api/data/global-news`; a source that answers with no matching articles is still a 200), or Polymarket is down (`/api/polymarket/markets/relevant/{ticker}`, `/markets/trending`, `/market/{market_id}` and `/market/{market_id}/history`; there a 404 still means the market ID is unknown), or SEC EDGAR is down (`/api/data/edgar-filings/{ticker}` and `/api/data/edgar-filing-content/{ticker}`; a ticker that really is not an SEC filer still answers 200 with `error: "Ticker not found in SEC EDGAR"`), or Reddit is down (`/api/data/reddit-company-social/{ticker}`; the Reddit keys are missing or every subreddit failed; subreddits that answer with no posts still give a 200 with empty data) | `"Market data provider unavailable, try again shortly"`, `"Global news is temporarily unavailable, try again shortly"`, `"Polymarket data temporarily unavailable"`, `"SEC EDGAR temporarily unavailable, try again shortly"` or `"Reddit is temporarily unavailable, try again shortly"` |
 | 504 | Upstream section timed out | retry with a smaller `limit` or a shorter `range` |

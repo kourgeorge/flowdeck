@@ -308,3 +308,32 @@ def test_widgets_documents_bad_date_422_and_utc_default():
     date_param = next(p for p in op["parameters"] if p["name"] == "date")
     assert "UTC" in date_param["description"]
     assert WIDGETS_BAD_DATE_DETAIL in API_DESCRIPTION
+
+
+def test_send_email_documents_202_404_429_503_and_its_limit():
+    """The 202 "may have been sent" answer must be in the public spec, or agents resend (T-522)."""
+    from api_docs import (
+        RATE_LIMITS_TEXT,
+        SEND_EMAIL_RATE_LIMIT_MAX,
+        SEND_EMAIL_RATE_LIMIT_WINDOW_SECONDS,
+        SEND_EMAIL_RATE_LIMITED_MESSAGE,
+        build_public_openapi,
+    )
+    from routers.digest import SEND_EMAIL_UNKNOWN_MESSAGE
+
+    spec = build_public_openapi(main.app)
+    responses = spec["paths"]["/api/digest/briefs/{execution_id}/send-email"]["post"]["responses"]
+    for code in ("202", "404", "429", "503"):
+        assert code in responses, f"send-email has no {code}"
+    accepted = responses["202"]["content"]["application/json"]["example"]
+    assert accepted == {"ok": True, "status": "unknown", "message": SEND_EMAIL_UNKNOWN_MESSAGE}
+    limited = responses["429"]["content"]["application/json"]["example"]
+    assert limited == {"detail": SEND_EMAIL_RATE_LIMITED_MESSAGE}
+    assert "Retry-After" in responses["429"]["headers"]
+
+    bullet = next(line for line in RATE_LIMITS_TEXT.splitlines() if "send-email" in line)
+    assert f"{SEND_EMAIL_RATE_LIMIT_MAX} sends" in bullet
+    assert f"{SEND_EMAIL_RATE_LIMIT_WINDOW_SECONDS // 60} minutes" in bullet
+    assert RATE_LIMITS_TEXT in spec["info"]["description"]
+    row = next(line for line in API_DESCRIPTION.splitlines() if line.startswith("| 429 "))
+    assert SEND_EMAIL_RATE_LIMITED_MESSAGE in row

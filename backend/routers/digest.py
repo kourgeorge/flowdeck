@@ -15,6 +15,11 @@ from sqlalchemy.orm import Session
 from backend.processing import ImportantEvent
 
 from auth import get_current_user
+from api_docs import (
+    SEND_EMAIL_RATE_LIMIT_MAX,
+    SEND_EMAIL_RATE_LIMIT_WINDOW_SECONDS,
+    SEND_EMAIL_RATE_LIMITED_MESSAGE,
+)
 from routers._dates import is_strict_iso_date
 from routers.schedule import MAX_FOCUS_TICKERS, normalize_focus_tickers
 from database import get_db
@@ -392,16 +397,49 @@ def delete_brief(
 # user pressing the button while a slow SMTP server hung) could send without
 # limit. Like the contact form limit this is per worker process and a restart
 # clears it; good enough to stop a loop without adding Redis.
-SEND_EMAIL_RATE_LIMIT_MAX = 5
-SEND_EMAIL_RATE_LIMIT_WINDOW_SECONDS = 600
+# The limit numbers and 429 message live in api_docs.py so the public docs can
+# quote them without an import loop.
 _SEND_EMAIL_RATE_LIMIT_MAX_KEYS = 10_000
-SEND_EMAIL_RATE_LIMITED_MESSAGE = (
-    "You've emailed 5 briefs in the last 10 minutes. Please wait a few minutes and try again."
-)
 SEND_EMAIL_UNKNOWN_MESSAGE = "Your brief may have been sent. Please don't resend it."
 # A sure failure (refused connection, rejected login) is often brief; tell
 # clients when trying again is worth it.
 SEND_EMAIL_FAILED_RETRY_AFTER_SECONDS = 60
+SEND_EMAIL_NOT_YOURS_DETAIL = "Brief not found or you do not have permission to email it"
+SEND_EMAIL_NO_BRIEF_DETAIL = "Brief not found"
+SEND_EMAIL_NOT_CONFIGURED_DETAIL = "Email is not set up"
+SEND_EMAIL_FAILED_DETAIL = "We couldn't send your brief. Please try again in a minute."
+
+# Without this map the public docs showed only 204 and 422, so agents had no
+# way to know a 202 means "may have been sent, don't resend".
+SEND_EMAIL_RESPONSES = {
+    202: {
+        "description": "The send timed out after the mail server may have taken it. Do not resend.",
+        "content": {"application/json": {"example": {
+            "ok": True, "status": UNKNOWN, "message": SEND_EMAIL_UNKNOWN_MESSAGE,
+        }}},
+    },
+    404: {
+        "description": f'"{SEND_EMAIL_NOT_YOURS_DETAIL}" when the brief is not yours or does not '
+                       f'exist; "{SEND_EMAIL_NO_BRIEF_DETAIL}" when the run never saved a brief. '
+                       "Resending will not help.",
+        "content": {"application/json": {"example": {"detail": SEND_EMAIL_NOT_YOURS_DETAIL}}},
+    },
+    429: {
+        "description": f"More than {SEND_EMAIL_RATE_LIMIT_MAX} sends in "
+                       f"{SEND_EMAIL_RATE_LIMIT_WINDOW_SECONDS // 60} minutes; wait the Retry-After "
+                       "header (seconds).",
+        "headers": {"Retry-After": {"description": "Seconds to wait", "schema": {"type": "integer"}}},
+        "content": {"application/json": {"example": {"detail": SEND_EMAIL_RATE_LIMITED_MESSAGE}}},
+    },
+    503: {
+        "description": f'"{SEND_EMAIL_NOT_CONFIGURED_DETAIL}" means no mail service or no usable '
+                       f'address on the account (do not retry). "{SEND_EMAIL_FAILED_DETAIL}" means '
+                       "nothing was sent; retry after the Retry-After header.",
+        "headers": {"Retry-After": {"description": "Seconds to wait (failed sends only)",
+                                    "schema": {"type": "integer"}}},
+        "content": {"application/json": {"example": {"detail": SEND_EMAIL_FAILED_DETAIL}}},
+    },
+}
 
 # Indirection so tests can move the clock without sleeping.
 _clock = time.monotonic
@@ -418,7 +456,7 @@ def reset_send_email_rate_limit() -> None:
         _send_email_hits.clear()
 
 
-@router.post("/digest/briefs/{execution_id}/send-email", status_code=204)
+@router.post("/digest/briefs/{execution_id}/send-email", status_code=204, responses=SEND_EMAIL_RESPONSES)
 def send_brief_email(
     execution_id: int,
     current_user=Depends(get_current_user),
@@ -442,7 +480,7 @@ def send_brief_email(
         .first()
     )
     if not ex:
-        raise HTTPException(status_code=404, detail="Brief not found or you do not have permission to email it")
+        raise HTTPException(status_code=404, detail=SEND_EMAIL_NOT_YOURS_DETAIL)
 
     key = str(current_user.id)
     # Check and record in one step so parallel requests can't all slip under
@@ -480,13 +518,13 @@ def send_brief_email(
         )
     if outcome == NO_BRIEF:
         # The run exists but never saved its Report, so there is nothing to send.
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Brief not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=SEND_EMAIL_NO_BRIEF_DETAIL)
     if outcome == NOT_CONFIGURED:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Email is not set up")
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=SEND_EMAIL_NOT_CONFIGURED_DETAIL)
     if outcome != FAILED:
         logger.error("Brief email: unexpected delivery outcome %r", outcome)
     raise HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail="We couldn't send your brief. Please try again in a minute.",
+        detail=SEND_EMAIL_FAILED_DETAIL,
         headers={"Retry-After": str(SEND_EMAIL_FAILED_RETRY_AFTER_SECONDS)},
     )

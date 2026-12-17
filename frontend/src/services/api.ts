@@ -1330,18 +1330,6 @@ export const digestApi = {
       headers: { Authorization: `Bearer ${token}` },
     });
   },
-
-  sendBriefToEmail: async (executionId: number): Promise<void> => {
-    const token = getStoredToken();
-    if (!token) throw new Error('Sign in to email a brief');
-    await api.post(
-      `/api/digest/briefs/${executionId}/send-email`,
-      {},
-      {
-        headers: { Authorization: `Bearer ${token}` },
-      },
-    );
-  },
 };
 
 export type WatchlistNotificationPreferences = {
