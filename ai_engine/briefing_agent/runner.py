@@ -419,8 +419,12 @@ def run_digest(
     span_label = _format_span_label(span_type, start_date, end_date or digest_date)
 
     span_trading_days: Optional[int] = None
+    # Weekly moves are measured from the last close on or before start_date (7 calendar
+    # days back); counting 7 bars back reached ~9-11 calendar days and overstated the week.
+    span_start_date: Optional[str] = None
     if span_type == "weekly":
         span_trading_days = 7
+        span_start_date = start_date
     elif span_type == "custom" and start_date and end_date:
         try:
             sd = _parse_date(start_date)
@@ -468,6 +472,7 @@ def run_digest(
         start_date=start_date,
         end_date=end_date,
         span_trading_days=span_trading_days,
+        span_start_date=span_start_date,
         platform_reports_loader=platform_reports_loader,
         portfolio_tickers_loader=portfolio_tickers_loader,
     )
