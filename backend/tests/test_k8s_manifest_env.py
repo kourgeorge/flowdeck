@@ -6,6 +6,7 @@ into the container. FRONTEND_URL and ENABLE_DIGEST_SCHEDULER were missed this
 way: links pointed at localhost and scheduled briefs never ran.
 """
 
+import ipaddress
 import re
 from pathlib import Path
 
@@ -77,3 +78,45 @@ def test_alpha_vantage_secret_is_optional():
     assert len(refs) == 1 and refs[0], "ALPHA_VANTAGE_API_KEY secretKeyRef not found"
     assert refs[0]["key"] == "ALPHA_VANTAGE_API_KEY"
     assert refs[0].get("optional") is True
+
+
+def _backend_service():
+    for doc in _docs():
+        if doc.get("kind") == "Service" and doc["metadata"]["name"] == "flowdeck-backend":
+            return doc
+    raise AssertionError("flowdeck-backend Service not found in manifest")
+
+
+def test_backend_trusts_forwarded_ip_from_pod_network():
+    # Without FORWARDED_ALLOW_IPS uvicorn trusts X-Forwarded-For only from
+    # 127.0.0.1, so every request looked like it came from a frontend nginx pod
+    # and the per-IP sign-up, login and contact limits were shared by everyone.
+    refs = [
+        (entry.get("valueFrom") or {}).get("configMapKeyRef")
+        for entry in _backend_env()
+        if entry["name"] == "FORWARDED_ALLOW_IPS"
+    ]
+    assert len(refs) == 1 and refs[0], "FORWARDED_ALLOW_IPS not passed to backend"
+    assert refs[0] == {"name": "flowdeck-config", "key": "FORWARDED_ALLOW_IPS"}
+
+    value = _configmap_data()["FORWARDED_ALLOW_IPS"]
+    networks = [ipaddress.ip_network(part.strip()) for part in value.split(",")]
+    # A range, not "*": trusting everyone would let any caller pick its own IP.
+    assert networks and all(not net.is_global for net in networks)
+    assert all(net.prefixlen > 0 for net in networks)
+
+
+def test_backend_service_is_cluster_internal():
+    # Trusting the pod network is only safe if nothing outside the cluster can
+    # reach the backend directly and send its own X-Forwarded-For.
+    spec = _backend_service()["spec"]
+    assert spec.get("type", "ClusterIP") == "ClusterIP"
+    assert "externalIPs" not in spec
+    assert all("nodePort" not in port for port in spec["ports"])
+
+
+def test_guide_explains_forwarded_allow_ips():
+    text = GUIDE.read_text()
+    assert "FORWARDED_ALLOW_IPS" in text
+    assert "pod CIDR" in text
+    assert "X-Forwarded-For" in text

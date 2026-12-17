@@ -300,12 +300,50 @@ data:
   ENABLE_DIGEST_SCHEDULER: "false"
   DATABASE_URL: "sqlite:////app/data/flowdeck.db"
   PAYPAL_MODE: "live"  # or "sandbox" for testing
+  # Set this to your cluster's pod CIDR (see "Real visitor IP" below).
+  FORWARDED_ALLOW_IPS: "172.30.0.0/16"
 ```
 
 Replace `your-domain.com` with your real domain. Scheduled briefs are off by
 default; set `ENABLE_DIGEST_SCHEDULER` to `"true"` to turn them on. The backend
 container reads each ConfigMap key by name, so if you add a new key here, also
 add a matching `configMapKeyRef` entry under the backend container's `env`.
+
+### Real visitor IP (`FORWARDED_ALLOW_IPS`)
+
+The sign-up limit (3 new accounts per IP per hour), the login lock and the
+contact form limit all count by the visitor's IP address. On the cluster a
+request travels Ingress -> frontend nginx pod -> backend, so the backend only
+sees a frontend pod's address unless it is told to trust the proxies'
+`X-Forwarded-For` header. Without that, a few sign-ups from anyone block sign-up
+for everyone for an hour.
+
+- **Set `FORWARDED_ALLOW_IPS` to your cluster's pod CIDR.** Find it with
+  `ibmcloud ks cluster get --cluster <cluster-name>` ("Pod Subnet").
+  `172.30.0.0/16` is the IKS default; change it if your cluster uses another
+  range. Never use `*`: then any caller could choose its own IP.
+- **Keep the backend Service `ClusterIP`.** Trusting the pod network is only
+  safe if nothing outside the cluster can reach port 8002 and send its own
+  header. Do not change it to `NodePort` or `LoadBalancer`.
+- **The Ingress must pass the client IP.** The Ingress controller has to see
+  the visitor's real address and add it to `X-Forwarded-For`. If it only sees a
+  load balancer or node address, every visitor still shares one IP. On IKS,
+  keep source IP preservation on for the ALB's load balancer service
+  (`externalTrafficPolicy: Local` on classic clusters, or PROXY protocol on VPC
+  clusters). The frontend nginx (`docker/nginx.conf`) keeps that header and
+  adds its own hop (`$proxy_add_x_forwarded_for`).
+
+How uvicorn picks the address (checked on uvicorn 0.55): it only reads
+`X-Forwarded-For` when the direct caller is inside `FORWARDED_ALLOW_IPS`. It then
+walks the list from right to left and uses the **first entry that is not
+trusted**. A request arrives as `<anything the visitor sent>, <visitor IP>,
+<Ingress pod IP>`: the Ingress pod is in the pod CIDR and is skipped, so the
+visitor IP is used, and any fake entries a visitor put further left are
+ignored. `X-Real-IP` is not used by uvicorn.
+
+To check it, sign up or log in through the public domain and look at the
+backend access log (`kubectl logs deployment/flowdeck-backend -n flowdeck`):
+the client address should be your own public IP, not a `172.30.x.x` address.
 
 ### Scaling Configuration
 

@@ -25,6 +25,11 @@ data:
   ENABLE_DIGEST_SCHEDULER: "false"
   DATABASE_URL: "sqlite:////app/data/flowdeck.db"
   PAYPAL_MODE: "live"
+  # Set this to your cluster's pod CIDR (ibmcloud ks cluster get --cluster <name>
+  # shows it as "Pod Subnet"; 172.30.0.0/16 is the IKS default). uvicorn only
+  # reads X-Forwarded-For from these addresses; without it every visitor looks
+  # like a frontend nginx pod and shares one sign-up, login and contact limit.
+  FORWARDED_ALLOW_IPS: "172.30.0.0/16"
 
 # Provision flowdeck-secrets separately. This manifest deliberately does not
 # create placeholder credentials or overwrite existing secrets.
@@ -112,6 +117,11 @@ spec:
             configMapKeyRef:
               name: flowdeck-config
               key: ENABLE_MARKET_OVERVIEW_CACHE_REFRESH
+        - name: FORWARDED_ALLOW_IPS
+          valueFrom:
+            configMapKeyRef:
+              name: flowdeck-config
+              key: FORWARDED_ALLOW_IPS
         - name: OPENAI_API_KEY
           valueFrom:
             secretKeyRef:
@@ -274,6 +284,8 @@ metadata:
     app: flowdeck
     component: backend
 spec:
+  # Keep this ClusterIP (no NodePort/LoadBalancer): the backend trusts
+  # X-Forwarded-For from the pod network, so only cluster pods may reach it.
   type: ClusterIP
   ports:
   - port: 8002
