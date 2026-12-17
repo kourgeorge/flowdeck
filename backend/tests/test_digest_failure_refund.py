@@ -102,6 +102,67 @@ def test_cancelled_run_marks_failed_and_refunds_once(monkeypatch):
     assert calls["saved"] == []
 
 
+def _cancel_during_save(save_outcome):
+    """Cancel run_and_store_digest while save_report is blocked, then let the save finish.
+
+    save_outcome runs inside the patched save_report once it is released; it raises
+    to simulate a failed save. Returns (save_patch, coroutine runner).
+    """
+    import threading
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def _blocking_save():
+        entered.set()
+        # Timeout only so a broken test fails instead of hanging the suite.
+        assert release.wait(timeout=10), "test never released the save"
+        save_outcome()
+
+    async def _drive():
+        task = asyncio.ensure_future(
+            digest_service.run_and_store_digest(
+                None, 7, digest_date="2026-11-16", span_type="daily"
+            )
+        )
+        assert await asyncio.to_thread(entered.wait, 10), "save_report never started"
+        task.cancel()
+        # Yield so the task takes the cancel and starts waiting on the save thread.
+        await asyncio.sleep(0)
+        assert not task.done(), "task must wait for the shielded save, not end at once"
+        release.set()
+        await task
+
+    return _blocking_save, _drive
+
+
+def test_cancel_during_save_that_succeeds_keeps_charge(monkeypatch):
+    save, drive = _cancel_during_save(lambda: None)
+    calls = _patch(monkeypatch, save=save)
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(drive())
+
+    assert calls["saved"] == [42]
+    assert calls["status"] == [(42, "completed")]
+    assert calls["refunds"] == []
+
+
+def test_cancel_during_save_that_fails_marks_failed_and_refunds_once(monkeypatch):
+    def _locked():
+        raise RuntimeError("database is locked")
+
+    save, drive = _cancel_during_save(_locked)
+    calls = _patch(monkeypatch, save=save)
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(drive())
+
+    assert calls["saved"] == []
+    assert calls["status"] == [(42, "failed")]
+    assert calls["refunds"] == [42]
+
+
 def test_success_response_includes_execution_id(monkeypatch):
     calls = _patch(monkeypatch)
     monkeypatch.setattr(digest_router, "get_share_url", lambda execution_id: None)
