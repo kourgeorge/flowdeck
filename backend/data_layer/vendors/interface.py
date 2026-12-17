@@ -2,6 +2,8 @@ import logging
 import os
 from typing import Annotated, Optional
 
+from log_redaction import redact_secrets
+
 # Import from vendor-specific modules
 from .reddit_utils import get_reddit_global_news_online
 from .yfinance_quotes import get_YFin_data_online, get_stock_stats_indicators_window
@@ -125,6 +127,13 @@ def get_vendor(category: str, method: str = None) -> str:
     # Fall back to category-level configuration
     return config.get("data_vendors", {}).get(category, "yfinance")
 
+def _redact_vendor_error(e: Exception) -> str:
+    return redact_secrets(
+        f"{type(e).__name__}: {e}",
+        os.getenv("ALPHA_VANTAGE_API_KEY", ""),
+    )
+
+
 def _route(method: str, *args, **kwargs):
     """Internal: route to configured vendor with fallback. Not part of the public API."""
     method = METHOD_ALIASES.get(method, method)
@@ -212,17 +221,21 @@ def _route(method: str, *args, **kwargs):
             except AlphaVantageRateLimitError as e:
                 if vendor == "alpha_vantage":
                     logger.warning("Alpha Vantage rate limit exceeded, falling back to next available vendor")
-                    logger.debug("Rate limit details: %s", e)
-                vendor_errors.append(f"{vendor_name}: {type(e).__name__}: {str(e)}")
+                    logger.debug("Rate limit details: %s", _redact_vendor_error(e))
+                vendor_errors.append(f"{vendor_name}: {_redact_vendor_error(e)}")
                 # Continue to next vendor for fallback
                 continue
             except Exception as e:
                 if isinstance(e, QuoteProviderUnavailable) and provider_unavailable is None:
                     provider_unavailable = e
                 # Log error but continue with other implementations
-                error_msg = f"{impl_func.__name__} from vendor '{vendor_name}' failed: {type(e).__name__}: {str(e)}"
+                # Vendor errors can carry the request URL with its API key (requests'
+                # HTTPError / ConnectionError text); this text is logged and becomes the
+                # RuntimeError below, which a 500 logs again (T-527).
+                detail = _redact_vendor_error(e)
+                error_msg = f"{impl_func.__name__} from vendor '{vendor_name}' failed: {detail}"
                 logger.warning("FAILED: %s", error_msg)
-                vendor_errors.append(f"{vendor_name}: {type(e).__name__}: {str(e)}")
+                vendor_errors.append(f"{vendor_name}: {detail}")
                 continue
 
         # Add this vendor's results

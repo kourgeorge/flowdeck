@@ -27,6 +27,28 @@ def redact_tokens(text: str) -> str:
     return _TOKEN_PARAM.sub(lambda m: m.group(1) + REDACTED, text)
 
 
+# Vendor API keys sent as query values: Alpha Vantage's "apikey", FRED's "api_key", and
+# the "...token" names above. requests puts the full URL (key included) into the text of
+# HTTPError ("500 Server Error: ... for url: ...?apikey=...") and ConnectionError ("Max
+# retries exceeded with url: /query?...&apikey=..."), and those texts end up in logs.
+_SECRET_PARAM = re.compile(
+    r"(?i)([?&;][\w.\-]*(?:token|api[_\-]?key|access[_\-]?key|secret|password)=)[^&#\s\"']*"
+)
+
+
+def redact_secrets(text, *secrets: str) -> str:
+    """Return ``text`` with key/token/secret query values (and any literal ``secrets``) blanked.
+
+    The literal values cover texts that carry the key outside a ``name=value`` pair, for
+    example a URL-decoded or reformatted message from a library we don't control.
+    """
+    text = str(text)
+    for secret in secrets:
+        if secret and len(secret) >= 4:
+            text = text.replace(secret, REDACTED)
+    return _SECRET_PARAM.sub(lambda m: m.group(1) + REDACTED, text)
+
+
 def _redact_value(value):
     return redact_tokens(value) if isinstance(value, str) else value
 

@@ -1,4 +1,11 @@
+import logging
+import os
+
+from log_redaction import redact_secrets
+
 from .alpha_vantage_common import _make_api_request
+
+logger = logging.getLogger(__name__)
 
 def get_indicator(
     symbol: str,
@@ -218,5 +225,8 @@ def get_indicator(
         return result_str
 
     except Exception as e:
-        print(f"Error getting Alpha Vantage indicator data for {indicator}: {e}")
-        return f"Error retrieving {indicator} data: {str(e)}"
+        # Redacted again here because this also catches exceptions raised outside
+        # _make_api_request, whose text could still hold the request URL with the key (T-527).
+        detail = redact_secrets(e, os.getenv("ALPHA_VANTAGE_API_KEY", ""))
+        logger.warning("Error getting Alpha Vantage indicator data for %s: %s", indicator, detail)
+        return f"Error retrieving {indicator} data: {detail}"

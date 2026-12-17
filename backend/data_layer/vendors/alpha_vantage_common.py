@@ -5,6 +5,8 @@ import json
 from io import StringIO
 from typing import Union
 
+from log_redaction import redact_secrets
+
 API_BASE_URL = "https://www.alphavantage.co/query"
 
 # (connect, read) seconds. Alpha Vantage is a fallback behind yfinance in
@@ -63,8 +65,21 @@ def _make_api_request(function_name: str, params: dict) -> Union[dict, str]:
         # Remove entitlement if it's None or empty
         api_params.pop("entitlement", None)
     
-    response = requests.get(API_BASE_URL, params=api_params, timeout=REQUEST_TIMEOUT)
-    response.raise_for_status()
+    # requests puts the full URL, apikey included, into HTTPError / ConnectionError text, and
+    # that text reached the server logs via get_indicator's error line, _route's "FAILED:"
+    # warning and the RuntimeError it raises (T-527). Re-raise with the key removed and
+    # `from None` so the original (keyed) exception isn't printed as the chained cause.
+    try:
+        response = requests.get(API_BASE_URL, params=api_params, timeout=REQUEST_TIMEOUT)
+        response.raise_for_status()
+    except requests.exceptions.RequestException as e:
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        detail = redact_secrets(f"{type(e).__name__}: {e}", api_params["apikey"])
+        if status == 429:
+            raise AlphaVantageRateLimitError(
+                f"Alpha Vantage {function_name} rate limited (HTTP 429): {detail}"
+            ) from None
+        raise AlphaVantageError(f"Alpha Vantage {function_name} request failed: {detail}") from None
 
     response_text = response.text
     

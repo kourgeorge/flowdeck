@@ -11,6 +11,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, Optional, Tuple
 import requests
 
+from log_redaction import redact_secrets
+
 logger = logging.getLogger(__name__)
 
 # FRED API configuration
@@ -88,10 +90,14 @@ class MarketRatesService:
             return None
 
         except requests.exceptions.RequestException as e:
-            logger.error(f"Error fetching FRED series {series_id}: {e}")
+            # requests' HTTPError / ConnectionError text holds the full URL with api_key=,
+            # which this line used to write to the server log verbatim (T-527).
+            detail = redact_secrets(f"{type(e).__name__}: {e}", FRED_API_KEY)
+            logger.error("Error fetching FRED series %s: %s", series_id, detail)
             return None
         except (ValueError, KeyError) as e:
-            logger.error(f"Error parsing FRED response for {series_id}: {e}")
+            detail = redact_secrets(f"{type(e).__name__}: {e}", FRED_API_KEY)
+            logger.error("Error parsing FRED response for %s: %s", series_id, detail)
             return None
 
     @classmethod
