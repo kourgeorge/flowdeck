@@ -228,7 +228,6 @@ def close_as_of(data: List[Dict[str, Any]], end_date: str) -> Optional[float]:
 def _compute_returns_and_abnormal(
     history_map: Dict[str, List[Dict[str, Any]]],
     tickers: List[str],
-    span_trading_days: Optional[int] = None,
     span_start_date: Optional[str] = None,
     end_date: Optional[str] = None,
 ) -> tuple[
@@ -237,11 +236,11 @@ def _compute_returns_and_abnormal(
     Dict[str, Optional[float]],
     Dict[str, bool],
 ]:
-    """Returns (returns_1d, returns_5d, returns_span, abnormal_signal). returns_span only set when span_trading_days is provided (e.g. 7 for weekly).
+    """Returns (returns_1d, returns_5d, returns_span, abnormal_signal). returns_span is
+    only filled when span_start_date (YYYY-MM-DD) is given, as for the weekly brief.
 
-    When span_start_date (YYYY-MM-DD) is given, the span return is measured from the
-    last close on or before that date instead of counting bars back. The weekly brief
-    needs this: 7 bars back is ~9-11 calendar days, so a "week" move was really a
+    The span return is measured from the last close on or before span_start_date, not by
+    counting bars back: 7 bars back is ~9-11 calendar days, so a "week" move was really a
     7-trading-day move, and counting bars also drifts across holidays. If no close is
     that old, the span return is None rather than a shorter window.
 
@@ -254,9 +253,9 @@ def _compute_returns_and_abnormal(
     returns_5d: Dict[str, Optional[float]] = {}
     returns_span: Dict[str, Optional[float]] = {}
     abnormal_signal: Dict[str, bool] = {}
-    need_span = span_trading_days is not None and span_trading_days >= 1
-    # A date-anchored span finds its own start bar, so it needs no extra bar count.
-    min_bars = 6 if (not need_span or span_start_date) else max(6, span_trading_days + 1)
+    need_span = bool(span_start_date)
+    # The span finds its own start bar by date, so it needs no extra bar count.
+    min_bars = 6
 
     for ticker in tickers:
         try:
@@ -286,7 +285,7 @@ def _compute_returns_and_abnormal(
             r5 = (c_now - c_5d) / c_5d * 100.0 if c_5d and c_5d != 0 else None
             returns_1d[ticker] = r1
             returns_5d[ticker] = r5
-            if need_span and span_start_date:
+            if need_span:
                 start_day, c_start = _bar_on_or_before(data, span_start_date)
                 end_day, _ = _bar_on_or_before(data, end_date or "9999-12-31")
                 # Start and end on the same bar (e.g. a span inside one weekend) is no
@@ -296,12 +295,6 @@ def _compute_returns_and_abnormal(
                     if c_start and start_day != end_day
                     else None
                 )
-            elif need_span and len(closes) >= span_trading_days + 1:
-                c_start = closes[-(span_trading_days + 1)]
-                r_span = (c_now - c_start) / c_start * 100.0 if c_start and c_start != 0 else None
-                returns_span[ticker] = r_span
-            elif need_span:
-                returns_span[ticker] = None
             abnormal_signal[ticker] = r1 is not None and abs(r1) > ABNORMAL_THRESHOLD_PCT
         except Exception as e:
             logger.debug("Returns for %s: %s", ticker, e)
@@ -478,8 +471,8 @@ def build_digest_context(
     *,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
-    span_trading_days: Optional[int] = None,
     span_start_date: Optional[str] = None,
+    news_lookback_days: int = 2,
     platform_reports_loader: Optional[PlatformReportsLoader] = None,
     portfolio_tickers_loader: Optional[PortfolioTickersLoader] = None,
 ) -> DigestContext:
@@ -493,8 +486,9 @@ def build_digest_context(
     On partial failure for a ticker, that ticker's keys are left empty/None; agents can
     use tools to fill gaps.
 
-    When start_date/end_date or span_trading_days are set (e.g. for weekly brief), news lookback
-    and ranking use the span; returns_span is computed for the span period.
+    news_lookback_days is how many days of news the market context and ranking look at
+    (the runner passes 2 for daily, 9 for weekly). When span_start_date is set (weekly),
+    returns_span is computed from that date to end_date.
     """
     if fetcher is None:
         # ai_engine must not import backend services (one-way rule), so the caller
@@ -503,10 +497,7 @@ def build_digest_context(
         raise ValueError("build_digest_context needs a fetcher (pass get_info_fetcher() from the backend)")
 
     # Market-wide context should exist even when the user has no subscribed tickers.
-    if span_trading_days is not None and span_trading_days > 0:
-        lookback_days = min(span_trading_days + 2, 31)
-    else:
-        lookback_days = 2
+    lookback_days = news_lookback_days
     market_movers, global_news, web_search_snippet = _fetch_market_context(fetcher, digest_date, lookback_days)
 
     tickers = _load_portfolio_tickers(user_id, db, portfolio_tickers_loader)
@@ -608,15 +599,14 @@ def build_digest_context(
 
     user_context_snapshot = _get_user_context_snapshot(user_id, db)
 
-    # Base market data (returns_span when span_trading_days e.g. 7 for weekly)
+    # Base market data (returns_span when span_start_date is set, i.e. weekly)
     quotes = fetcher.get_quotes_batch(tickers) or {}
     ohlcv_history = _load_ohlcv_history(fetcher, tickers)
     returns_1d, returns_5d, returns_span, abnormal_signal = _compute_returns_and_abnormal(
         ohlcv_history,
         tickers,
-        span_trading_days=span_trading_days,
         span_start_date=span_start_date,
-        # Custom spans end at end_date; weekly/daily end_date is digest_date.
+        # The runner sets end_date to digest_date for both daily and weekly.
         end_date=end_date or digest_date,
     )
     future_events = _load_future_events(fetcher, tickers)

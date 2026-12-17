@@ -212,34 +212,12 @@ def _load_recent_digest_briefs(
         return []
 
 
-def _format_period_label(span_type: SpanType, start_date: Optional[str], end_date: str) -> str:
-    if span_type == "daily":
-        return "today"
-    if span_type == "weekly":
-        return "this week"
-    if span_type == "custom" and start_date and end_date:
-        try:
-            start_d = _parse_date(start_date)
-            end_d = _parse_date(end_date)
-            return f"{start_d.strftime('%b')} {start_d.day}–{end_d.strftime('%b')} {end_d.day}, {end_d.year}"
-        except ValueError:
-            return f"{start_date} to {end_date}"
-    return "this period"
+def _format_period_label(span_type: SpanType) -> str:
+    return "this week" if span_type == "weekly" else "today"
 
 
-def _format_span_label(span_type: SpanType, start_date: Optional[str], end_date: str) -> str:
-    if span_type == "daily":
-        return "Daily"
-    if span_type == "weekly":
-        return "Weekly"
-    if span_type == "custom" and start_date and end_date:
-        try:
-            start_d = _parse_date(start_date)
-            end_d = _parse_date(end_date)
-            return f"{start_d.strftime('%b')} {start_d.day}–{end_d.strftime('%b')} {end_d.day}, {end_d.year}"
-        except ValueError:
-            return f"{start_date} – {end_date}"
-    return "Custom"
+def _format_span_label(span_type: SpanType) -> str:
+    return "Weekly" if span_type == "weekly" else "Daily"
 
 
 def _append_workflow_step(state: DigestWorkflowState, **kwargs: Any) -> None:
@@ -400,7 +378,7 @@ def run_digest(
 
     Args:
         user_id: User ID for portfolio and preferences.
-        digest_date: Date for the brief (YYYY-MM-DD); for weekly/custom this is the end date.
+        digest_date: Date for the brief (YYYY-MM-DD); for weekly this is the end date.
         db: Database session (for loading subscriptions and report service).
         config: Optional config overrides (llm_provider, deep_think_llm, quick_think_llm, etc.).
         max_priority_tickers: Max number of tickers to analyze in depth (default 5).
@@ -412,9 +390,9 @@ def run_digest(
             build_digest_context; the backend passes services.digest_service.load_portfolio_tickers.
         recent_digests_loader: (user_id, db, limit) -> stored digest rows. The backend passes
             services.digest_service.load_recent_digest_rows; without it there are no recent briefs.
-        span_type: 'daily', 'weekly', or 'custom'. Weekly = 7 days ending digest_date.
-        start_date: Required for custom; for weekly computed from digest_date.
-        end_date: Required for custom; for weekly equals digest_date.
+        span_type: 'daily' or 'weekly'. Weekly = 7 days ending digest_date.
+        start_date, end_date: ignored; set from digest_date (weekly start is 7 days back,
+            end is always digest_date).
 
     Returns:
         DigestResult with narrative, what_to_watch, digest_date, priority_tickers, span_type, span_label.
@@ -425,37 +403,19 @@ def run_digest(
     # Resolve start/end and labels for span
     end_dt = _parse_date(digest_date)
     if span_type == "weekly":
-        start_dt = end_dt - timedelta(days=7)
-        start_date = start_dt.strftime("%Y-%m-%d")
-        end_date = digest_date
-    elif span_type == "custom":
-        if not start_date or not end_date:
-            span_type = "daily"
-            start_date = None
-            end_date = digest_date
-        else:
-            end_date = end_date or digest_date
+        start_date = (end_dt - timedelta(days=7)).strftime("%Y-%m-%d")
+        # Weekly moves are measured from the last close on or before start_date (7 calendar
+        # days back); counting 7 bars back reached ~9-11 calendar days and overstated the week.
+        span_start_date: Optional[str] = start_date
+        news_lookback_days = 9
     else:
         start_date = None
-        end_date = digest_date
+        span_start_date = None
+        news_lookback_days = 2
+    end_date = digest_date
 
-    period_label = _format_period_label(span_type, start_date, end_date or digest_date)
-    span_label = _format_span_label(span_type, start_date, end_date or digest_date)
-
-    span_trading_days: Optional[int] = None
-    # Weekly moves are measured from the last close on or before start_date (7 calendar
-    # days back); counting 7 bars back reached ~9-11 calendar days and overstated the week.
-    span_start_date: Optional[str] = None
-    if span_type == "weekly":
-        span_trading_days = 7
-        span_start_date = start_date
-    elif span_type == "custom" and start_date and end_date:
-        try:
-            sd = _parse_date(start_date)
-            ed = _parse_date(end_date)
-            span_trading_days = max(1, (ed - sd).days)
-        except ValueError:
-            span_trading_days = None
+    period_label = _format_period_label(span_type)
+    span_label = _format_span_label(span_type)
 
     state = DigestWorkflowState(
         user_id=user_id,
@@ -495,8 +455,8 @@ def run_digest(
         fetcher=fetcher,
         start_date=start_date,
         end_date=end_date,
-        span_trading_days=span_trading_days,
         span_start_date=span_start_date,
+        news_lookback_days=news_lookback_days,
         platform_reports_loader=platform_reports_loader,
         portfolio_tickers_loader=portfolio_tickers_loader,
     )

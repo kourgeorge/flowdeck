@@ -29,7 +29,7 @@ def _weekday_bars(start: date, closes, skip=()):
 
 
 def _span(bars, **kwargs):
-    _, _, span, _ = _compute_returns_and_abnormal({"T": bars}, ["T"], span_trading_days=7, **kwargs)
+    _, _, span, _ = _compute_returns_and_abnormal({"T": bars}, ["T"], **kwargs)
     return span["T"]
 
 
@@ -88,12 +88,50 @@ def test_run_digest_weekly_anchors_span_on_start_date(monkeypatch):
     seen = _captured_context_kwargs(monkeypatch, span_type="weekly")
     assert seen["start_date"] == "2026-12-11"
     assert seen["span_start_date"] == "2026-12-11"
+    # Same news window the old span_trading_days=7 gave: 7 + 2 days.
+    assert seen["news_lookback_days"] == 9
+    assert "span_trading_days" not in seen
 
 
 def test_run_digest_daily_has_no_span(monkeypatch):
     seen = _captured_context_kwargs(monkeypatch, span_type="daily")
-    assert seen["span_trading_days"] is None
     assert seen["span_start_date"] is None
+    assert seen["news_lookback_days"] == 2
+    assert "span_trading_days" not in seen
+
+
+@pytest.mark.parametrize("lookback, expected", [(None, 2), (2, 2), (9, 9)])
+def test_build_digest_context_uses_given_news_lookback(monkeypatch, lookback, expected):
+    # T-549: the span's news window is passed in, not derived from a bar count.
+    from ai_engine.briefing_agent import context_builder
+
+    seen = {}
+
+    def fake_market(fetcher, digest_date, lookback_days):
+        seen["market"] = lookback_days
+        raise _Stop()
+
+    monkeypatch.setattr(context_builder, "_fetch_market_context", fake_market)
+    extra = {} if lookback is None else {"news_lookback_days": lookback}
+    with pytest.raises(_Stop):
+        context_builder.build_digest_context(
+            user_id=1,
+            digest_date="2026-12-18",
+            max_priority_tickers=3,
+            db=None,
+            fetcher=object(),
+            portfolio_tickers_loader=lambda uid, db: ["T"],
+            **extra,
+        )
+    assert seen["market"] == expected
+
+
+def test_span_type_is_daily_or_weekly_only():
+    from typing import get_args
+
+    from ai_engine.briefing_agent.state import SpanType
+
+    assert set(get_args(SpanType)) == {"daily", "weekly"}
 
 
 # --- T-548: moves are measured up to the brief's date, not up to the newest bar ---
@@ -117,7 +155,7 @@ def _last_on_or_before(bars, day):
 def test_past_weekly_brief_measures_up_to_brief_date():
     bars = _history_past_brief_date()
     r1, r5, span, _ = _compute_returns_and_abnormal(
-        {"T": bars}, ["T"], span_trading_days=7, span_start_date="2026-10-25", end_date="2026-11-01"
+        {"T": bars}, ["T"], span_start_date="2026-10-25", end_date="2026-11-01"
     )
     # 2026-11-01 is a Sunday: the end close is Fri 2026-10-30, the start close Fri 2026-10-23.
     end = _last_on_or_before(bars, "2026-11-01")
@@ -141,7 +179,7 @@ def test_past_daily_brief_one_day_move_is_for_brief_date():
 def test_future_brief_date_gives_no_moves():
     bars = _history_past_brief_date()
     r1, r5, span, abnormal = _compute_returns_and_abnormal(
-        {"T": bars}, ["T"], span_trading_days=7, span_start_date="2027-01-08", end_date="2027-01-15"
+        {"T": bars}, ["T"], span_start_date="2027-01-08", end_date="2027-01-15"
     )
     assert r1["T"] is None and r5["T"] is None and span["T"] is None
     assert abnormal["T"] is False
@@ -151,14 +189,14 @@ def test_span_start_and_end_on_same_bar_is_none_not_zero():
     bars = _history_past_brief_date()
     # Start Sat 2026-10-24 and end Sun 2026-10-25 both land on Fri 2026-10-23.
     _, _, span, _ = _compute_returns_and_abnormal(
-        {"T": bars}, ["T"], span_trading_days=7, span_start_date="2026-10-24", end_date="2026-10-25"
+        {"T": bars}, ["T"], span_start_date="2026-10-24", end_date="2026-10-25"
     )
     assert span["T"] is None
 
 
 def test_brief_for_today_is_unchanged():
     bars = _history_past_brief_date()
-    kwargs = dict(span_trading_days=7, span_start_date="2026-12-10")
+    kwargs = dict(span_start_date="2026-12-10")
     before = _compute_returns_and_abnormal({"T": bars}, ["T"], **kwargs)
     after = _compute_returns_and_abnormal({"T": bars}, ["T"], end_date="2026-12-17", **kwargs)
     assert after == before

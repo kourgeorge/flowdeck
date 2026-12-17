@@ -16,8 +16,8 @@ from ai_engine.processing import (
     TickerEventSummary,
 )
 
-# Span type for the brief: daily (single day), weekly (7 days ending on digest_date), custom (explicit start/end).
-SpanType = Literal["daily", "weekly", "custom"]
+# Span type for the brief: daily (single day) or weekly (7 days ending on digest_date).
+SpanType = Literal["daily", "weekly"]
 
 
 # ---------------------------------------------------------------------------
@@ -182,13 +182,13 @@ class DigestWorkflowState(BaseModel):
     """State passed through the digest pipeline."""
 
     user_id: int = Field(description="User ID for portfolio and preferences.")
-    digest_date: str = Field(description="Date for the digest (YYYY-MM-DD); for weekly/custom this is the end date.")
+    digest_date: str = Field(description="Date for the digest (YYYY-MM-DD); for weekly this is the end date.")
     span_type: SpanType = Field(
         default="daily",
-        description="Time span: daily (single day), weekly (7 days ending digest_date), custom (start_date to end_date).",
+        description="Time span: daily (single day), weekly (7 days ending digest_date).",
     )
-    start_date: Optional[str] = Field(default=None, description="Start of span (YYYY-MM-DD). Set for weekly/custom.")
-    end_date: Optional[str] = Field(default=None, description="End of span (YYYY-MM-DD). Set for weekly/custom.")
+    start_date: Optional[str] = Field(default=None, description="Start of span (YYYY-MM-DD). Set for weekly.")
+    end_date: Optional[str] = Field(default=None, description="End of span (YYYY-MM-DD). Set for weekly.")
     period_label: str = Field(
         default="today",
         description="Human-readable period for prompts, e.g. 'today', 'this week', 'Mar 6–12, 2025'.",
@@ -254,7 +254,7 @@ class DigestResult(BaseModel):
     """Final digest result returned by run_digest."""
     narrative: str = Field(description="Short portfolio-centered digest narrative.")
     what_to_watch: str = Field(description="Short 'what to watch' section.")
-    digest_date: str = Field(description="Date of the digest (end date for weekly/custom).")
+    digest_date: str = Field(description="Date of the digest (end date for weekly).")
     span_type: SpanType = Field(default="daily", description="Time span of the brief.")
     span_label: str = Field(
         default="Daily",
