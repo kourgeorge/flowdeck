@@ -54,6 +54,15 @@ _claims_lock = threading.Lock()
 _claimed_slots: set[tuple[int, str]] = set()
 
 
+def _user_brief_filters(user_id: int) -> tuple:
+    """Filters that pick this user's brief runs (daily and weekly alike)."""
+    return (
+        Execution.execution_type == "daily_digest",
+        Execution.subject_type == "user_date",
+        Execution.creator_id == user_id,
+    )
+
+
 def _try_claim_slot(user_id: int, slot: str) -> bool:
     with _claims_lock:
         key = (user_id, slot)
@@ -78,9 +87,7 @@ def _running_brief_exists(db: Session, user_id: int, subject_id: str) -> bool:
     return (
         db.query(Execution.id)
         .filter(
-            Execution.execution_type == "daily_digest",
-            Execution.subject_type == "user_date",
-            Execution.creator_id == user_id,
+            *_user_brief_filters(user_id),
             Execution.subject_id == subject_id,
             Execution.status == "running",
             Execution.created_at >= cutoff,
@@ -234,9 +241,7 @@ def load_recent_digest_rows(user_id: int, db: Session, limit: int):
         db.query(Execution, Report)
         .join(Report, Report.execution_id == Execution.id)
         .filter(
-            Execution.execution_type == "daily_digest",
-            Execution.subject_type == "user_date",
-            Execution.creator_id == user_id,
+            *_user_brief_filters(user_id),
             Report.report_type == "daily_digest",
         )
         .order_by(Execution.created_at.desc(), Report.created_at.desc(), Execution.id.desc())
@@ -386,7 +391,6 @@ async def run_and_store_digest(
     user_note: Optional[str] = None,
     narrative_style: Optional[str] = None,
     user_focus_tickers: Optional[list[str]] = None,
-    user_email: Optional[str] = None,
 ) -> Tuple["DigestResultProtocol", dict, int, str]:
     """
     Shared helper used by both the HTTP API and the scheduler.
@@ -396,8 +400,6 @@ async def run_and_store_digest(
     - Deducts tokens and creates an Execution.
     - Runs the digest workflow.
     - Persists the Report with metadata.
-    - Emails the brief if user_email is provided (outcome only logged; use
-      email_new_brief directly to get it).
     - Returns (result, metadata, execution_id, slot).
     """
     slot = _build_slot(span_type, digest_date)
@@ -422,7 +424,8 @@ async def run_and_store_digest(
             user_note=user_note,
             narrative_style=narrative_style,
             user_focus_tickers=user_focus_tickers,
-            user_email=user_email,
+            slot=slot,
+            subject_id=subject_id,
         )
     finally:
         _release_slot(user_id, slot)
@@ -438,7 +441,8 @@ async def _run_and_store_digest_claimed(
     user_note: Optional[str],
     narrative_style: Optional[str],
     user_focus_tickers: Optional[list[str]],
-    user_email: Optional[str],
+    slot: str,
+    subject_id: str,
 ) -> Tuple["DigestResultProtocol", dict, int, str]:
     """run_and_store_digest's work once the caller holds the slot claim."""
     # Import before charging: a broken ai_engine should fail without taking tokens.
@@ -448,9 +452,6 @@ async def _run_and_store_digest_claimed(
     except ImportError:
         logger.exception("Digest import failed while loading ai_engine.briefing_agent")
         raise
-
-    slot = _build_slot(span_type, digest_date)
-    subject_id = f"{user_id}:{slot}"
 
     deduct_ok, execution_id = token_service.deduct_for_digest(user_id, subject_id, db)
     if not deduct_ok or execution_id is None:
@@ -552,11 +553,8 @@ async def _run_and_store_digest_claimed(
     except Exception as e:
         logger.warning("Failed to update Usage entry with LLM data: %s", e)
 
-    # The HTTP route emails through email_new_brief itself so it can report the
-    # outcome; this stays for callers that only want the send.
-    if user_email:
-        await email_new_brief(execution_id, user_id, user_email)
-
+    # No email here: the route sends through email_new_brief and the scheduler
+    # through send_daily_digest_email_to_user, so a send here would go out twice.
     return result, metadata, execution_id, slot
 
 
@@ -612,9 +610,7 @@ def _completed_brief_filters(user_id: int) -> tuple:
         Report.report_type == "daily_digest",
     )
     return (
-        Execution.execution_type == "daily_digest",
-        Execution.subject_type == "user_date",
-        Execution.creator_id == user_id,
+        *_user_brief_filters(user_id),
         Execution.status == "completed",
         has_report,
     )
@@ -824,9 +820,7 @@ def delete_brief(db: Session, user_id: int, execution_id: int) -> bool:
         db.query(Execution)
         .filter(
             Execution.id == execution_id,
-            Execution.execution_type == "daily_digest",
-            Execution.subject_type == "user_date",
-            Execution.creator_id == user_id,
+            *_user_brief_filters(user_id),
         )
         .first()
     )
