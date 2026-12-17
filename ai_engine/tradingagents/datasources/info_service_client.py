@@ -49,7 +49,14 @@ def _get_info_service_base_url() -> Optional[str]:
     return url.rstrip("/") if url else None
 
 
-def _get(session: Optional[requests.Session], base_url: str, path: str, params: Optional[Dict] = None, timeout: int = 60) -> Any:
+def _get(
+    session: Optional[requests.Session],
+    base_url: str,
+    path: str,
+    params: Optional[Dict] = None,
+    timeout: int = 60,
+    headers: Optional[Dict[str, str]] = None,
+) -> Any:
     """
     Make HTTP GET request to info service.
     
@@ -63,7 +70,10 @@ def _get(session: Optional[requests.Session], base_url: str, path: str, params: 
     if requests is None:
         raise RuntimeError("requests is required for info service client; install with: pip install requests")
     url = urljoin(base_url + "/", path.lstrip("/"))
-    r = (session or requests).get(url, params=params, timeout=timeout)
+    kwargs: Dict[str, Any] = {"params": params, "timeout": timeout}
+    if headers:
+        kwargs["headers"] = headers
+    r = (session or requests).get(url, **kwargs)
     r.raise_for_status()
     ct = r.headers.get("Content-Type", "")
     if "application/json" in ct:
@@ -536,39 +546,77 @@ def get_market_movers(count: int = 8, base_url: Optional[str] = None) -> Dict[st
     return {"gainers": [], "losers": []}
 
 
+class ReportsUnavailable(RuntimeError):
+    """The reports API could not be read (no login, 5xx, network error)."""
+
+
+def _reports_headers() -> Dict[str, str]:
+    # /api/data/reports needs a signed-in user. Outside the backend the chat agent has
+    # no session, so without the user's API key every call got 401 and was read as
+    # "no reports exist" (same fix as portfolio_deep_research/tools.py).
+    key = os.environ.get("FLOWDECK_API_KEY", "").strip()
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
+def _reports_error(exc: Exception) -> ReportsUnavailable:
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    # Never echo the exception text: a proxy could put the Authorization header in it.
+    detail = f"HTTP {status}" if status is not None else type(exc).__name__
+    return ReportsUnavailable(f"reports API error ({detail})")
+
+
+def _is_not_found(exc: Exception) -> bool:
+    return getattr(getattr(exc, "response", None), "status_code", None) == 404
+
+
 def get_reports(
     ticker: str,
     date: Optional[str] = None,
     base_url: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Fetch reports for a ticker from /api/data/reports/{ticker}. Auth required.
-    Returns dict with report_run_id, report_date, reports (or None if not found)."""
+
+    Returns dict with report_run_id, report_date, reports; None when not configured or
+    the backend answered 404 (no run for that date). Any other failure (401/403 without
+    FLOWDECK_API_KEY, 5xx, network) raises ReportsUnavailable, so callers do not tell
+    the user that no reports exist when they simply could not be read.
+    """
     base_url = base_url or _get_info_service_base_url()
     if not base_url:
         return None
+    params: Dict[str, str] = {}
+    if date:
+        params["date"] = date
+    path = f"/api/data/reports/{ticker.upper()}"
     try:
-        params: Dict[str, str] = {}
-        if date:
-            params["date"] = date
-        path = f"/api/data/reports/{ticker.upper()}"
-        return _get(None, base_url, path, params=params if params else None)
-    except Exception:
-        return None
+        data = _get(None, base_url, path, params=params if params else None, headers=_reports_headers())
+    except Exception as exc:
+        if _is_not_found(exc):
+            return None
+        raise _reports_error(exc) from None
+    if not isinstance(data, dict):
+        raise ReportsUnavailable("reports API returned a non-JSON answer")
+    return data
 
 
 def get_report_dates(ticker: str, base_url: Optional[str] = None) -> List[str]:
     """List report dates for a ticker from /api/data/reports/{ticker}/dates.
-    Auth required. Returns list of date strings (newest first)."""
+
+    Auth required. Returns list of date strings (newest first); raises
+    ReportsUnavailable on any error other than 404 (see get_reports).
+    """
     base_url = base_url or _get_info_service_base_url()
     if not base_url:
         return []
     try:
-        data = _get(None, base_url, f"/api/data/reports/{ticker.upper()}/dates")
-        if isinstance(data, dict) and "dates" in data:
-            return data["dates"] or []
-        return []
-    except Exception:
-        return []
+        data = _get(None, base_url, f"/api/data/reports/{ticker.upper()}/dates", headers=_reports_headers())
+    except Exception as exc:
+        if _is_not_found(exc):
+            return []
+        raise _reports_error(exc) from None
+    if isinstance(data, dict) and "dates" in data:
+        return data["dates"] or []
+    return []
 
 
 def is_configured() -> bool:
