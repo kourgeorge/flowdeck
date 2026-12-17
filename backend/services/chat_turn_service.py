@@ -85,15 +85,72 @@ def _parse_sse_event(raw_event: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _is_marker_line(line: str) -> bool:
+    # Ask the same helpers chat_stream uses, one line at a time, so a line is
+    # dropped exactly when it became a chart or follow-up event. Running them on
+    # the whole reply instead would also apply their empty-code-fence and
+    # blank-line cleanup, which merges two code blocks separated by a blank line
+    # and deletes empty code blocks in replies that never had a marker.
+    if not line.strip():
+        return False
+    return (
+        _extract_follow_ups(line)[1].strip() == ""
+        or _extract_chart_specs(line)[1].strip() == ""
+    )
+
+
 def _clean_reply(content: str) -> str:
-    """The reply as the user should read it: marker lines removed, same helpers
-    chat_stream uses to find them, so what is removed is exactly what became a
-    chart or follow-up event."""
-    _, cleaned = _extract_follow_ups(content)
-    _, cleaned = _extract_chart_specs(cleaned)
-    # Only trim when a marker went away (it leaves a blank tail); a reply with no
-    # markers is saved exactly as streamed.
-    return cleaned.strip() if cleaned != content else content
+    """The reply as the user should read it: marker lines removed, everything
+    else (code blocks, spacing) left exactly as streamed."""
+    lines: List[Optional[str]] = content.split("\n")
+    removed = False
+    for i, line in enumerate(lines):
+        if _is_marker_line(line):
+            lines[i] = None
+            removed = True
+    if not removed:
+        return content
+
+    # A model sometimes wraps CHART_JSON in a code fence; once the marker is
+    # gone that fence is empty and would render as a blank code box. Drop only
+    # fences that held a removed marker, never an empty block the model wrote.
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line is not None and line.lstrip().startswith("```"):
+            j = i + 1
+            held_marker = False
+            while j < len(lines) and (lines[j] is None or not lines[j].strip()):
+                held_marker = held_marker or lines[j] is None
+                j += 1
+            if held_marker and j < len(lines) and lines[j].strip() == "```":
+                for k in range(i, j + 1):
+                    lines[k] = None
+                i = j + 1
+                continue
+        i += 1
+
+    # Collapse only the blank runs a removal created: a run of blank lines that
+    # contains a removed line becomes one blank line (or nothing at either end).
+    out: List[str] = []
+    i = 0
+    while i < len(lines):
+        if lines[i] is None or not lines[i].strip():
+            j = i
+            had_removed = False
+            while j < len(lines) and (lines[j] is None or not lines[j].strip()):
+                had_removed = had_removed or lines[j] is None
+                j += 1
+            if had_removed:
+                if out and j < len(lines):
+                    out.append("")
+            else:
+                out.extend(lines[i:j])
+            i = j
+        else:
+            out.append(lines[i])
+            i += 1
+    return "\n".join(out)
 
 
 def _iso(dt: Optional[datetime]) -> Optional[str]:

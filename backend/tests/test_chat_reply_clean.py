@@ -126,3 +126,30 @@ def test_reply_without_markers_is_unchanged(chat_db, chat_client, monkeypatch):
     assert r.status_code == 200, r.text
     assert r.json()["reply"] == "Just text."
     assert r.json()["charts"] is None
+
+
+@pytest.mark.parametrize("reply", [
+    # Two code blocks with one blank line between them must stay two blocks.
+    "Here:\n```python\nx=1\n```\n\n```js\ny=2\n```\nend",
+    # An empty code block the model wrote on purpose stays.
+    "Example:\n```\n\n```\nok",
+    # Extra blank lines with no marker are left alone.
+    "a\n\n\n\nb\n",
+])
+def test_clean_reply_leaves_marker_free_text_alone(reply):
+    from services.chat_turn_service import _clean_reply
+
+    assert _clean_reply(reply) == reply
+
+
+def test_clean_reply_removes_only_marker_lines():
+    from services.chat_turn_service import _clean_reply
+
+    reply = (
+        "Intro\n```python\nx=1\n```\n\n```js\ny=2\n```\n\n"
+        "```json\nCHART_JSON:{\"type\":\"line\"}\n```\n\n"
+        "Outro\n\nFOLLOW_UP_JSON:[\"Next?\"]\n"
+    )
+    assert _clean_reply(reply) == (
+        "Intro\n```python\nx=1\n```\n\n```js\ny=2\n```\n\nOutro"
+    )
