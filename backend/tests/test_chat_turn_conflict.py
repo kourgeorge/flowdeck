@@ -52,6 +52,9 @@ def chat_db(monkeypatch):
 @pytest.fixture
 def chat_client(chat_db, monkeypatch):
     service = ChatTurnService()
+    # Turn 3 stands for one a worker in this process is still running; a
+    # "running" row with no live worker is dead and gets cleared (T-567).
+    service._live_turns.add(3)
     monkeypatch.setattr(chat_router, "get_chat_turn_service", lambda: service)
     app = FastAPI()
     app.include_router(chat_router.router)

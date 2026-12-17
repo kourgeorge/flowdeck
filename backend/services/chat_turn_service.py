@@ -11,6 +11,8 @@ import json
 import logging
 import queue
 import threading
+import time
+import weakref
 import os
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
@@ -40,6 +42,13 @@ logger = logging.getLogger(__name__)
 
 CAPACITY_FULL_MESSAGE = "Chat capacity is full; reserved tokens were released."
 UNABLE_TO_START_MESSAGE = "Unable to start chat; reserved tokens were released."
+# Set on a turn still marked "running" with no worker left in this (single)
+# backend process, e.g. because its failure write hit "database is locked".
+STALE_TURN_MESSAGE = "This turn stopped unexpectedly. Reserved tokens were released."
+
+# Pauses between retries of the "failed" write in _execute_turn, as in
+# analysis_service._FAIL_WRITE_RETRY_DELAYS.
+_FAIL_WRITE_RETRY_DELAYS = (0.2, 0.5, 1.0)
 
 # Failure texts the server writes itself, so users may see them as is. Anything
 # else stored in ChatTurn.error_message is raw exception text (a provider error,
@@ -50,6 +59,7 @@ _USER_VISIBLE_ERRORS = frozenset({
     CHAT_ERROR_MESSAGE,
     CAPACITY_FULL_MESSAGE,
     UNABLE_TO_START_MESSAGE,
+    STALE_TURN_MESSAGE,
     # Written by execution_recovery.recover_interrupted_work on startup.
     "Server restarted. Reserved tokens were released.",
     # Raised by ai_engine.agent.llm_budget.BudgetedLLM and passed through by the graph.
@@ -190,11 +200,53 @@ def get_active_turn_for_session(db: Session, session_id: int, user_id: int) -> O
 
 
 class ChatTurnService:
+    # Every service in this process, so a turn owned by one instance counts as
+    # live when another (or delete_session_for_user) looks at its row.
+    _instances: "weakref.WeakSet[ChatTurnService]" = weakref.WeakSet()
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._workers = ThreadPoolExecutor(max_workers=4, thread_name_prefix="chat-turn")
         self._slots = threading.BoundedSemaphore(8)
         self._subscribers: dict[int, list[queue.Queue[Optional[Dict[str, Any]]]]] = {}
+        # Turns this process still owns: added in prepare_turn before the
+        # "running" row is committed, removed once the worker (or the path
+        # that refused to start one) is done with it.
+        self._live_turns: set[int] = set()
+        ChatTurnService._instances.add(self)
+
+    @classmethod
+    def has_live_worker_in_process(cls, turn_id: int) -> bool:
+        return any(turn_id in service._live_turns for service in list(cls._instances))
+
+    def _release_live(self, turn_id: int) -> None:
+        with self._lock:
+            self._live_turns.discard(turn_id)
+
+    def fail_dead_turns(self, db: Session, session_id: int, user_id: int) -> None:
+        """Fail "running" turns of the session that no worker here owns, releasing their hold.
+
+        The backend is one process, so such a turn can never finish: its failure
+        write was lost. Without this it blocks new turns and deletion with 409
+        and keeps its reserved tokens until recover_interrupted_work at restart.
+        Commits (or rolls back) ``db``. A write that fails here is logged and
+        the turn is left for the caller's usual 409.
+        """
+        running_ids = [
+            row.id for row in db.query(ChatTurn.id).filter(
+                ChatTurn.session_id == session_id,
+                ChatTurn.user_id == user_id,
+                ChatTurn.status == "running",
+            ).all()
+        ]
+        for turn_id in running_ids:
+            if self.has_live_worker_in_process(turn_id):
+                continue
+            try:
+                self._fail_turn(db, turn_id, STALE_TURN_MESSAGE)
+            except Exception:
+                logger.exception("Failed to clear stale chat turn turn_id=%s", turn_id)
+                db.rollback()
 
     def subscribe(self, turn_id: int) -> queue.Queue[Optional[Dict[str, Any]]]:
         q: queue.Queue[Optional[Dict[str, Any]]] = queue.Queue()
@@ -234,7 +286,10 @@ class ChatTurnService:
         if not body_messages or body_messages[-1].get("role", "user") != "user":
             raise ChatInvalidMessages("The last message must have role 'user'")
         db = SessionLocal()
+        turn_id: Optional[int] = None
         try:
+            if session_id is not None:
+                self.fail_dead_turns(db, session_id, user_id)
             token_service.ensure_user_balance(user_id, db)
             db.execute(text("UPDATE users SET id=id WHERE id=:id"), {"id": user_id})
             balance = token_service.get_balance_from_ledger(user_id, db)
@@ -278,6 +333,11 @@ class ChatTurnService:
             )
             db.add(turn)
             db.flush()
+            # Live before the row is committed, so no other request ever sees
+            # this turn "running" without an owner and fails it as dead.
+            turn_id = turn.id
+            with self._lock:
+                self._live_turns.add(turn_id)
             reserve = min(balance, max(1, int(os.environ.get("CHAT_MAX_PLATFORM_TOKENS", "20"))))
             if reserve < 1 or token_service.record_transaction(
                 user_id, -reserve, "chat_reserve", db, commit=False,
@@ -289,6 +349,8 @@ class ChatTurnService:
             return turn.id, session.id, history
         except Exception:
             db.rollback()
+            if turn_id is not None:
+                self._release_live(turn_id)
             raise
         finally:
             db.close()
@@ -303,9 +365,12 @@ class ChatTurnService:
         context: Optional[Dict[str, Any]],
     ) -> None:
         if not self._slots.acquire(blocking=False):
-            with SessionLocal() as db:
-                self._publish(turn_id, self._fail_turn(db, turn_id, CAPACITY_FULL_MESSAGE))
-                self._publish(turn_id, None)
+            try:
+                with SessionLocal() as db:
+                    self._publish(turn_id, self._fail_turn(db, turn_id, CAPACITY_FULL_MESSAGE))
+                    self._publish(turn_id, None)
+            finally:
+                self._release_live(turn_id)
             return
         try:
             future = self._workers.submit(self._execute_turn, **{
@@ -319,9 +384,12 @@ class ChatTurnService:
             future.add_done_callback(lambda _future: self._slots.release())
         except Exception:
             self._slots.release()
-            with SessionLocal() as db:
-                self._publish(turn_id, self._fail_turn(db, turn_id, UNABLE_TO_START_MESSAGE))
-                self._publish(turn_id, None)
+            try:
+                with SessionLocal() as db:
+                    self._publish(turn_id, self._fail_turn(db, turn_id, UNABLE_TO_START_MESSAGE))
+                    self._publish(turn_id, None)
+            finally:
+                self._release_live(turn_id)
 
     def run_turn_sync(
         self,
@@ -333,8 +401,11 @@ class ChatTurnService:
         context: Optional[Dict[str, Any]],
     ) -> Dict[str, Any]:
         if not self._slots.acquire(blocking=False):
-            with SessionLocal() as db:
-                return self._fail_turn(db, turn_id, CAPACITY_FULL_MESSAGE)
+            try:
+                with SessionLocal() as db:
+                    return self._fail_turn(db, turn_id, CAPACITY_FULL_MESSAGE)
+            finally:
+                self._release_live(turn_id)
         try:
             return self._workers.submit(
                 self._execute_turn, turn_id=turn_id, session_id=session_id,
@@ -345,6 +416,7 @@ class ChatTurnService:
                 return self._fail_turn(db, turn_id, UNABLE_TO_START_MESSAGE)
         finally:
             self._slots.release()
+            self._release_live(turn_id)
 
     def _set_turn_state(
         self,
@@ -630,7 +702,7 @@ class ChatTurnService:
             return final_payload
         except Exception as exc:
             logger.exception("Chat turn failed turn_id=%s", turn_id)
-            error_payload = self._fail_turn(db, turn_id, str(exc))
+            error_payload = self._fail_turn_with_retries(db, turn_id, str(exc))
             if publish_events:
                 self._publish(turn_id, error_payload)
             return error_payload
@@ -638,6 +710,32 @@ class ChatTurnService:
             if publish_events:
                 self._publish(turn_id, None)
             db.close()
+            # After this, a turn still "running" (all failure writes lost) is
+            # failed as dead by the next prepare_turn or session delete.
+            self._release_live(turn_id)
+
+    def _fail_turn_with_retries(self, db: Session, turn_id: int, error_message: str) -> Dict[str, Any]:
+        # On the stream path nobody reads the worker's Future, so one lost write
+        # (SQLite "database is locked") used to leave the turn "running" with its
+        # tokens held, and the session refusing turns and deletion until a restart.
+        for attempt, delay in enumerate((0.0,) + _FAIL_WRITE_RETRY_DELAYS):
+            if delay:
+                time.sleep(delay)
+            try:
+                if attempt == 0:
+                    return self._fail_turn(db, turn_id, error_message)
+                # The first session may be left unusable by the failed write.
+                with SessionLocal() as retry_db:
+                    return self._fail_turn(retry_db, turn_id, error_message)
+            except Exception:
+                logger.exception(
+                    "Failed to persist chat turn failure turn_id=%s attempt=%s", turn_id, attempt + 1,
+                )
+        logger.error(
+            "Gave up persisting chat turn failure turn_id=%s; the next turn or delete in its session clears it",
+            turn_id,
+        )
+        return {"type": "error", "turn_id": turn_id, "content": user_facing_error(error_message)}
 
 
 _chat_turn_service: Optional[ChatTurnService] = None

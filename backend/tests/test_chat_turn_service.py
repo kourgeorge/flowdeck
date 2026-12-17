@@ -320,5 +320,150 @@ def test_chat_at_zero_balance_is_402_and_saves_nothing(chat_client, chat_db):
     assert _reserve_rows(chat_db) == 0
 
 
+
+# --- plain pytest: a lost failure write no longer strands a turn as "running" (T-567) ---
+
+from models.db_models import Usage as _Usage
+from services import chat_turn_service as chat_turn_module
+from services.chat_persistence import delete_session_for_user
+
+
+def _release_rows(SessionLocal, turn_id) -> int:
+    db = SessionLocal()
+    try:
+        return db.query(_Usage).filter(
+            _Usage.transaction_type == "chat_release", _Usage.related_entity_id == turn_id,
+        ).count()
+    finally:
+        db.close()
+
+
+def _start_turn(service, session_id=None):
+    return service.prepare_turn(
+        user_id=1, body_messages=[{"role": "user", "content": "How is AAPL?"}], session_id=session_id,
+    )
+
+
+def test_stream_turn_whose_first_failure_write_raises_still_ends_failed(chat_db, monkeypatch):
+    _seed_balance(chat_db, 100)
+    monkeypatch.setattr("services.chat_turn_service.get_chat_service", lambda: _StreamThatRaises())
+    monkeypatch.setattr(chat_turn_module, "_FAIL_WRITE_RETRY_DELAYS", (0.0, 0.0, 0.0))
+    service = ChatTurnService()
+    real_fail = service._fail_turn
+    calls = []
+
+    def flaky_fail(db, turn_id, error_message):
+        calls.append(error_message)
+        if len(calls) == 1:
+            raise RuntimeError("database is locked")
+        return real_fail(db, turn_id, error_message)
+
+    monkeypatch.setattr(service, "_fail_turn", flaky_fail)
+    try:
+        turn_id, session_id, messages = _start_turn(service)
+        q = service.subscribe(turn_id)
+        service.run_turn_async(turn_id=turn_id, session_id=session_id, user_id=1, messages=messages, context=None)
+        events = []
+        while (event := q.get(timeout=10)) is not None:
+            events.append(event)
+    finally:
+        service._workers.shutdown(wait=True)
+
+    db = chat_db()
+    try:
+        assert len(calls) == 2
+        assert events[-1]["type"] == "error"
+        assert db.get(ChatTurn, turn_id).status == "failed"
+        assert db.get(ChatReservation, turn_id).settled is True
+        assert token_service.get_balance(1, db) == 100
+    finally:
+        db.close()
+    assert not ChatTurnService.has_live_worker_in_process(turn_id)
+
+
+def test_running_turn_without_live_worker_does_not_block_a_new_turn(chat_db):
+    _seed_balance(chat_db, 100)
+    service = ChatTurnService()
+    try:
+        dead_id, session_id, _ = _start_turn(service)
+        # As if every failure write was lost and the worker has exited.
+        service._release_live(dead_id)
+        new_id, same_session, _ = _start_turn(service, session_id=session_id)
+        # A third request must not release the dead turn's hold again.
+        service._release_live(new_id)
+        _start_turn(service, session_id=session_id)
+    finally:
+        service._workers.shutdown(wait=True)
+
+    assert same_session == session_id
+    db = chat_db()
+    try:
+        dead = db.get(ChatTurn, dead_id)
+        assert dead.status == "failed"
+        assert dead.error_message == chat_turn_module.STALE_TURN_MESSAGE
+        assert db.get(ChatReservation, dead_id).settled is True
+    finally:
+        db.close()
+    assert _release_rows(chat_db, dead_id) == 1
+
+
+def test_running_turn_without_live_worker_does_not_block_session_delete(chat_db):
+    _seed_balance(chat_db, 100)
+    service = ChatTurnService()
+    try:
+        dead_id, session_id, _ = _start_turn(service)
+        service._release_live(dead_id)
+    finally:
+        service._workers.shutdown(wait=True)
+
+    db = chat_db()
+    try:
+        assert delete_session_for_user(db, session_id, 1) is True
+        assert db.get(ChatSession, session_id) is None
+        assert token_service.get_balance(1, db) == 100
+    finally:
+        db.close()
+    assert _release_rows(chat_db, dead_id) == 1
+
+
+def test_turn_with_live_worker_still_blocks_new_turn_and_delete(chat_db):
+    _seed_balance(chat_db, 100)
+    service = ChatTurnService()
+    try:
+        live_id, session_id, _ = _start_turn(service)
+        with pytest.raises(chat_turn_module.ChatTurnConflict):
+            _start_turn(service, session_id=session_id)
+        db = chat_db()
+        try:
+            with pytest.raises(ValueError, match="Wait for the running turn"):
+                delete_session_for_user(db, session_id, 1)
+        finally:
+            db.close()
+    finally:
+        service._release_live(live_id)
+        service._workers.shutdown(wait=True)
+
+    db = chat_db()
+    try:
+        assert db.get(ChatTurn, live_id).status == "running"
+        assert db.get(ChatReservation, live_id).settled is False
+    finally:
+        db.close()
+
+
+def test_live_turn_blocks_stream_endpoint_with_409(chat_client, chat_db):
+    _seed_balance(chat_db, 100)
+    service = chat_turn_module.get_chat_turn_service()
+    live_id, session_id, _ = _start_turn(service)
+    try:
+        r = chat_client.post("/api/chat/stream", json={
+            "messages": [{"role": "user", "content": "hi"}], "session_id": session_id,
+        })
+        assert r.status_code == 409
+        assert chat_client.delete(f"/api/chat/sessions/{session_id}").status_code == 409
+    finally:
+        service._release_live(live_id)
+
+
 if __name__ == "__main__":
     unittest.main()

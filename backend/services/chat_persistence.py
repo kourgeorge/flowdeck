@@ -140,6 +140,11 @@ def delete_session_for_user(
     """Delete session if it exists and belongs to user. Returns True if deleted."""
     from sqlalchemy import text
     from models.db_models import ChatTurn
+    # Imported here: chat_turn_service imports this module. A "running" turn with
+    # no worker in this process is dead and must not keep the session undeletable.
+    from services.chat_turn_service import get_chat_turn_service
+    if get_session_for_user(db, session_id, user_id) is not None:
+        get_chat_turn_service().fail_dead_turns(db, session_id, user_id)
     db.execute(text("UPDATE users SET id=id WHERE id=:id"), {"id": user_id})
     session = get_session_for_user(db, session_id, user_id)
     if session is None:
