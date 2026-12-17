@@ -95,5 +95,17 @@ def test_weekly_uses_w_slot(harness):
 def test_service_helpers_refuse_unknown_span(span):
     with pytest.raises(ValueError):
         digest_service._build_slot(span, "2026-11-16")
-    with pytest.raises(ValueError):
-        digest_service._parse_span(span)
+
+
+def test_run_digest_takes_no_start_or_end_date(harness):
+    # run_digest used to accept start_date/end_date and overwrite both from
+    # digest_date, so callers could pass a range that was silently ignored.
+    import inspect
+
+    params = inspect.signature(briefing_agent.runner.run_digest).parameters
+    assert "start_date" not in params and "end_date" not in params
+
+    client, _, runs = harness
+    r = client.get("/api/digest", params={"span": "weekly", "date": "2026-11-16"})
+    assert r.status_code == 200
+    assert "start_date" not in runs[0] and "end_date" not in runs[0]

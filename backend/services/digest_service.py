@@ -345,12 +345,6 @@ def persist_digest(execution_id: int, result, metadata: dict) -> None:
     update_execution_status(execution_id, "completed")
 
 
-def _parse_span(span_type: str) -> tuple[str, Optional[str], Optional[str]]:
-    """Return (span_type, start_date, end_date) for run_digest."""
-    _check_span(span_type)
-    return span_type, None, None
-
-
 def _fail_and_refund(execution_id: int, user_id: int, db: Session, error: BaseException) -> None:
     """Mark the brief's Execution failed and give the tokens back.
 
@@ -459,8 +453,6 @@ async def _run_and_store_digest_claimed(
             "Insufficient token balance for User Daily Brief. Please Purchase Tokens."
         )
 
-    parsed_span_type, start_date, end_date = _parse_span(span_type)
-
     # Everything after the charge sits under one handler. It used to cover only
     # run_digest, so when save_report raised ("database is locked") the user was
     # charged, nothing was saved and the Execution stayed "running" until the
@@ -478,14 +470,12 @@ async def _run_and_store_digest_claimed(
             user_note=user_note,
             narrative_style=narrative_style,
             user_focus_tickers=user_focus_tickers,
-            span_type=parsed_span_type,
-            start_date=start_date,
-            end_date=end_date,
+            span_type=span_type,
         )
         metadata = build_digest_metadata(
             result,
             digest_date=digest_date,
-            span_type=parsed_span_type,
+            span_type=span_type,
             user_note=user_note,
             narrative_style=narrative_style,
             user_focus_tickers=user_focus_tickers,

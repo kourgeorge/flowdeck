@@ -361,8 +361,6 @@ def run_digest(
     narrative_style: Optional[str] = None,
     user_focus_tickers: Optional[list[str]] = None,
     span_type: SpanType = "daily",
-    start_date: Optional[str] = None,
-    end_date: Optional[str] = None,
     platform_reports_loader: Optional[PlatformReportsLoader] = None,
     portfolio_tickers_loader: Optional[PortfolioTickersLoader] = None,
     recent_digests_loader: Optional[RecentDigestsLoader] = None,
@@ -391,8 +389,6 @@ def run_digest(
         recent_digests_loader: (user_id, db, limit) -> stored digest rows. The backend passes
             services.digest_service.load_recent_digest_rows; without it there are no recent briefs.
         span_type: 'daily' or 'weekly'. Weekly = 7 days ending digest_date.
-        start_date, end_date: ignored; set from digest_date (weekly start is 7 days back,
-            end is always digest_date).
 
     Returns:
         DigestResult with narrative, what_to_watch, digest_date, priority_tickers, span_type, span_label.
@@ -403,7 +399,7 @@ def run_digest(
     # Resolve start/end and labels for span
     end_dt = _parse_date(digest_date)
     if span_type == "weekly":
-        start_date = (end_dt - timedelta(days=7)).strftime("%Y-%m-%d")
+        start_date: Optional[str] = (end_dt - timedelta(days=7)).strftime("%Y-%m-%d")
         # Weekly moves are measured from the last close on or before start_date (7 calendar
         # days back); counting 7 bars back reached ~9-11 calendar days and overstated the week.
         span_start_date: Optional[str] = start_date
