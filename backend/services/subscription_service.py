@@ -180,19 +180,6 @@ def get_by_ticker_for_user(
     )
 
 
-def update_email_updates(
-    db: Session, user_id: int, ticker: str, email_updates: bool
-) -> Subscription:
-    """Update email_updates for a subscription. Raises ValueError if not found."""
-    sub = get_by_ticker_for_user(db, user_id, ticker)
-    if not sub:
-        raise ValueError("Subscription not found")
-    sub.email_updates = email_updates
-    db.commit()
-    db.refresh(sub)
-    return sub
-
-
 _UNSET = object()
 
 
