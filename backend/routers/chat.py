@@ -172,6 +172,9 @@ class ChatResponse(BaseModel):
     usage_estimated: bool = False
     balance: int
     follow_up_questions: Optional[List[str]] = None
+    # Chart specs the assistant drew this turn (null when none); the reply text no
+    # longer carries their CHART_JSON lines.
+    charts: Optional[List[Dict[str, Any]]] = None
     session_id: Optional[int] = None  # set when backend created a new session for this turn
     turn_id: Optional[int] = None
     llm_usage: Optional[Dict[str, Any]] = None  # input_tokens, output_tokens, cost_usd, per_call
@@ -520,6 +523,7 @@ async def chat(
         usage_estimated=bool(result.get("usage_estimated")),
         balance=result.get("balance", 0),
         follow_up_questions=result.get("follow_up_questions"),
+        charts=result.get("charts"),
         session_id=result.get("session_id"),
         turn_id=result.get("turn_id"),
         llm_usage=result.get("llm_usage"),
@@ -570,7 +574,7 @@ async def chat_stream(
       - ``{"type":"skill_step","skill":"...","tool":"...","input":"...","output":"...","ok":true}`` — one step of that skill finished
       - ``{"type":"skill_done","name":"...","steps":N}``                     — the skill finished after N steps
       - ``{"type":"token","content":"..."}``                                 — incremental text chunk
-      - ``{"type":"done","turn_id":N,"session_id":N,"tokens_used":N|null,"platform_tokens_used":N,"usage_estimated":bool,"balance":N,"tools_called":N,"follow_up_questions":[...],"llm_usage":{...}|null,"content":"..."}`` — stream finished; tokens deducted
+      - ``{"type":"done","turn_id":N,"session_id":N,"tokens_used":N|null,"platform_tokens_used":N,"usage_estimated":bool,"balance":N,"tools_called":N,"follow_up_questions":[...],"llm_usage":{...}|null,"charts":[...]|null,"content":"..."}`` — stream finished; tokens deducted
       - ``{"type":"error","turn_id":N,"content":"..."}``                     — error occurred
 
     Missing usage: if the provider reports no usage, ``tokens_used`` is null, ``usage_estimated`` is true,
@@ -578,7 +582,8 @@ async def chat_stream(
 
     Charts: the assistant writes each chart as a ``CHART_JSON:{...}`` line in its reply, and the server
     sends a ``chart`` event once that line is complete. The same line is also streamed inside ``token``
-    text; if you see one there, treat it as a chart too.
+    text; if you see one there, treat it as a chart too. The ``done`` event's ``content`` is the clean
+    reply, with the CHART_JSON and FOLLOW_UP_JSON lines removed.
 
     - Requires authentication (Bearer token).
     - Returns 402 if the user has insufficient token balance.

@@ -320,12 +320,15 @@ header, and there's no separate API-key check on this path). The connection clos
 - `skill_done` -- `name`, `steps`: the skill finished.
 - `token` -- `content`: incremental text.
 - `done` -- stream finished, tokens deducted: `turn_id`, `session_id`, `tokens_used`
-  (`null` if the provider sent no usage), `platform_tokens_used`, `usage_estimated`, `balance`, `tools_called`, `follow_up_questions`, `llm_usage`, `content`.
+  (`null` if the provider sent no usage), `platform_tokens_used`, `usage_estimated`, `balance`, `tools_called`, `follow_up_questions`, `llm_usage`, `charts`, `content`.
 - `error` -- `turn_id`, `content`.
 
 Charts arrive as `chart` events. The assistant writes each chart as a `CHART_JSON:{...}` line in its
 reply; the server sends a `chart` event once that line is complete. The line itself is also streamed
-as `token` text, so if you see a `CHART_JSON:{...}` line there, treat it as a chart too.
+as `token` text, so if you see a `CHART_JSON:{...}` line there, treat it as a chart too. The
+`done` event's `content` is the clean reply: the `CHART_JSON` and `FOLLOW_UP_JSON` lines are removed,
+the same as in `POST /api/chat`'s `reply` and the saved session history. `charts` lists the turn's
+charts (`null` when none).
 
 ### NDJSON: batch news stream
 

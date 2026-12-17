@@ -29,7 +29,12 @@ from services.chat_persistence import (
     save_user_message,
     update_session_after_messages,
 )
-from services.chat_service import CHAT_ERROR_MESSAGE, get_chat_service
+from services.chat_service import (
+    CHAT_ERROR_MESSAGE,
+    _extract_chart_specs,
+    _extract_follow_ups,
+    get_chat_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +83,17 @@ def _parse_sse_event(raw_event: str) -> Optional[Dict[str, Any]]:
         return json.loads(raw_event.removeprefix("data: ").strip())
     except Exception:
         return None
+
+
+def _clean_reply(content: str) -> str:
+    """The reply as the user should read it: marker lines removed, same helpers
+    chat_stream uses to find them, so what is removed is exactly what became a
+    chart or follow-up event."""
+    _, cleaned = _extract_follow_ups(content)
+    _, cleaned = _extract_chart_specs(cleaned)
+    # Only trim when a marker went away (it leaves a blank tail); a reply with no
+    # markers is saved exactly as streamed.
+    return cleaned.strip() if cleaned != content else content
 
 
 def _iso(dt: Optional[datetime]) -> Optional[str]:
@@ -339,6 +355,12 @@ class ChatTurnService:
         )
         sort_order = (next_sort_order if next_sort_order is not None else -1) + 1
 
+        # The streamed tokens still hold the CHART_JSON / FOLLOW_UP_JSON marker lines;
+        # the charts and follow-ups were already pulled out as their own events. API
+        # callers of POST /api/chat (and the session history) used to get those raw
+        # lines in the reply, while the system prompt and SKILL.md promise a clean one.
+        content = _clean_reply(content)
+
         assistant_message = save_assistant_message(
             db,
             session_id,
@@ -418,6 +440,7 @@ class ChatTurnService:
             "tools_called": tools_called or 0,
             "follow_up_questions": follow_up_questions or [],
             "llm_usage": model_metadata or None,
+            "charts": charts or None,
             "content": content,
         }
 

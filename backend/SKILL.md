@@ -613,11 +613,16 @@ Response:
   "usage_estimated": false,
   "balance": 995,
   "follow_up_questions": ["How does that compare to AMD?"],
+  "charts": [{"title": "NVDA (1Y)", "type": "line", "xKey": "date", "yKeys": ["NVDA"], "data": [{"date": "2026-01", "NVDA": 120}]}],
   "session_id": 17,
   "turn_id": 214,
   "llm_usage": {"input_tokens": 41000, "output_tokens": 7213}
 }
 ```
+
+`reply` is clean text: the assistant's `CHART_JSON:{...}` and `FOLLOW_UP_JSON:[...]` marker lines never
+appear in it, nor in the saved message returned by `GET /api/chat/sessions/{id}`. Charts come back in
+`charts` (`null` when the turn drew none) and follow-ups in `follow_up_questions`.
 
 **Read the two token fields carefully:** `tokens_used` is the raw **LLM** token count for the turn.
 `platform_tokens_used` is what was actually **deducted from your balance** — that is the number to budget
@@ -656,12 +661,15 @@ Then, until the stream ends:
 | `skill_step` | `{"type":"skill_step","skill":"...","tool":"...","input":"...","output":"...","ok":true}` |
 | `skill_done` | `{"type":"skill_done","name":"...","steps":N}` |
 | `token` | `{"type":"token","content":"..."}` — response text delta |
-| `done` | `{"type":"done","turn_id":N,"session_id":N,"tokens_used":N|null,"platform_tokens_used":N,"usage_estimated":bool,"balance":N,"tools_called":M,"follow_up_questions":[...],"llm_usage":{...},"content":"..."}` |
+| `done` | `{"type":"done","turn_id":N,"session_id":N,"tokens_used":N|null,"platform_tokens_used":N,"usage_estimated":bool,"balance":N,"tools_called":M,"follow_up_questions":[...],"llm_usage":{...},"charts":[...]|null,"content":"..."}` |
 | `error` | `{"type":"error","turn_id":N,"content":"..."}` |
 
 Charts arrive as `chart` events. The assistant writes each chart as a `CHART_JSON:{...}` line in its
 reply; the server sends a `chart` event once that line is complete. The same line is also streamed
-inside `token` text; if you see one, parse it as a chart rather than rendering it literally.
+inside `token` text; if you see one, parse it as a chart rather than rendering it literally. The
+`done` event's `content` is the clean reply, with the `CHART_JSON` and `FOLLOW_UP_JSON` lines removed,
+and its `charts` lists the turn's charts (`null` when none); the saved message in the session history
+is the same clean text.
 
 ### Sessions and turns
 
