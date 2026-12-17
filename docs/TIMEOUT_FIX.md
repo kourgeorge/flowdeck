@@ -102,7 +102,7 @@ If you still see timeouts after this fix:
 
 ## Related Files
 - `ai_engine/tradingagents/datasources/info_service_client.py` - HTTP client with timeout configuration
-- `backend/routers/data_api.py` - Backend API endpoints
+- `backend/routers/data_api/` - Backend API endpoints
 - `backend/data_layer/gateway.py` - Data gateway layer
 - `backend/services/data_cache.py` - Caching layer to reduce external API calls
 

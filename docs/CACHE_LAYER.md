@@ -109,7 +109,7 @@ This is cache-backed coordination state, not final report persistence.
 Example: quote, news, historical prices
 
 1. UI calls [frontend/src/services/api.ts](../frontend/src/services/api.ts).
-2. API route receives the request in [backend/routers/data_api.py](../backend/routers/data_api.py).
+2. API route receives the request in [backend/routers/data_api/](../backend/routers/data_api/) (one module per API section).
 3. The route calls the shared facade in [backend/data_layer/gateway.py](../backend/data_layer/gateway.py).
 4. The gateway delegates to [backend/data_layer/market.py](../backend/data_layer/market.py).
 5. The data layer checks the SQLite cache.
@@ -121,7 +121,7 @@ Example: quote, news, historical prices
 Example: stock page Events tab
 
 1. UI calls the existing `/api/data/events/{ticker}` endpoint.
-2. The route in [backend/routers/data_api.py](../backend/routers/data_api.py) calls `get_ticker_event_summary(...)`.
+2. The route in [backend/routers/data_api/event_signals.py](../backend/routers/data_api/event_signals.py) (the `/api/data/events/{ticker}` route) calls `get_ticker_event_summary(...)`.
 3. That service checks the processing cache through [backend/services/platform_cache.py](../backend/services/platform_cache.py).
 4. If the derived event summary is cached, it returns it directly.
 5. Otherwise it fetches raw inputs through the data layer:

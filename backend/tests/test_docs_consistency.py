@@ -82,3 +82,27 @@ def test_docs_name_only_real_endpoints():
                 if not any(m == method and rx.match(doc) for m, rx in real):
                     bad.append(f"{path.name}:{n} {method} {url}")
     assert not bad, f"Docs name endpoints that don't exist: {bad}"
+
+
+def test_relative_markdown_links_resolve():
+    # T-530 split routers/data_api.py into a folder and three docs kept
+    # linking the old file.
+    files = [ROOT / "README.md", ROOT / "frontend" / "README.md",
+             ROOT / "backend" / "SKILL.md"]
+    files += [p for p in DOCS if not p.name.startswith("CODEBASE_REVIEW_")]
+    link = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+    bad = []
+    for path in files:
+        in_code = False
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if line.lstrip().startswith("```"):
+                in_code = not in_code
+            if in_code:
+                continue
+            for target in link.findall(line):
+                if re.match(r"^([a-z][a-z0-9+.-]*:|#|/)", target, re.I):
+                    continue
+                rel = target.split("#")[0].split("?")[0]
+                if rel and not (path.parent / rel).exists():
+                    bad.append(f"{path.relative_to(ROOT)}:{n} -> {target}")
+    assert not bad, f"Broken relative links: {bad}"

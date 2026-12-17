@@ -39,5 +39,5 @@ Then the agent tools (`get_news`, `get_ticker_data`, `get_fundamentals`, `get_fi
 
 - **Engine:** `backend/services/info_fetcher.py` – single entry point for all fetching.
 - **Vendors:** `backend/data_layer/vendors/` – yfinance, Alpha Vantage, etc.
-- **API:** `backend/routers/data_api.py` – REST routes mounted at `/api/data`.
-- **Client:** `tradingagents/datasources/info_service_client.py` – used by agents when `INFO_SERVICE_URL` is set.
+- **API:** `backend/routers/data_api/` – REST routes mounted at `/api/data`, one module per API section.
+- **Client:** `ai_engine/tradingagents/datasources/info_service_client.py` – used by agents when `INFO_SERVICE_URL` is set.
