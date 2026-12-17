@@ -68,6 +68,13 @@ Response:
 
 New users receive **1000 tokens**.
 
+| Status | Meaning |
+|--------|---------|
+| **200** | Account created; you are signed in. |
+| **400** | Password too short (under 6 characters) or too long. |
+| **409** | `"Email already registered"`. |
+| **429** | Too many new accounts from your IP address: at most 3 per hour. Wait the number of seconds in the `Retry-After` header. Only sign-ups that create an account count; a 400 or 409 does not use one of the 3. Google sign-in is not limited this way. |
+
 ### Login
 
 ```bash

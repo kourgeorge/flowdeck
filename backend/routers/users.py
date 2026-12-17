@@ -3,7 +3,10 @@
 import os
 import hashlib
 import logging
+import math
 import secrets
+import threading
+import time
 from datetime import datetime, timedelta
 from typing import Optional
 from urllib.parse import urlencode
@@ -19,7 +22,7 @@ from database import get_db
 from models.db_models import User, OAuthState
 from services import login_limiter
 from services.admin_actions import OWN_ACCOUNT_RUNNING_ANALYSIS_MESSAGE
-from services.rate_window import client_ip
+from services.rate_window import SlidingWindow, client_ip
 from services.auth_service import (
     AuthError,
     PasswordTriesLocked,
@@ -69,14 +72,90 @@ def _auth_error_to_http(e: AuthError) -> HTTPException:
     return HTTPException(status_code=e.status_code, detail=e.detail)
 
 
-@router.post("/register", response_model=TokenResponse)
-def register(req: RegisterRequest, db: Session = Depends(get_db)):
-    """Register a new user."""
+# Sign-up limit (T-526). Every new account gets free tokens and a welcome email
+# to whatever address was typed, and a scout made 60 accounts from one client in
+# a row. Only sign-ups that create an account count, so short passwords and
+# "Email already registered" don't use a slot. In memory and per worker process,
+# like the contact and login limits: a restart clears it.
+REGISTER_RATE_LIMIT_MAX = 3
+REGISTER_RATE_LIMIT_WINDOW_SECONDS = 3600
+_REGISTER_RATE_LIMIT_MAX_KEYS = 10_000
+# Also shown in the public API docs (api_docs.py imports it).
+REGISTER_RATE_LIMITED_MESSAGE = (
+    "Too many new accounts from this address. Please wait an hour and try again."
+)
+
+# Indirection so tests can move the clock without sleeping.
+_register_clock = time.monotonic
+_register_hits = SlidingWindow(
+    REGISTER_RATE_LIMIT_WINDOW_SECONDS, _REGISTER_RATE_LIMIT_MAX_KEYS, clock=lambda: _register_clock()
+)
+_register_lock = threading.Lock()
+
+
+def reset_register_rate_limit() -> None:
+    """Clear all sign-up limit state (used by tests)."""
+    with _register_lock:
+        _register_hits.clear()
+
+
+def _register_try_begin(ip: str) -> Optional[int]:
+    """Take a sign-up slot for `ip`, or return the seconds to wait if none is free.
+
+    The slot is taken in the same locked step as the check, so a burst of
+    parallel sign-ups can't all see a free slot before any is counted; a
+    sign-up that then fails hands its slot back with _register_undo.
+    """
+    with _register_lock:
+        if _register_hits.count(ip) >= REGISTER_RATE_LIMIT_MAX:
+            wait = _register_hits.wait_seconds(ip, REGISTER_RATE_LIMIT_MAX)
+            return max(1, math.ceil(wait))
+        _register_hits.add(ip)
+        return None
+
+
+def _register_undo(ip: str) -> None:
+    with _register_lock:
+        _register_hits.remove_latest(ip)
+
+
+REGISTER_RESPONSES = {
+    400: _error_example("The password is too short or too long.", "Password must be at least 6 characters"),
+    409: _error_example("An account with this email already exists.", "Email already registered"),
+    429: {
+        **_error_example(
+            f"Too many new accounts from this address ({REGISTER_RATE_LIMIT_MAX} per "
+            f"{REGISTER_RATE_LIMIT_WINDOW_SECONDS // 60} minutes). "
+            "Wait the number of seconds in the Retry-After header.",
+            REGISTER_RATE_LIMITED_MESSAGE,
+        ),
+        "headers": {"Retry-After": {"description": "Seconds to wait before trying again.", "schema": {"type": "integer"}}},
+    },
+}
+
+
+@router.post("/register", response_model=TokenResponse, responses=REGISTER_RESPONSES)
+def register(req: RegisterRequest, request: Request, db: Session = Depends(get_db)):
+    """Register a new user. At most 3 new accounts per IP address per hour, then 429 with Retry-After."""
+    ip = client_ip(request)
+    # Checked before auth_register so a refused sign-up runs no bcrypt, writes
+    # no account and sends no welcome email.
+    wait = _register_try_begin(ip)
+    if wait is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=REGISTER_RATE_LIMITED_MESSAGE,
+            headers={"Retry-After": str(wait)},
+        )
     try:
         token, user_id, email = auth_register(req.email, req.password, db)
-        return TokenResponse(access_token=token, user_id=user_id, email=email)
     except AuthError as e:
+        _register_undo(ip)
         raise _auth_error_to_http(e)
+    except BaseException:
+        _register_undo(ip)
+        raise
+    return TokenResponse(access_token=token, user_id=user_id, email=email)
 
 
 LOGIN_RESPONSES = {
