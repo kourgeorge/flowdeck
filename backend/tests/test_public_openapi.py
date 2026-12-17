@@ -160,7 +160,7 @@ def _data_api_operations():
 
 
 def _declared_example_keys():
-    """example_key strings passed to data_responses(...) in data_api.py's source.
+    """example_key strings passed to data_responses(...) in the data_api package source.
 
     Reading the source rather than the schema: the schema only shows which keys
     resolved to a 200 example, not which keys a route *asked for* (a typo'd key
@@ -168,7 +168,8 @@ def _declared_example_keys():
     """
     import re
 
-    source = (Path(__file__).parent.parent / "routers" / "data_api.py").read_text()
+    package = Path(__file__).parent.parent / "routers" / "data_api"
+    source = "\n".join(p.read_text() for p in sorted(package.glob("*.py")))
     return set(re.findall(r'data_responses\(\s*"(\w+)"', source))
 
 
