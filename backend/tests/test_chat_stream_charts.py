@@ -1,0 +1,90 @@
+"""chat_stream must turn every CHART_JSON line into a chart event, including
+one on the reply's last line (no trailing newline), and must only accept JSON
+objects as chart specs."""
+
+import json
+
+from services.chat_service import ChatService
+
+
+class _FakeAgent:
+    def __init__(self, chunks):
+        self._chunks = chunks
+
+    def stream(self, messages, **kwargs):
+        for chunk in self._chunks:
+            yield f"data: {json.dumps({'type': 'token', 'content': chunk})}\n\n"
+        yield 'data: {"type":"done","tokens_used":5,"tools_called":0}\n\n'
+
+
+def _run(monkeypatch, chunks):
+    monkeypatch.setattr(
+        "services.chat_service._build_system_prompt", lambda *a, **k: "sys"
+    )
+    svc = ChatService()
+    svc._agent = _FakeAgent(chunks)
+    events = []
+    for raw in svc.chat_stream([{"role": "user", "content": "chart please"}]):
+        events.append(json.loads(raw.removeprefix("data: ").strip()))
+    return events
+
+
+def _charts(events):
+    return [e["spec"] for e in events if e["type"] == "chart"]
+
+
+SPEC_A = {"title": "A", "type": "line", "xKey": "d", "yKeys": ["v"], "data": []}
+SPEC_B = {"title": "B", "type": "bar", "xKey": "d", "yKeys": ["v"], "data": []}
+
+
+def test_chart_on_last_line_without_newline(monkeypatch):
+    events = _run(monkeypatch, ["Here it is:\n", "CHART_JSON:" + json.dumps(SPEC_A)])
+    assert _charts(events) == [SPEC_A]
+    assert events[-1]["type"] == "done"
+
+
+def test_chart_followed_by_newline(monkeypatch):
+    events = _run(monkeypatch, ["Here:\nCHART_JSON:" + json.dumps(SPEC_A) + "\n", "Done."])
+    assert _charts(events) == [SPEC_A]
+    assert events[-1]["type"] == "done"
+
+
+def test_two_charts_second_on_last_line(monkeypatch):
+    events = _run(
+        monkeypatch,
+        [
+            "CHART_JSON:" + json.dumps(SPEC_A) + "\n",
+            "and\n",
+            "CHART_JSON:" + json.dumps(SPEC_B),
+        ],
+    )
+    assert _charts(events) == [SPEC_A, SPEC_B]
+    assert events[-1]["type"] == "done"
+
+
+def test_non_object_chart_json_is_not_a_chart(monkeypatch):
+    events = _run(monkeypatch, ["Text\nCHART_JSON:[1,2]\n", "CHART_JSON:[1,2]"])
+    assert _charts(events) == []
+    text = "".join(e["content"] for e in events if e["type"] == "token")
+    assert text.count("CHART_JSON:[1,2]") == 2
+
+
+def test_non_object_chart_json_stays_in_cleaned_text():
+    from services.chat_service import _extract_chart_specs
+
+    specs, cleaned = _extract_chart_specs("a\nCHART_JSON:[1,2]\nb")
+    assert specs == []
+    assert "CHART_JSON:[1,2]" in cleaned
+
+
+def test_follow_ups_after_chart_still_work(monkeypatch):
+    events = _run(
+        monkeypatch,
+        [
+            "CHART_JSON:" + json.dumps(SPEC_A) + "\n",
+            'FOLLOW_UP_JSON:["More?", "Less?"]',
+        ],
+    )
+    assert _charts(events) == [SPEC_A]
+    assert events[-1]["type"] == "done"
+    assert events[-1]["follow_up_questions"] == ["More?", "Less?"]

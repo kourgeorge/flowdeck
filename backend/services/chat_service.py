@@ -63,10 +63,14 @@ def _extract_chart_specs(text: str) -> tuple[list[dict], str]:
         payload = m.group(1).strip()
         try:
             spec = json.loads(payload)
-            charts.append(spec)
-            return ""
         except Exception:
             return m.group(0)
+        # The frontend renders a spec by reading title/type/xKey off it, so
+        # something like CHART_JSON:[1,2] is not a chart; leave it in the text.
+        if not isinstance(spec, dict):
+            return m.group(0)
+        charts.append(spec)
+        return ""
 
     cleaned = re.sub(r"(?m)^[ \t]*CHART_JSON:(.+)$", _replace_bare, text)
     cleaned = re.sub(r"(?m)^```[^\n]*\n(\s*\n)*```\n?", "", cleaned)
@@ -478,6 +482,14 @@ class ChatService:
                             fu_remainder, cleaned_remainder = _extract_follow_ups(reply_buffer)
                             if fu_remainder:
                                 follow_ups_list = fu_remainder
+                            # The last line has no trailing newline, so
+                            # drain_reply_buffer never saw it; a chart there
+                            # would otherwise be lost (the UI and the saved
+                            # turn only keep chart events).
+                            chart_specs, _ = _extract_chart_specs(cleaned_remainder)
+                            reply_buffer = ""
+                            for spec in chart_specs:
+                                yield f"data: {json.dumps({'type': 'chart', 'spec': spec})}\n\n"
                             payload = json.loads(event.removeprefix("data: ").strip())
                             payload["follow_up_questions"] = follow_ups_list
                             yield f"data: {json.dumps(payload)}\n\n"
