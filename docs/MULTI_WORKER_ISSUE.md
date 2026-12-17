@@ -268,4 +268,4 @@ The threading lock prevents race conditions between threads in the same worker, 
 
 - Current implementation: `backend/services/analysis_service.py`
 - Worker configuration: `backend/run.py` line 30, `backend/main.py` line 901
-- Related docs: `docs/ANALYSIS_CONCURRENCY_FIX.md`, `docs/STATUS_UPDATE_MECHANISM.md`
+- Related docs: `docs/ANALYSIS_CONCURRENCY_FIX.md`
