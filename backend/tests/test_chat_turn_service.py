@@ -465,5 +465,60 @@ def test_live_turn_blocks_stream_endpoint_with_409(chat_client, chat_db):
         service._release_live(live_id)
 
 
+
+# --- plain pytest: a worker pool that refuses the job still frees the turn (T-570) ---
+
+
+@pytest.mark.parametrize("streaming", [True, False], ids=["stream", "sync"])
+def test_turn_whose_submit_raises_fails_and_frees_everything(chat_db, monkeypatch, streaming):
+    _seed_balance(chat_db, 100)
+    provider_calls = []
+    monkeypatch.setattr("services.chat_turn_service.get_chat_service", lambda: provider_calls.append(1))
+    service = ChatTurnService()
+
+    def refuse(*args, **kwargs):
+        # What ThreadPoolExecutor raises after shutdown, e.g. mid-restart.
+        raise RuntimeError("cannot schedule new futures after shutdown")
+
+    try:
+        turn_id, session_id, messages = _start_turn(service)
+        monkeypatch.setattr(service._workers, "submit", refuse)
+        q = service.subscribe(turn_id)
+        run = service.run_turn_async if streaming else service.run_turn_sync
+        result = run(turn_id=turn_id, session_id=session_id, user_id=1, messages=messages, context=None)
+        events = []
+        if streaming:
+            while (event := q.get(timeout=10)) is not None:
+                events.append(event)
+        # Every slot is free again: none was leaked by the refused start.
+        for _ in range(8):
+            assert service._slots.acquire(blocking=False)
+        assert not service._slots.acquire(blocking=False)
+        for _ in range(8):
+            service._slots.release()
+    finally:
+        service._workers.shutdown(wait=True)
+
+    db = chat_db()
+    try:
+        turn = db.get(ChatTurn, turn_id)
+        assert turn.status == "failed"
+        assert turn.error_message == chat_turn_module.UNABLE_TO_START_MESSAGE
+        assert db.get(ChatReservation, turn_id).settled is True
+        assert token_service.get_balance(1, db) == 100
+    finally:
+        db.close()
+    assert _release_rows(chat_db, turn_id) == 1
+    assert not ChatTurnService.has_live_worker_in_process(turn_id)
+    assert provider_calls == []
+    if streaming:
+        assert result is None
+        assert [e["type"] for e in events] == ["error"]
+        assert events[0]["turn_id"] == turn_id
+    else:
+        assert result["type"] == "error"
+        assert result["turn_id"] == turn_id
+
+
 if __name__ == "__main__":
     unittest.main()

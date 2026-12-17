@@ -365,12 +365,7 @@ class ChatTurnService:
         context: Optional[Dict[str, Any]],
     ) -> None:
         if not self._slots.acquire(blocking=False):
-            try:
-                with SessionLocal() as db:
-                    self._publish(turn_id, self._fail_turn(db, turn_id, CAPACITY_FULL_MESSAGE))
-                    self._publish(turn_id, None)
-            finally:
-                self._release_live(turn_id)
+            self._refuse_turn(turn_id, CAPACITY_FULL_MESSAGE, publish=True)
             return
         try:
             future = self._workers.submit(self._execute_turn, **{
@@ -384,12 +379,7 @@ class ChatTurnService:
             future.add_done_callback(lambda _future: self._slots.release())
         except Exception:
             self._slots.release()
-            try:
-                with SessionLocal() as db:
-                    self._publish(turn_id, self._fail_turn(db, turn_id, UNABLE_TO_START_MESSAGE))
-                    self._publish(turn_id, None)
-            finally:
-                self._release_live(turn_id)
+            self._refuse_turn(turn_id, UNABLE_TO_START_MESSAGE, publish=True)
 
     def run_turn_sync(
         self,
@@ -401,21 +391,32 @@ class ChatTurnService:
         context: Optional[Dict[str, Any]],
     ) -> Dict[str, Any]:
         if not self._slots.acquire(blocking=False):
-            try:
-                with SessionLocal() as db:
-                    return self._fail_turn(db, turn_id, CAPACITY_FULL_MESSAGE)
-            finally:
-                self._release_live(turn_id)
+            return self._refuse_turn(turn_id, CAPACITY_FULL_MESSAGE, publish=False)
         try:
             return self._workers.submit(
                 self._execute_turn, turn_id=turn_id, session_id=session_id,
                 user_id=user_id, messages=messages, context=context, publish_events=False,
             ).result()
         except Exception:
-            with SessionLocal() as db:
-                return self._fail_turn(db, turn_id, UNABLE_TO_START_MESSAGE)
+            return self._refuse_turn(turn_id, UNABLE_TO_START_MESSAGE, publish=False)
         finally:
             self._slots.release()
+            self._release_live(turn_id)
+
+    def _refuse_turn(self, turn_id: int, message: str, *, publish: bool) -> Dict[str, Any]:
+        """Fail a turn that never got a worker; ``publish`` ends any stream subscribers.
+
+        Frees the live entry even if the failure write raises, so the row is
+        left to fail_dead_turns instead of being held "live" forever.
+        """
+        try:
+            with SessionLocal() as db:
+                payload = self._fail_turn(db, turn_id, message)
+                if publish:
+                    self._publish(turn_id, payload)
+                    self._publish(turn_id, None)
+                return payload
+        finally:
             self._release_live(turn_id)
 
     def _set_turn_state(
