@@ -410,6 +410,10 @@ ExecStart=/opt/flowdeck/.venv/bin/python -m uvicorn main:app --host 0.0.0.0 --po
 
 Restart=always
 RestartSec=5
+TimeoutStopSec=30
+KillMode=control-group
+# Safety net (T-485): the default 1024 open-file limit was once hit, and then the database could not be opened.
+LimitNOFILE=65536
 
 [Install]
 WantedBy=multi-user.target
