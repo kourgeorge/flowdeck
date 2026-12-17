@@ -9,7 +9,7 @@ import smtplib
 import socket
 from types import SimpleNamespace
 
-from services import email_service
+from services import email_delivery, email_service
 
 
 def _fake_smtp(behaviour):
@@ -52,11 +52,11 @@ def _fake_smtp(behaviour):
 
 
 def _setup(monkeypatch, behaviour=None, smtp_configured=True):
-    monkeypatch.setattr(email_service, "_get_api_key", lambda: "key")
-    monkeypatch.setattr(email_service, "_get_inbox_id", lambda: "inbox")
-    monkeypatch.setattr(email_service, "_get_smtp_password", lambda: "pw" if smtp_configured else None)
+    monkeypatch.setattr(email_delivery, "_get_api_key", lambda: "key")
+    monkeypatch.setattr(email_delivery, "_get_inbox_id", lambda: "inbox")
+    monkeypatch.setattr(email_delivery, "_get_smtp_password", lambda: "pw" if smtp_configured else None)
     factory, sent_smtp = _fake_smtp(behaviour or {})
-    monkeypatch.setattr(email_service.smtplib, "SMTP_SSL", factory)
+    monkeypatch.setattr(email_delivery.smtplib, "SMTP_SSL", factory)
 
     api_calls = []
 
@@ -64,7 +64,7 @@ def _setup(monkeypatch, behaviour=None, smtp_configured=True):
         api_calls.append(list(json["to"]))
         return SimpleNamespace(status_code=200)
 
-    monkeypatch.setattr(email_service.requests, "post", fake_post)
+    monkeypatch.setattr(email_delivery.requests, "post", fake_post)
     return sent_smtp, api_calls
 
 
@@ -78,7 +78,7 @@ def test_smtp_timeouts_are_never_resent_via_api(monkeypatch):
     assert sent_smtp == []
     # Nothing is confirmed delivered, so the caller is told so.
     assert result is False
-    summary = email_service._deliver(EMAILS, "s", "t", "<p>h</p>")
+    summary = email_delivery._deliver(EMAILS, "s", "t", "<p>h</p>")
     assert summary == {"sent": [], "unknown": EMAILS, "failed": []}
 
 
@@ -106,14 +106,14 @@ def test_smtp_connect_timeout_sends_everyone_via_api_once(monkeypatch):
     def hung(*args, **kwargs):
         raise socket.timeout("timed out")
 
-    monkeypatch.setattr(email_service.smtplib, "SMTP_SSL", hung)
+    monkeypatch.setattr(email_delivery.smtplib, "SMTP_SSL", hung)
     assert email_service.send_report_notification(EMAILS, "AAPL", "BUY", 0.7) is True
     assert sorted(api_calls) == [[e] for e in EMAILS]
 
 
 def test_smtp_login_timeout_sends_everyone_via_api_once(monkeypatch):
     sent_smtp, api_calls = _setup(monkeypatch, {e: "ok" for e in EMAILS})
-    factory = email_service.smtplib.SMTP_SSL
+    factory = email_delivery.smtplib.SMTP_SSL
 
     def hung_login(*args, **kwargs):
         smtp = factory(*args, **kwargs)
@@ -124,7 +124,7 @@ def test_smtp_login_timeout_sends_everyone_via_api_once(monkeypatch):
         smtp.login = login
         return smtp
 
-    monkeypatch.setattr(email_service.smtplib, "SMTP_SSL", hung_login)
+    monkeypatch.setattr(email_delivery.smtplib, "SMTP_SSL", hung_login)
     assert email_service.send_report_notification(EMAILS, "AAPL", "BUY", 0.7) is True
     assert sent_smtp == []
     assert sorted(api_calls) == [[e] for e in EMAILS]
@@ -135,7 +135,7 @@ def test_smtp_not_configured_uses_api_only(monkeypatch):
         raise AssertionError("SMTP must not be used when it is not configured")
 
     sent_smtp, api_calls = _setup(monkeypatch, smtp_configured=False)
-    monkeypatch.setattr(email_service.smtplib, "SMTP_SSL", no_smtp)
+    monkeypatch.setattr(email_delivery.smtplib, "SMTP_SSL", no_smtp)
     assert email_service.send_report_notification(EMAILS, "AAPL", "BUY", 0.7) is True
     assert sorted(api_calls) == [[e] for e in EMAILS]
 
@@ -226,8 +226,8 @@ def test_api_send_outcomes(monkeypatch, result, expected):
             raise result
         return result
 
-    monkeypatch.setattr(email_service.requests, "post", fake_post)
-    assert email_service._api_send_each(["a@example.invalid"], "s", "t", "<p>h</p>") == {
+    monkeypatch.setattr(email_delivery.requests, "post", fake_post)
+    assert email_delivery._api_send_each(["a@example.invalid"], "s", "t", "<p>h</p>") == {
         "a@example.invalid": expected
     }
 
@@ -249,4 +249,4 @@ def test_smtp_password_prefers_explicit_override(monkeypatch, api_key, smtp_pass
             monkeypatch.delenv(name, raising=False)
         else:
             monkeypatch.setenv(name, value)
-    assert email_service._get_smtp_password() == expected
+    assert email_delivery._get_smtp_password() == expected

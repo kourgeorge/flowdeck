@@ -8,6 +8,7 @@ import importlib.util
 import os
 from pathlib import Path
 
+import services.email_delivery as email_delivery
 import services.email_service as es
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "send_announcement_email.py"
@@ -34,12 +35,12 @@ def test_partial_smtp_failure_retries_only_failed_and_reports(monkeypatch, capsy
         api_calls.extend(to_emails)
         return {e: es.FAILED for e in to_emails}
 
-    monkeypatch.setattr(es, "_get_smtp_password", lambda: "pw")
-    monkeypatch.setattr(es, "_get_api_key", lambda: "key")
+    monkeypatch.setattr(email_delivery, "_get_smtp_password", lambda: "pw")
+    monkeypatch.setattr(email_delivery, "_get_api_key", lambda: "key")
     monkeypatch.setattr(mod, "_get_smtp_password", lambda: "pw")
     monkeypatch.setattr(mod, "_get_api_key", lambda: "key")
-    monkeypatch.setattr(es, "_smtp_send_each", fake_smtp)
-    monkeypatch.setattr(es, "_api_send_each", fake_api)
+    monkeypatch.setattr(email_delivery, "_smtp_send_each", fake_smtp)
+    monkeypatch.setattr(email_delivery, "_api_send_each", fake_api)
 
     recipients = ["a@x.com", "b@x.com", "c@x.com"]
     summary = mod.deliver_announcement(recipients, "s", "t", "<p>h</p>")
@@ -60,14 +61,14 @@ def test_partial_smtp_failure_retries_only_failed_and_reports(monkeypatch, capsy
 
 def test_api_retry_success_counts_as_ok(monkeypatch):
     mod = _load_script(monkeypatch)
-    monkeypatch.setattr(es, "_get_smtp_password", lambda: "pw")
-    monkeypatch.setattr(es, "_get_api_key", lambda: "key")
+    monkeypatch.setattr(email_delivery, "_get_smtp_password", lambda: "pw")
+    monkeypatch.setattr(email_delivery, "_get_api_key", lambda: "key")
     monkeypatch.setattr(mod, "_get_smtp_password", lambda: "pw")
     monkeypatch.setattr(mod, "_get_api_key", lambda: "key")
     monkeypatch.setattr(
-        es, "_smtp_send_each", lambda to, *a, **k: {"a@x.com": es.SENT, "b@x.com": es.FAILED}
+        email_delivery, "_smtp_send_each", lambda to, *a, **k: {"a@x.com": es.SENT, "b@x.com": es.FAILED}
     )
-    monkeypatch.setattr(es, "_api_send_each", lambda to, *a, **k: {e: es.SENT for e in to})
+    monkeypatch.setattr(email_delivery, "_api_send_each", lambda to, *a, **k: {e: es.SENT for e in to})
     monkeypatch.setattr(mod, "build_announcement_email", lambda: ("s", "t", "<p>h</p>"))
     assert mod.send_announcement_email(["a@x.com", "b@x.com"]) is True
 
