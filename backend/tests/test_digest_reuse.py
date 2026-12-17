@@ -32,6 +32,13 @@ from services import info_fetcher, report_service, token_service
 DAY = "2026-11-16"
 
 
+@pytest.fixture(autouse=True)
+def _today_is_fixed_day(monkeypatch):
+    # GET /api/digest makes briefs only for today (T-553); pin "today" to the
+    # fixed date these tests use.
+    monkeypatch.setattr(digest_router, "_today_for_timezone", lambda _tz: DAY)
+
+
 def _result(n):
     return SimpleNamespace(
         narrative=f"Brief number {n}.",

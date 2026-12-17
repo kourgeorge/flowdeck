@@ -1019,7 +1019,7 @@ Getting back a brief that already exists is free.
 
 ```bash
 GET /api/digest?span=daily&max_priority_tickers=5
-GET /api/digest?span=weekly&date=2026-08-17
+GET /api/digest?span=weekly&timezone=America/New_York   # the 7 days ending today
 GET /api/digest?span=daily&fresh=true            # always make (and pay for) a new brief
 Authorization: Bearer YOUR_ACCESS_TOKEN
 ```
@@ -1027,7 +1027,7 @@ Authorization: Bearer YOUR_ACCESS_TOKEN
 | Param | Description |
 |-------|-------------|
 | `span` | `daily` (default) or `weekly` (7 days ending on `date`) |
-| `date` | Target date (YYYY-MM-DD); default today in `timezone` |
+| `date` | Target date (YYYY-MM-DD); default today in `timezone`. Only today is accepted (one day either side is allowed for clock differences). Any other date returns **400** before anything is charged or reused; read older briefs from the free history routes below |
 | `max_priority_tickers` | How many tickers get deep treatment; 1–20, default 5 |
 | `user_note` | Free-text steer for this brief (max 2000 chars) |
 | `narrative_style` | Style hint, e.g. `concise`, `professional`, `technical`, `story-like` |
@@ -1068,7 +1068,9 @@ request can wait for the mail server (up to about 45 seconds when it is slow). `
 
 The brief is returned even when the email fails.
 
-Returns **400** (nothing charged) for a bad `date`: `Invalid date, expected a real date as YYYY-MM-DD`. A bad
+Returns **400** (nothing charged) for a bad `date`: `Invalid date, expected a real date as YYYY-MM-DD`. A real
+date that is not today in `timezone` (more than one day off) also returns **400** (nothing charged):
+`Briefs can only be made for today; read older briefs from /api/digest/history`. A bad
 `timezone` also returns **400** (nothing charged): `Choose a valid IANA timezone, such as America/New_York.`
 Returns **402** when the balance is under 20 tokens, **409** (nothing charged, with `Retry-After`) while the
 same brief is still being made, **503** if the digest engine is unavailable.

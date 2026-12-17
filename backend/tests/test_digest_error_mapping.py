@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -20,6 +21,13 @@ import database
 from auth import get_current_user
 from routers import digest as digest_router
 from services import report_service, token_service
+
+
+@pytest.fixture(autouse=True)
+def _today_is_fixed_day(monkeypatch):
+    # GET /api/digest makes briefs only for today (T-553); pin "today" to the
+    # fixed date these tests use.
+    monkeypatch.setattr(digest_router, "_today_for_timezone", lambda _tz: "2026-11-16")
 
 
 def _client(monkeypatch, *, deduct_ok: bool, run_error: Exception | None = None):

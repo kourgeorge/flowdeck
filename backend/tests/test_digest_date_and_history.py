@@ -243,3 +243,75 @@ def test_digest_focus_tickers_are_upper_cased_and_deduplicated(client, monkeypat
     r = c.get("/api/digest", params={"user_focus_tickers": ["aapl", "AAPL", "msft"]})
     assert r.status_code == 200
     assert calls[0]["user_focus_tickers"] == ["AAPL", "MSFT"]
+
+
+# A new brief can only be made for today. Past dates used to be charged and fed
+# today's live quotes and movers; future dates were charged for an all-empty brief.
+def _pin_today(monkeypatch, day):
+    monkeypatch.setattr(digest_router, "_today_for_timezone", lambda _tz: day)
+
+
+def test_future_digest_date_is_400_and_not_charged(client, monkeypatch):
+    c, charges, runs = client
+    _pin_today(monkeypatch, "2026-12-17")
+    calls = _patch_store(monkeypatch)
+    lookups: list = []
+    monkeypatch.setattr(digest_router, "find_reusable_brief", lambda *a, **k: lookups.append(1))
+    r = c.get("/api/digest", params={"date": "2026-12-25", "fresh": "true"})
+    assert r.status_code == 400
+    assert r.json()["detail"] == digest_router.DIGEST_TODAY_ONLY_DETAIL
+    assert "/api/digest/history" in r.json()["detail"]
+    assert charges == [] and runs == [] and calls == [] and lookups == []
+
+
+@pytest.mark.parametrize("span", ["daily", "weekly"])
+def test_past_digest_date_is_400_and_not_charged(client, monkeypatch, span):
+    c, charges, runs = client
+    _pin_today(monkeypatch, "2026-12-17")
+    calls = _patch_store(monkeypatch)
+    lookups: list = []
+    monkeypatch.setattr(digest_router, "find_reusable_brief", lambda *a, **k: lookups.append(1))
+    r = c.get("/api/digest", params={"date": "2026-11-16", "span": span})
+    assert r.status_code == 400
+    assert r.json()["detail"] == digest_router.DIGEST_TODAY_ONLY_DETAIL
+    assert charges == [] and runs == [] and calls == [] and lookups == []
+
+
+@pytest.mark.parametrize("day", ["2026-12-16", "2026-12-17", "2026-12-18"])
+def test_today_and_one_day_either_side_still_runs(client, monkeypatch, day):
+    # One day of slack: the browser's clock or zone can be a day off the server's
+    # view of that zone right around midnight.
+    c, _charges, _runs = client
+    _pin_today(monkeypatch, "2026-12-17")
+    calls = _patch_store(monkeypatch)
+    r = c.get("/api/digest", params={"date": day, "timezone": "Pacific/Kiritimati"})
+    assert r.status_code == 200
+    assert calls[0]["digest_date"] == day
+
+
+def test_two_days_off_is_400(client, monkeypatch):
+    c, _charges, _runs = client
+    _pin_today(monkeypatch, "2026-12-17")
+    calls = _patch_store(monkeypatch)
+    for day in ("2026-12-15", "2026-12-19"):
+        assert c.get("/api/digest", params={"date": day}).status_code == 400
+    assert calls == []
+
+
+def test_today_check_uses_request_timezone(client, monkeypatch):
+    from zoneinfo import ZoneInfo
+
+    c, _charges, _runs = client
+    calls = _patch_store(monkeypatch)
+    today = datetime.now(ZoneInfo("Pacific/Kiritimati")).date().isoformat()
+    r = c.get("/api/digest", params={"date": today, "timezone": "Pacific/Kiritimati"})
+    assert r.status_code == 200
+    assert calls[0]["digest_date"] == today
+
+
+def test_history_for_past_date_still_works_with_today_rule(route_db):
+    created = datetime(2026, 11, 16, 15, 0)
+    _add_run(route_db, 1, "2026-11-16", created, "completed", True)
+    r = _history_client(route_db).get("/api/digest/history/2026-11-16")
+    assert r.status_code == 200
+    assert len(r.json()["briefs"]) == 1

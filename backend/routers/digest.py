@@ -2,7 +2,7 @@
 
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import date as date_cls, datetime, timedelta, timezone
 from typing import Literal, Optional
 from zoneinfo import ZoneInfo
 
@@ -14,6 +14,8 @@ from backend.processing import ImportantEvent
 
 from auth import get_current_user
 from api_docs import (
+    DIGEST_GET_RESPONSES,
+    DIGEST_TODAY_ONLY_DETAIL,
     SEND_EMAIL_RATE_LIMIT_MAX,
     SEND_EMAIL_RATE_LIMIT_WINDOW_SECONDS,
     SEND_EMAIL_RATE_LIMITED_MESSAGE,
@@ -124,11 +126,29 @@ def _today_for_timezone(timezone_name: Optional[str]) -> str:
     return datetime.now(timezone.utc).date().isoformat()
 
 
-@router.get("/digest", response_model=DigestResponse)
+def _is_today_or_adjacent(day: str, today: str) -> bool:
+    """True when day is today or one day either side of it.
+
+    The day of slack covers a browser whose clock or zone data is a little off
+    the server's around midnight, so it can still ask for "its" today.
+    """
+    gap = date_cls.fromisoformat(day) - date_cls.fromisoformat(today)
+    return abs(gap) <= timedelta(days=1)
+
+
+@router.get("/digest", response_model=DigestResponse, responses=DIGEST_GET_RESPONSES)
 async def get_digest(
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db),
-    date: Optional[str] = Query(None, description="Date for the digest (YYYY-MM-DD). Default: today. For weekly, end date."),
+    date: Optional[str] = Query(
+        None,
+        description=(
+            "Date for the digest (YYYY-MM-DD). Default: today in the request's timezone. "
+            "Only today (one day either side allowed for clock differences) is accepted; "
+            "other dates get 400. Read older briefs from /api/digest/history. "
+            "For weekly, the end date."
+        ),
+    ),
     # Literal so FastAPI answers 422 before any tokens are charged. A free str
     # let 'monthly' / 'Daily' / 'custom' be billed and stored in the weekly slot
     # while the agent ran a daily brief.
@@ -217,7 +237,14 @@ async def get_digest(
         user_focus_tickers = normalize_focus_tickers(user_focus_tickers)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    digest_date = date or _today_for_timezone(timezone_name)
+    today = _today_for_timezone(timezone_name)
+    if date is not None and not _is_today_or_adjacent(date, today):
+        # Refuse rather than build a mixed-up brief: the agent always feeds in
+        # today's live quotes and market movers, so a past brief mixed two days
+        # and a future one came out empty, and both were charged 20 tokens.
+        # Checked before the reuse lookup too, so the rule is the same for all.
+        raise HTTPException(status_code=400, detail=DIGEST_TODAY_ONLY_DETAIL)
+    digest_date = date or today
     span_type = span
     logger.info(
         "Digest request user_id=%s date=%s span=%s timezone=%s max_priority_tickers=%s",

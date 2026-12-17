@@ -118,7 +118,34 @@ SEND_EMAIL_RATE_LIMITED_MESSAGE = (
 )
 SEND_EMAIL_ROUTE = "POST /api/digest/briefs/{execution_id}/send-email"
 
+# GET /api/digest makes new briefs only for today (T-553): the agent always feeds in
+# today's live quotes and movers, so a brief for another day mixed two days. Here
+# for the same import-loop reason as the send-email text above.
+DIGEST_TODAY_ONLY_DETAIL = (
+    "Briefs can only be made for today; read older briefs from /api/digest/history"
+)
+DIGEST_GET_RESPONSES: Dict[Union[int, str], Dict[str, Any]] = {
+    400: {
+        "description": "Bad date or timezone; nothing is charged",
+        "content": {
+            "application/json": {
+                "examples": {
+                    "not_today": {
+                        "summary": "Date is not today (one day either side is allowed)",
+                        "value": {"detail": DIGEST_TODAY_ONLY_DETAIL},
+                    },
+                    "bad_date": {
+                        "summary": "Not a real YYYY-MM-DD date",
+                        "value": {"detail": "Invalid date, expected a real date as YYYY-MM-DD"},
+                    },
+                }
+            }
+        },
+    }
+}
 
+
+_QUOTED_DIGEST_TODAY_ONLY = '"' + DIGEST_TODAY_ONLY_DETAIL + '"'
 _QUOTED_LOGIN_LOCK = '"' + login_limiter.LOCKED_MESSAGE + '"'
 _QUOTED_CONTACT_LOCK = '"' + CONTACT_LOCKED_MESSAGE + '"'
 _QUOTED_WIDGETS_BAD_DATE = '"' + WIDGETS_BAD_DATE_DETAIL + '"'
@@ -257,7 +284,7 @@ is insufficient.
 
 | Status | Meaning | Example detail |
 |--------|---------|-----------------|
-| 400 | Bad request | `"Ticker is required"` (or invalid JSON) |
+| 400 | Bad request | `"Ticker is required"` (or invalid JSON); `""" + _QUOTED_DIGEST_TODAY_ONLY + """` (`GET /api/digest` with a `date` that is not today in the request's `timezone`, one day either side allowed; nothing charged) |
 | 401 | Not authenticated | `"Not authenticated"` -- see above, cause is ambiguous |
 | 402 | Insufficient token balance | `"Insufficient token balance. Need 200 tokens to create a report."` |
 | 403 | Admin access required | `"Admin access required"` |
