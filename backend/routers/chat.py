@@ -2,7 +2,7 @@
 Chat router: POST /api/chat  and  POST /api/chat/stream
 
 Authenticated endpoints that run a stock market analyst ReAct agent.
-Deducts tokens from the user's balance based on the number of agent trajectory steps.
+Charges platform tokens from the LLM tokens a turn used (see "Chat conversion" in the API docs).
 
 Session persistence: optional session_id on request; GET/POST/DELETE /api/chat/sessions.
 """
@@ -30,6 +30,7 @@ from services.chat_persistence import (
     list_sessions_for_user,
 )
 from services.chat_turn_service import (
+    CAPACITY_FULL_MESSAGE,
     InsufficientChatBalance,
     ChatInvalidMessages,
     ChatTurnConflict,
@@ -42,6 +43,22 @@ from services.chat_turn_service import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["Chat"])
+
+# All chat slots busy is a "come back soon", not a broken server, so it gets a
+# 503 with Retry-After like a full analysis queue. Chat turns finish in seconds,
+# so the wait is shorter than the analysis queue's 60 s.
+CHAT_CAPACITY_RETRY_AFTER_SECONDS = 15
+_CAPACITY_FULL_503 = {
+    "description": (
+        "Every chat slot is busy; try again after the Retry-After header "
+        f"({CHAT_CAPACITY_RETRY_AFTER_SECONDS} s). The reserved tokens were released, "
+        "so nothing is charged."
+    ),
+    "headers": {
+        "Retry-After": {"description": "Seconds to wait before trying again.", "schema": {"type": "integer"}}
+    },
+    "content": {"application/json": {"example": {"detail": CAPACITY_FULL_MESSAGE}}},
+}
 
 
 # Without a session id the frontend resends the whole conversation, so the
@@ -468,7 +485,11 @@ async def delete_session(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@router.post("/chat", response_model=ChatResponse, responses={409: _TURN_CONFLICT_409})
+@router.post(
+    "/chat",
+    response_model=ChatResponse,
+    responses={409: _TURN_CONFLICT_409, 503: _CAPACITY_FULL_503},
+)
 async def chat(
     body: ChatRequest,
     current_user=Depends(get_current_user),
@@ -478,12 +499,13 @@ async def chat(
     Run a chat turn with the stock market analyst agent.
 
     - Requires authentication (Bearer token).
-    - Deducts tokens based on agent trajectory length (tool calls + LLM steps).
-    - Minimum cost: 1 token per message.
+    - Charges LLM tokens used / LLM_TOKENS_PER_PLATFORM_TOKEN, rounded up, at least 1 platform
+      token; with no reported usage it charges the reserved hold (see "Chat conversion" in the API docs).
     - Returns 402 if the user has insufficient token balance.
     - Returns 409 "A turn is already running in this session" if session_id names a session whose
       turn has not finished; a session runs one turn at a time. Nothing is charged. Poll
       ``GET /api/chat/turns/{turn_id}`` until it ends, then retry.
+    - Returns 503 with a Retry-After header when every chat slot is busy; nothing is charged.
     """
     balance = token_service.get_balance(current_user.id, db)
     if balance < 1:
@@ -524,6 +546,12 @@ async def chat(
         messages=messages,
         context=context,
     )
+    if result.get("type") == "error" and result.get("content") == CAPACITY_FULL_MESSAGE:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=CAPACITY_FULL_MESSAGE,
+            headers={"Retry-After": str(CHAT_CAPACITY_RETRY_AFTER_SECONDS)},
+        )
     if result.get("type") == "error":
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

@@ -644,6 +644,8 @@ against. See [Token economy](#token-economy) for the conversion.
 
 `tokens_used` can be `null`. If the provider reports no usage, `tokens_used` is `null`, `usage_estimated` is `true`, and the turn is charged the reserved hold instead (up to `CHAT_MAX_PLATFORM_TOKENS`, default 20). Treat `platform_tokens_used` as the real charge either way.
 
+When every chat slot is busy, `POST /api/chat` answers **503** `"Chat capacity is full; reserved tokens were released."` with `Retry-After: 15`; nothing is charged, so wait that many seconds and send the turn again.
+
 ### Chat (streaming)
 
 ```bash

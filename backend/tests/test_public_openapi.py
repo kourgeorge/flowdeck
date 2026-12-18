@@ -347,3 +347,18 @@ def test_409_row_lists_brief_and_account_delete_conflicts():
     row = next(l for l in API_DESCRIPTION.splitlines() if l.startswith("| 409 |"))
     assert DELETE_BRIEF_RUNNING_DETAIL in row
     assert OWN_ACCOUNT_RUNNING_ANALYSIS_MESSAGE in row
+
+
+def test_chat_docs_price_by_llm_tokens_and_list_capacity_503():
+    from api_docs import build_public_openapi
+    from services.chat_turn_service import CAPACITY_FULL_MESSAGE
+
+    op = build_public_openapi(main.app)["paths"]["/api/chat"]["post"]
+    description = op["description"]
+    assert "trajectory" not in description
+    assert "LLM tokens" in description
+    assert "503" in op["responses"]
+    assert "Retry-After" in op["responses"]["503"]["headers"]
+
+    row = next(l for l in API_DESCRIPTION.splitlines() if l.startswith("| 503 |"))
+    assert CAPACITY_FULL_MESSAGE in row
