@@ -30,7 +30,7 @@ from services.analysis_executor import AnalysisExecutor, get_analysis_executor
 from services.report_service import save_report, update_execution_status
 from services.email_service import notify_subscribers_new_report
 from services import analysis_report_helpers as report_helpers
-from services.analysis_outputs import ANALYST_REPORTS, AGENT_NAMES, REPORT_KEYS, REPORT_TO_ANALYST
+from services.analysis_outputs import ANALYST_REPORTS, AGENT_NAMES, REPORT_KEYS
 
 # Load environment variables from .env file (backend or repo root)
 env_path = Path(__file__).parent.parent / '.env'
@@ -720,24 +720,14 @@ class AnalysisService:
             ):
                 agent_statuses[agent_name] = "pending"
 
-            # Check if parallel execution is enabled (default: True)
-            parallel_analysts = config.get("parallel_analysts", True)
-            
-            # Set initial analyst statuses
-            if parallel_analysts and len(analysts) > 1:
-                # All selected analysts start in parallel
-                current_agents = []
-                for analyst_key in analysts:
-                    if analyst_key in AGENT_NAMES:
-                        agent_name = AGENT_NAMES[analyst_key]
-                        agent_statuses[agent_name] = "in_progress"
-                        current_agents.append(agent_name)
-            else:
-                # Sequential mode: only first analyst is in progress
-                first_selected = next((a for a in analysts if a in AGENT_NAMES), None)
-                current_agents = [AGENT_NAMES[first_selected]] if first_selected else []
-                if first_selected:
-                    agent_statuses[AGENT_NAMES[first_selected]] = "in_progress"
+            # The graph always runs the selected analysts in parallel
+            # (default_config parallel_analysts=True, never overridden), so they all start now.
+            current_agents = []
+            for analyst_key in analysts:
+                if analyst_key in AGENT_NAMES:
+                    agent_name = AGENT_NAMES[analyst_key]
+                    agent_statuses[agent_name] = "in_progress"
+                    current_agents.append(agent_name)
 
             analysis_info.update({
                 "results_dir": results_dir,
@@ -746,7 +736,6 @@ class AnalysisService:
                 "agent_statuses": agent_statuses,
                 "current_agents": current_agents,
                 "analysts": analysts,
-                "parallel_analysts": parallel_analysts,
             })
             for agent_name in current_agents:
                 self._append_agent_transition_activity(
@@ -1038,39 +1027,8 @@ class AnalysisService:
                             current_agents = analysis_info.get("current_agents", [])
                             if agent in current_agents:
                                 current_agents.remove(agent)
-                            
-                            # Handle next agent based on execution mode
-                            parallel_analysts = analysis_info.get("parallel_analysts", True)
-                            analyst_key = REPORT_TO_ANALYST.get(key)
-                            
-                            if not parallel_analysts and analyst_key is not None and analysts:
-                                # Sequential mode: start next analyst
-                                try:
-                                    idx = analysts.index(analyst_key)
-                                    if idx + 1 < len(analysts):
-                                        next_key = analysts[idx + 1]
-                                        next_agent = AGENT_NAMES.get(next_key)
-                                        if next_agent:
-                                            analysis_info["agent_statuses"][next_agent] = "in_progress"
-                                            current_agents.append(next_agent)
-                                            self._append_agent_transition_activity(
-                                                analysis_info,
-                                                next_agent,
-                                                "in_progress",
-                                                summary=f"{next_agent} started",
-                                            )
-                                    elif last_analyst_report_key and key == last_analyst_report_key:
-                                        current_agents.append("Research Manager")
-                                        self._append_agent_transition_activity(
-                                            analysis_info,
-                                            "Research Manager",
-                                            "in_progress",
-                                            summary="Research Manager started synthesizing the analyst reports",
-                                        )
-                                except ValueError:
-                                    pass
-                            elif last_analyst_report_key and key == last_analyst_report_key:
-                                # Last analyst completed (parallel or sequential)
+
+                            if last_analyst_report_key and key == last_analyst_report_key:
                                 current_agents.append("Research Manager")
                                 self._append_agent_transition_activity(
                                     analysis_info,

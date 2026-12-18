@@ -698,22 +698,6 @@ def get_global_news(
     return str(data)
 
 
-def get_insider_sentiment(
-    ticker: str,
-    curr_date: str,
-    base_url: Optional[str] = None,
-) -> str:
-    """Fetch insider sentiment from info service. Returns formatted string."""
-    base_url = base_url or _get_info_service_base_url()
-    if not base_url:
-        raise ValueError("Info service URL not configured (set INFO_SERVICE_URL or config info_service_url)")
-    params = {"curr_date": curr_date}
-    data = _get(None, base_url, f"/api/data/insider-sentiment/{ticker.upper()}", params=params)
-    if isinstance(data, dict) and "data" in data:
-        return data["data"]
-    return str(data)
-
-
 def get_polymarket_sentiment(
     ticker: str,
     base_url: Optional[str] = None,
