@@ -184,7 +184,9 @@ def _report_row_to_dict(row: Report, date: str) -> Dict[str, Any]:
         "key_takeaways": key_takeaways,
         "analysis_date": analysis_date,
         "generated_at": meta.get("generated_at"),
-        "days_ago": _days_ago(analysis_date, meta.get("generated_at")) or _days_ago(analysis_date, None),
+        # One call: _days_ago already falls back to analysis_date when generated_at
+        # is missing or bad. An `or` fallback here treated a valid 0 as missing.
+        "days_ago": _days_ago(analysis_date, meta.get("generated_at")),
         "recommendation": meta.get("recommendation"),
         "expected_return_pct": meta.get("expected_return_pct"),
         "bear_case_return_pct": meta.get("bear_case_return_pct"),
