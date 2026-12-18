@@ -426,6 +426,34 @@ def test_running_turn_without_live_worker_does_not_block_session_delete(chat_db)
     assert _release_rows(chat_db, dead_id) == 1
 
 
+def test_fail_dead_turns_scopes_to_session_only_when_given(chat_db):
+    # One method serves both the per-session callers (new turn, session
+    # delete) and account deletion (every session); the scope must not leak.
+    _seed_balance(chat_db, 100)
+    service = ChatTurnService()
+    try:
+        first_id, first_session, _ = _start_turn(service)
+        second_id, second_session, _ = _start_turn(service)
+        service._release_live(first_id)
+        service._release_live(second_id)
+    finally:
+        service._workers.shutdown(wait=True)
+    assert first_session != second_session
+
+    db = chat_db()
+    try:
+        service.fail_dead_turns(db, user_id=1, session_id=first_session)
+        assert db.get(ChatTurn, first_id).status == "failed"
+        assert db.get(ChatTurn, second_id).status == "running"
+        service.fail_dead_turns(db, user_id=1)
+        db.expire_all()
+        assert db.get(ChatTurn, second_id).status == "failed"
+    finally:
+        db.close()
+    assert _release_rows(chat_db, first_id) == 1
+    assert _release_rows(chat_db, second_id) == 1
+
+
 def test_turn_with_live_worker_still_blocks_new_turn_and_delete(chat_db):
     _seed_balance(chat_db, 100)
     service = ChatTurnService()

@@ -144,7 +144,9 @@ def delete_session_for_user(
     # no worker in this process is dead and must not keep the session undeletable.
     from services.chat_turn_service import get_chat_turn_service
     if get_session_for_user(db, session_id, user_id) is not None:
-        get_chat_turn_service().fail_dead_turns(db, session_id, user_id)
+        get_chat_turn_service().fail_dead_turns(
+            db, user_id=user_id, session_id=session_id,
+        )
     db.execute(text("UPDATE users SET id=id WHERE id=:id"), {"id": user_id})
     session = get_session_for_user(db, session_id, user_id)
     if session is None:

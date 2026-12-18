@@ -86,7 +86,7 @@ def fail_dead_chat_turns(db, user_id: int) -> None:
     importable without the chat stack.
     """
     from services.chat_turn_service import get_chat_turn_service
-    get_chat_turn_service().fail_dead_turns_for_user(db, user_id)
+    get_chat_turn_service().fail_dead_turns(db, user_id=user_id)
 
 
 def prepare_user_deletion(db, user_id: int, *, own_account: bool = False):

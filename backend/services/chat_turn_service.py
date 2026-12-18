@@ -223,39 +223,32 @@ class ChatTurnService:
         with self._lock:
             self._live_turns.discard(turn_id)
 
-    def fail_dead_turns(self, db: Session, session_id: int, user_id: int) -> None:
-        """Fail "running" turns of the session that no worker here owns, releasing their hold.
+    def fail_dead_turns(
+        self, db: Session, user_id: int, session_id: int | None = None,
+    ) -> None:
+        """Fail "running" turns of the user that no worker here owns, releasing their hold.
+
+        Limited to one session when ``session_id`` is given (new turn, session
+        delete); over every session otherwise (account deletion).
 
         The backend is one process, so such a turn can never finish: its failure
         write was lost. Without this it blocks new turns and deletion with 409
         and keeps its reserved tokens until recover_interrupted_work at restart.
-        Commits (or rolls back) ``db``. A write that fails here is logged and
-        the turn is left for the caller's usual 409.
-        """
-        running_ids = [
-            row.id for row in db.query(ChatTurn.id).filter(
-                ChatTurn.session_id == session_id,
-                ChatTurn.user_id == user_id,
-                ChatTurn.status == "running",
-            ).all()
-        ]
-        for turn_id in running_ids:
-            self.fail_dead_turn(db, turn_id)
-
-    def fail_dead_turns_for_user(self, db: Session, user_id: int) -> None:
-        """Like fail_dead_turns, but over every session of the user.
-
         Account deletion (own and admin) refuses while any turn is "running",
-        and the admin never opens that user's chat, so nothing else would ever
-        clear a dead turn there before a restart. Commits (or rolls back)
-        ``db``, so call it before taking the deletion row lock.
+        and the admin never opens that user's chat, so nothing else would clear
+        a dead turn there before a restart.
+
+        Commits (or rolls back) ``db``, so account deletion must call it before
+        taking the deletion row lock. A write that fails here is logged and the
+        turn is left for the caller's usual 409.
         """
-        running_ids = [
-            row.id for row in db.query(ChatTurn.id).filter(
-                ChatTurn.user_id == user_id,
-                ChatTurn.status == "running",
-            ).all()
-        ]
+        query = db.query(ChatTurn.id).filter(
+            ChatTurn.user_id == user_id,
+            ChatTurn.status == "running",
+        )
+        if session_id is not None:
+            query = query.filter(ChatTurn.session_id == session_id)
+        running_ids = [row.id for row in query.all()]
         for turn_id in running_ids:
             self.fail_dead_turn(db, turn_id)
 
@@ -318,7 +311,7 @@ class ChatTurnService:
         turn_id: Optional[int] = None
         try:
             if session_id is not None:
-                self.fail_dead_turns(db, session_id, user_id)
+                self.fail_dead_turns(db, user_id=user_id, session_id=session_id)
             token_service.ensure_user_balance(user_id, db)
             db.execute(text("UPDATE users SET id=id WHERE id=:id"), {"id": user_id})
             balance = token_service.get_balance_from_ledger(user_id, db)
