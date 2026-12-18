@@ -1,5 +1,4 @@
 from typing import Annotated, Any, Optional
-import math
 from datetime import datetime
 from dateutil.relativedelta import relativedelta
 
@@ -12,6 +11,8 @@ from .yf_session import (
     close_orphaned_price_history_session_with_facade_override,
     get_yf_session_with_facade_override,
 )
+from ai_engine.processing.numbers import to_finite_float
+
 from .quote import QuoteProviderUnavailable, _is_not_found_error
 from .yfinance_fundamentals import (
     FundamentalsProviderUnavailable,
@@ -384,15 +385,8 @@ def _round_or_none(val: Any, digits: int = 2) -> Optional[float]:
     raises "Out of range float values are not JSON compliant" (HTTP 500).
     Note NaN is not None, so a plain `is not None` guard does not catch it.
     """
-    if val is None:
-        return None
-    try:
-        f = float(val)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(f):
-        return None
-    return round(f, digits)
+    f = to_finite_float(val)
+    return None if f is None else round(f, digits)
 
 def get_historical_app_format(ticker: str, period: str = "6mo", interval: str = "1d") -> dict:
     """Fetch historical OHLCV from yfinance. App API shape: {ticker, period, interval, data, count}."""

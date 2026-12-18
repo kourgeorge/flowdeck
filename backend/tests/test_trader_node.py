@@ -550,6 +550,17 @@ def test_trader_own_call_is_still_checked_with_research_manager_present(monkeypa
     assert _step_extra(out)["tps_sanity_warnings"] == ["plan side long contradicts SELL"]
 
 
+def test_both_calls_against_plan_side_give_both_warnings_trader_first():
+    plan = _bkng_plan(entry=150.0, stop=140.0, tp1="165", side="long")
+    warnings = trader_mod._tps_sanity_warnings(
+        plan, 150.0, recommendation=" sell", manager_recommendation="Sell"
+    )
+    assert warnings[:2] == [
+        "plan side long contradicts SELL",
+        "plan side long contradicts the Research Manager's SELL",
+    ]
+
+
 @pytest.mark.parametrize("manager_rec", ["BUY", "SELL", "HOLD"])
 def test_prompt_contains_research_manager_call(monkeypatch, manager_rec):
     _, llm = _run(

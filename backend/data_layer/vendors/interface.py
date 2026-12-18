@@ -52,7 +52,6 @@ TOOLS_CATEGORIES = {
         "description": "News (public/insiders, original/processed)",
         "tools": [
             "get_global_news",
-            "get_insider_sentiment",
         ]
     }
 }
@@ -85,9 +84,6 @@ VENDOR_METHODS = {
         "google": get_global_news_google,
         "reddit_online": get_reddit_global_news_online,
     },
-    # No data source exists for insider sentiment; the HTTP endpoint answers 503
-    # before reaching here, so an empty map only makes direct callers fail loudly.
-    "get_insider_sentiment": {},
 }
 
 def get_category_for_method(method: str) -> str:
@@ -327,8 +323,3 @@ def get_global_news(
 ) -> str:
     """Global/macro news. Vendor selection and fallback are internal."""
     return _route("get_global_news", curr_date, lookback_days, limit, query=query)
-
-
-def get_insider_sentiment(ticker: str, curr_date: str) -> str:
-    """Insider sentiment for a ticker. Vendor selection and fallback are internal."""
-    return _route("get_insider_sentiment", ticker.upper(), curr_date)
