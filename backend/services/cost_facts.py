@@ -1,8 +1,9 @@
 """Snapshot usage alongside its source transaction, without retaining content."""
 import json
-import math
 
 from sqlalchemy import select
+
+from ai_engine.processing.numbers import to_finite_float
 
 from models.db_models import ChatMessage, ChatTurn, Execution, OperationCost, Report
 
@@ -16,11 +17,8 @@ def parse_metadata(raw):
 
 
 def number(value):
-    try:
-        result = float(value)
-        return result if math.isfinite(result) and result >= 0 else 0.0
-    except (ValueError, TypeError, OverflowError):
-        return 0.0
+    result = to_finite_float(value)
+    return result if result is not None and result >= 0 else 0.0
 
 
 def token_count(meta):

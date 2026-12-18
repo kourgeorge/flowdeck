@@ -22,7 +22,6 @@ from config import (
     DATA_CACHE_TTL_GLOBAL_NEWS,
     DATA_CACHE_TTL_HISTORICAL,
     DATA_CACHE_TTL_INDICATORS,
-    DATA_CACHE_TTL_INSIDER_SENTIMENT,
     DATA_CACHE_TTL_INSIDER_TRANSACTIONS,
     DATA_CACHE_TTL_MARKET_MOVERS,
     DATA_CACHE_TTL_MARKET_OVERVIEW,
@@ -41,7 +40,6 @@ from data_layer.vendors.yahoo_news import CACHE_VERSION, YahooNewsError
 from data_layer.vendors.interface import (
     get_global_news as interface_get_global_news,
     get_indicators as interface_get_indicators,
-    get_insider_sentiment as interface_get_insider_sentiment,
     get_ticker_data as interface_get_ticker_data,
 )
 from data_layer.vendors.reddit_utils import get_reddit_company_social_online
@@ -414,10 +412,6 @@ class MarketDataLayer:
     def get_global_news(self, curr_date: str, lookback_days: int = 7, limit: int = 10, query: Optional[str] = None) -> str:
         return _cached(f"global_news:{CACHE_VERSION}:{curr_date}:{lookback_days}:{limit}:{query or ''}", DATA_CACHE_TTL_GLOBAL_NEWS,
                       lambda: interface_get_global_news(curr_date, lookback_days, limit, query=query))
-
-    def get_insider_sentiment(self, ticker: str, curr_date: str) -> str:
-        return _cached(f"insider_sentiment:{ticker.upper()}:{curr_date}", DATA_CACHE_TTL_INSIDER_SENTIMENT,
-                      lambda: interface_get_insider_sentiment(ticker, curr_date))
 
     def get_reddit_company_social(
         self, ticker: str, start_date: str, end_date: str, search_terms: list[str]

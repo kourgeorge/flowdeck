@@ -48,3 +48,24 @@ def test_429_row_names_every_password_limited_route():
         assert route in api_docs.PASSWORD_LIMITED_ROUTES
         assert route in row
         assert route in api_docs.RATE_LIMITS_TEXT
+
+
+def test_every_wait_and_retry_429_lists_retry_after_header():
+    # The 429 entry was once built by hand per route, so the Retry-After header
+    # could quietly drop out of one of them (T-486 made them share one helper).
+    from fastapi import FastAPI
+    from routers import me, users
+
+    app = FastAPI()
+    app.include_router(users.router)
+    app.include_router(me.router)
+    paths = app.openapi()["paths"]
+    for path, method in (
+        ("/api/auth/login", "post"),
+        ("/api/auth/register", "post"),
+        ("/api/me", "patch"),
+        ("/api/auth/account", "delete"),
+    ):
+        entry = paths[path][method]["responses"]["429"]
+        assert entry["headers"]["Retry-After"]["schema"] == {"type": "integer"}, (method, path)
+        assert "Retry-After" in entry["description"], (method, path)

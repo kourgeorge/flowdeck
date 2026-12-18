@@ -49,9 +49,9 @@ async def data_insider_sentiment(
 
     Use `/insider-transactions/{ticker}` for raw insider buys and sells instead.
     """
-    # The vendor map has no source for get_insider_sentiment (the Finnhub source the
-    # docs once promised was never written), so routing would only fail with a 500.
-    # Refuse up front with an honest 503 rather than invent a sentiment score.
+    # No insider-sentiment data source exists (the Finnhub source the docs once
+    # promised was never written), so the data chain behind this route was removed.
+    # Refuse with an honest 503 rather than invent a sentiment score.
     raise HTTPException(status_code=503, detail=INSIDER_SENTIMENT_UNAVAILABLE)
 
 

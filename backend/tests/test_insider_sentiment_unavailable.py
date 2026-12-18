@@ -30,7 +30,8 @@ def test_insider_sentiment_endpoint_returns_503_not_500():
 
     assert response.status_code == 503, response.text
     assert response.json()["detail"] == "Insider sentiment is not available (no data source configured)"
-    gateway.get_insider_sentiment.assert_not_called()
+    # The route refuses before asking the gateway for anything.
+    assert gateway.mock_calls == []
 
 
 def test_lc_tool_list_has_no_insider_sentiment():
@@ -66,3 +67,33 @@ def test_agent_prompts_and_tool_lists_do_not_mention_insider_sentiment():
         "backend/services/chat_service.py",
     ):
         assert "get_insider_sentiment" not in (root / rel).read_text(), rel
+
+
+def test_dead_insider_sentiment_chain_is_gone():
+    # The route refuses before touching any of these, so they were dead code that
+    # readers took for a live data path (T-393).
+    import importlib
+
+    import config
+
+    for module in (
+        "data_layer.gateway",
+        "data_layer.market",
+        "data_layer.vendors",
+        "data_layer.vendors.interface",
+        "ai_engine.tradingagents.datasources.info_service_client",
+        "ai_engine.tradingagents.agents.utils.news_data_tools",
+        "ai_engine.tradingagents.agents.utils.agent_utils",
+    ):
+        mod = importlib.import_module(module)
+        assert not hasattr(mod, "get_insider_sentiment"), module
+    from data_layer.gateway import DataGateway
+    from data_layer.market import MarketDataLayer
+
+    assert not hasattr(DataGateway, "get_insider_sentiment")
+    assert not hasattr(MarketDataLayer, "get_insider_sentiment")
+    assert not hasattr(config, "DATA_CACHE_TTL_INSIDER_SENTIMENT")
+
+    from data_layer.vendors import interface
+
+    assert "get_insider_sentiment" not in interface.VENDOR_METHODS

@@ -116,7 +116,6 @@ def build_jobs(gw):
             "data": gw.get_indicators(TICKER, "rsi", TODAY, 30),
         },
         "global_news": lambda: {"data": gw.get_global_news(TODAY, 7, 10, None)},
-        "insider_sentiment": lambda: {"ticker": TICKER, "data": gw.get_insider_sentiment(TICKER, TODAY)},
         "reddit_company_social": lambda: {
             "ticker": TICKER,
             "data": gw.get_reddit_company_social(TICKER, START_DATE, END_DATE, ["Apple", "AAPL"]),
