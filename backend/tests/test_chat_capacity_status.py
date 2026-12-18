@@ -58,3 +58,58 @@ def test_unable_to_start_and_other_failures_stay_500(monkeypatch, message):
 
     assert r.status_code == 500
     assert "Retry-After" not in r.headers
+
+
+def test_stream_capacity_full_is_503_with_retry_after(monkeypatch):
+    # Real ChatTurnService on an in-memory DB: the capacity refusal deletes the
+    # turn and the session it created (T-581), so the stream must not answer
+    # 200 with a "started" event naming those deleted ids.
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from models.db_models import ChatMessage, ChatSession, ChatTurn, User
+    from services import chat_turn_service as chat_turn_module
+    from services import token_service
+
+    engine = create_engine("sqlite:///:memory:",
+        connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    SessionLocal = sessionmaker(bind=engine)
+    database.Base.metadata.create_all(bind=engine)
+    with SessionLocal() as db:
+        db.add(User(id=1, email="chat@example.com", hashed_password="x", token_balance=0))
+        db.commit()
+        assert token_service.record_transaction(1, 100, "initial_balance", db) is not None
+    monkeypatch.setattr(chat_turn_module, "SessionLocal", SessionLocal)
+    monkeypatch.setattr(chat_turn_module, "get_chat_service",
+        lambda: pytest.fail("a refused turn must not call the provider"))
+
+    service = chat_turn_module.ChatTurnService()
+    while service._slots.acquire(blocking=False):
+        pass
+    monkeypatch.setattr(chat_router, "get_chat_turn_service", lambda: service)
+
+    app = FastAPI()
+    app.include_router(chat_router.router)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=1, email="chat@example.com")
+
+    def _get_db():
+        with SessionLocal() as db:
+            yield db
+
+    app.dependency_overrides[database.get_db] = _get_db
+    try:
+        r = TestClient(app).post("/api/chat/stream", json=BODY)
+    finally:
+        service._workers.shutdown(wait=True)
+
+    assert r.status_code == 503
+    assert r.json()["detail"] == CAPACITY_FULL_MESSAGE
+    assert r.headers["Retry-After"] == "15"
+    with SessionLocal() as db:
+        assert db.query(ChatTurn).count() == 0
+        assert db.query(ChatSession).count() == 0
+        assert db.query(ChatMessage).count() == 0
+        assert token_service.get_balance(1, db) == 100
+    assert service._subscribers == {}
+    engine.dispose()

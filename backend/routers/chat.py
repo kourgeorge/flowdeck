@@ -597,6 +597,7 @@ async def chat(
         },
         404: {"content": {"application/json": {"example": {"detail": "Session not found"}}}},
         409: _TURN_CONFLICT_409,
+        503: _CAPACITY_FULL_503,
     },
 )
 async def chat_stream(
@@ -632,6 +633,8 @@ async def chat_stream(
     - Returns 409 "A turn is already running in this session" if session_id names a session whose
       turn has not finished; a session runs one turn at a time. Nothing is charged. Poll
       ``GET /api/chat/turns/{turn_id}`` until it ends, then retry.
+    - Returns 503 with a Retry-After header, before any event is sent, when every chat slot is busy;
+      nothing is charged and no turn or new session is kept.
     - If session_id is set: load session history, append body.messages, then persist new user + assistant messages on done.
     """
     balance = token_service.get_balance(current_user.id, db)
@@ -669,13 +672,23 @@ async def chat_stream(
     # Worker ownership starts before response streaming, even if the client
     # disconnects before consuming the first event.
     subscriber = turn_service.subscribe(turn_id)
-    turn_service.run_turn_async(
+    refusal = turn_service.run_turn_async(
         turn_id=turn_id,
         session_id=session_id,
         user_id=user_id,
         messages=messages,
         context=context,
     )
+    if isinstance(refusal, dict) and refusal.get("content") == CAPACITY_FULL_MESSAGE:
+        # The refusal already deleted the turn (and a session this request
+        # created, T-581), so a 200 "started" event would hand out ids that
+        # 404 on poll. Answer like POST /api/chat does instead.
+        turn_service.unsubscribe(turn_id, subscriber)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=CAPACITY_FULL_MESSAGE,
+            headers={"Retry-After": str(CHAT_CAPACITY_RETRY_AFTER_SECONDS)},
+        )
 
     async def event_generator() -> AsyncIterator[str]:
         try:

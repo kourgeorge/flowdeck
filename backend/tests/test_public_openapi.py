@@ -362,3 +362,11 @@ def test_chat_docs_price_by_llm_tokens_and_list_capacity_503():
 
     row = next(l for l in API_DESCRIPTION.splitlines() if l.startswith("| 503 |"))
     assert CAPACITY_FULL_MESSAGE in row
+
+
+def test_chat_stream_docs_list_capacity_503():
+    from api_docs import build_public_openapi
+
+    op = build_public_openapi(main.app)["paths"]["/api/chat/stream"]["post"]
+    assert "Retry-After" in op["responses"]["503"]["headers"]
+    assert "503" in op["description"]

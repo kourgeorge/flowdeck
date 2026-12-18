@@ -399,11 +399,17 @@ class ChatTurnService:
         user_id: int,
         messages: List[Dict[str, str]],
         context: Optional[Dict[str, Any]],
-    ) -> None:
+    ) -> Optional[Dict[str, Any]]:
+        """Start the turn on a worker; returns the refusal payload if every slot is busy.
+
+        The capacity refusal has already deleted the turn (and the session it
+        created), so the stream route must answer 503 instead of sending a
+        ``started`` event with ids that no longer exist. A failed start
+        returns None and is reported in-stream.
+        """
         writes = self._pop_turn_writes(turn_id)
         if not self._slots.acquire(blocking=False):
-            self._refuse_turn(turn_id, CAPACITY_FULL_MESSAGE, publish=True, undo=writes)
-            return
+            return self._refuse_turn(turn_id, CAPACITY_FULL_MESSAGE, publish=True, undo=writes)
         try:
             future = self._workers.submit(self._execute_turn, **{
                 "turn_id": turn_id,
@@ -417,6 +423,7 @@ class ChatTurnService:
         except Exception:
             self._slots.release()
             self._refuse_turn(turn_id, UNABLE_TO_START_MESSAGE, publish=True, undo=writes)
+        return None
 
     def run_turn_sync(
         self,
