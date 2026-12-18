@@ -802,7 +802,7 @@ Use the numeric outputs from `calculate_multi_method_valuation` directly. If the
 11. **dcf**: Object with float-or-null fields `bear`, `base`, `bull`
 12. **pe_comps**: Object with float-or-null fields `bear`, `base`, `bull`
 13. **ev_ebitda**: Object with float-or-null fields `bear`, `base`, `bull`. **If the tool returned null for a method (EV/EBITDA is left out with 0% weight when EBITDA is missing), write null, NEVER 0, and write "n/a" for it in the report text.**
-14. **valuation_summary**: Object matching the output of `calculate_valuation_summary_table`, at minimum including `rows` and `weighted_avg`. Leave out rows for methods the tool left out.
+14. **valuation_summary**: The `valuation_summary` object returned by `calculate_multi_method_valuation`, at minimum including `rows` and `weighted_avg`. Leave out rows for methods the tool left out.
 15. **valuation_bridge**: Object with float fields `current_price`, `growth_premium`, `multiple_expansion`, `risk_discount`, `fair_value`
 16. **valuation_sensitivity**: Object with enhanced format including `parameter_name`, `base_value`, `delta_absolute`, `delta_percent`, `low_value`, `high_value`, `fair_value_low`, `fair_value_high`, `fair_value_range_pct` for each parameter
 17. **probability_distribution**: Object with P10/P25/P50/P75/P90, expected_value, downside_risk_pct, upside_potential_pct, risk_reward_ratio (copy from `probability_distribution`). If the tool returned it empty, write null; never fill it in.
