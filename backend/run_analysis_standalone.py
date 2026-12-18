@@ -30,7 +30,7 @@ for p in (str(REPO_ROOT), str(BACKEND_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from ai_engine.llm_provider import configured_provider, get_config_from_env
+from ai_engine.llm_provider import get_config_from_env
 from ai_engine.tradingagents.graph.trading_graph import TradingAgentsGraph
 from ai_engine.tradingagents.default_config import DEFAULT_CONFIG
 
@@ -172,7 +172,7 @@ def main() -> None:
     config["max_risk_discuss_rounds"] = args.research_depth
     config["results_dir"] = str(results_dir)
     config["info_service_url"] = args.info_service_url.strip().rstrip("/")
-    env_cfg = get_config_from_env(overrides={"llm_provider": args.llm_provider.strip().lower() or configured_provider()})
+    env_cfg = get_config_from_env(overrides={"llm_provider": args.llm_provider})
     config.update(env_cfg)
     if args.shallow_thinker:
         config["quick_think_llm"] = args.shallow_thinker

@@ -92,7 +92,7 @@ def extract_resources_from_tool(
     elif tool_name == "get_analysts_recommendation":
         if ticker:
             resources = [{"type": "analyst_recommendation", "ticker": ticker}]
-    elif tool_name in ("get_insider_sentiment", "get_insider_transactions"):
+    elif tool_name == "get_insider_transactions":
         if ticker:
             resources = [{"type": "insider_data", "ticker": ticker}]
     else:

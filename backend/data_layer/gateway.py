@@ -196,9 +196,6 @@ class DataGateway:
             curr_date, lookback_days, limit, query
         )
 
-    def get_insider_sentiment(self, ticker: str, curr_date: str) -> str:
-        return self._market.get_insider_sentiment(ticker, curr_date)
-
     def get_reddit_company_social(
         self, ticker: str, start_date: str, end_date: str, search_terms: list[str]
     ) -> str:

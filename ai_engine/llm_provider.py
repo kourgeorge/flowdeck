@@ -67,6 +67,14 @@ def configured_provider() -> str:
     return _resolve_provider({})
 
 
+# (deep, quick) model defaults per provider; every provider not listed uses openai's.
+_MODEL_DEFAULTS = {
+    "openai": ("gpt-4o", "gpt-4o-mini"),
+    "azure": ("gpt-4o", "gpt-4o-mini"),
+    "cerebras": ("gpt-oss-120b", "gpt-oss-120b"),
+}
+
+
 def get_config_from_env(overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """
     Build config dict for get_llm(role, config) from environment variables.
@@ -74,46 +82,24 @@ def get_config_from_env(overrides: Optional[Dict[str, Any]] = None) -> Dict[str,
     overrides: optional dict (e.g. from RunnableConfig configurable) to override env; keys: llm_provider, deep_think_llm, quick_think_llm, backend_url.
     """
     overrides = overrides or {}
-    cfg: Dict[str, Any] = {}
     provider = _resolve_provider(overrides)
-    deep_default = "gpt-4o"
-    quick_default = "gpt-4o-mini"
-    if provider == "azure":
-        cfg["llm_provider"] = "azure"
-        cfg["deep_think_llm"] = (
+    deep_default, quick_default = _MODEL_DEFAULTS.get(provider, _MODEL_DEFAULTS["openai"])
+    cfg: Dict[str, Any] = {
+        "llm_provider": provider,
+        "deep_think_llm": (
             overrides.get("deep_think_llm")
             or os.environ.get("DEEP_THINK_MODEL")
             or deep_default
-        )
-        cfg["quick_think_llm"] = (
+        ),
+        "quick_think_llm": (
             overrides.get("quick_think_llm")
             or os.environ.get("QUICK_THINK_MODEL")
             or quick_default
-        )
-    elif provider == "cerebras":
-        cfg["llm_provider"] = "cerebras"
-        cfg["deep_think_llm"] = (
-            overrides.get("deep_think_llm")
-            or os.environ.get("DEEP_THINK_MODEL")
-            or "gpt-oss-120b"
-        )
-        cfg["quick_think_llm"] = (
-            overrides.get("quick_think_llm")
-            or os.environ.get("QUICK_THINK_MODEL")
-            or "gpt-oss-120b"
-        )
-    else:
-        cfg["llm_provider"] = provider or "openai"
-        cfg["deep_think_llm"] = (
-            overrides.get("deep_think_llm")
-            or os.environ.get("DEEP_THINK_MODEL")
-            or "gpt-4o"
-        )
-        cfg["quick_think_llm"] = (
-            overrides.get("quick_think_llm")
-            or os.environ.get("QUICK_THINK_MODEL")
-            or "gpt-4o-mini"
-        )
+        ),
+    }
+    # Azure and Cerebras never got chat_model here; _model_for_role falls back to the
+    # deep model for them. Kept as-is so this refactor changes no output.
+    if provider not in ("azure", "cerebras"):
         cfg["chat_model"] = (
             overrides.get("chat_model")
             or os.environ.get("CHAT_MODEL")

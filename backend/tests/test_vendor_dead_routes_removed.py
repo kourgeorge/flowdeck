@@ -14,7 +14,6 @@ PUBLIC_CALLS = {
     "get_ticker_data": ("AAPL", "2026-01-01", "2026-01-07"),
     "get_indicators": ("AAPL", "rsi", "2026-01-07"),
     "get_global_news": ("2026-01-07",),
-    "get_insider_sentiment": ("AAPL", "2026-01-07"),
 }
 
 
