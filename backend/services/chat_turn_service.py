@@ -18,12 +18,13 @@ from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import func, text
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
 from models.db_models import ChatMessage, ChatTurn, ChatReservation
 from services import token_service
+from services.row_locks import lock_user_row
 from services.chat_persistence import (
     create_session_for_user,
     get_session_for_user,
@@ -313,7 +314,7 @@ class ChatTurnService:
             if session_id is not None:
                 self.fail_dead_turns(db, user_id=user_id, session_id=session_id)
             token_service.ensure_user_balance(user_id, db)
-            db.execute(text("UPDATE users SET id=id WHERE id=:id"), {"id": user_id})
+            lock_user_row(db, user_id)
             balance = token_service.get_balance_from_ledger(user_id, db)
             session = get_session_for_user(db, session_id, user_id) if session_id is not None else None
             if session_id is not None and session is None:
@@ -484,7 +485,7 @@ class ChatTurnService:
         # decision (2026-11-17): bill the hold reserved for the turn rather than a
         # guess, and say so on the ledger row instead of inventing llm_tokens/cost.
         usage_estimated = usage_estimated or tokens_used is None
-        db.execute(text("UPDATE users SET id=id WHERE id=:id"), {"id": user_id})
+        lock_user_row(db, user_id)
         turn = db.get(ChatTurn, turn_id, populate_existing=True)
         if not turn or turn.status != "running" or turn.user_id != user_id or turn.session_id != session_id:
             raise RuntimeError("Chat turn is no longer active for this session")
@@ -600,7 +601,7 @@ class ChatTurnService:
         db.rollback()
         turn = db.get(ChatTurn, turn_id)
         if turn is not None:
-            db.execute(text("UPDATE users SET id=id WHERE id=:id"), {"id": turn.user_id})
+            lock_user_row(db, turn.user_id)
             db.refresh(turn)
         reservation = db.get(ChatReservation, turn_id, populate_existing=True)
         if reservation and not reservation.settled:

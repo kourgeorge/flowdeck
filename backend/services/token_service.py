@@ -6,11 +6,11 @@ from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, Optional, Tuple
 
 from sqlalchemy.orm import Session
-from sqlalchemy import text
 
 from config import LLM_TOKENS_PER_PLATFORM_TOKEN
 from models.db_models import User, Execution, ReportView, Usage
 from services.cost_facts import parse_metadata
+from services.row_locks import lock_user_row
 from utils.time_utils import as_utc
 
 logger = logging.getLogger(__name__)
@@ -68,7 +68,7 @@ def record_transaction(
     """
     # A real write acquires SQLite's writer lock before the balance read.
     # FOR UPDATE alone is ignored by SQLite. This also locks the row on PostgreSQL.
-    db.execute(text("UPDATE users SET id=id WHERE id=:id"), {"id": user_id})
+    lock_user_row(db, user_id)
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         return None
@@ -163,7 +163,7 @@ def ensure_user_balance(user_id: int, db: Session, *, commit: bool = True) -> No
     ) is not None
     
     if not has_transactions:
-        db.execute(text("UPDATE users SET id=id WHERE id=:id"), {"id": user_id})
+        lock_user_row(db, user_id)
         if db.query(Usage).filter(Usage.user_id == user_id).first() is not None:
             if commit:
                 db.commit()
@@ -348,7 +348,7 @@ def record_view(execution_id: int, viewer_id: int, db: Session) -> bool:
     if not ex:
         return False
 
-    db.execute(text("UPDATE users SET id=id WHERE id=:id"), {"id": ex.creator_id})
+    lock_user_row(db, ex.creator_id)
     db.refresh(ex)
     existing = (
         db.query(ReportView)

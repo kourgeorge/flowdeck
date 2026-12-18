@@ -5,6 +5,7 @@ from sqlalchemy import text
 
 from models.db_models import AnalysisJob, ChatTurn, Execution, Usage, User
 from services import token_service
+from services.row_locks import lock_execution_row, lock_user_row
 
 
 class AdminConflict(ValueError):
@@ -12,7 +13,7 @@ class AdminConflict(ValueError):
 
 
 def grant_tokens(db, user_id: int, actor_id: int, amount: int, request_id: str, reason: str) -> int:
-    db.execute(text("UPDATE users SET id=id WHERE id=:id"), {"id": user_id})
+    lock_user_row(db, user_id)
     if db.get(User, user_id) is None:
         raise LookupError("User not found")
     key = f"admin_grant:{actor_id}:{request_id}"
@@ -52,7 +53,7 @@ def _require_terminal(db, execution):
 
 
 def delete_analysis(db, execution_id: int):
-    db.execute(text("UPDATE executions SET id=id WHERE id=:id"), {"id": execution_id})
+    lock_execution_row(db, execution_id)
     execution = db.query(Execution).filter_by(id=execution_id).populate_existing().first()
     if execution is None:
         raise LookupError("Analysis not found")

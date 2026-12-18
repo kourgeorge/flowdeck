@@ -7,13 +7,14 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import exists, text
+from sqlalchemy import exists
 from sqlalchemy.orm import Session
 
 from ai_engine.tradingagents.agents.utils.trace_utils import sort_agent_steps
 from models.db_models import Execution, Report
 from services import token_service
 from services.cost_facts import parse_metadata
+from services.row_locks import lock_execution_row
 from services.subscription_service import subscriptions_for_user
 from utils.time_utils import as_utc, utc_iso
 
@@ -816,7 +817,7 @@ def delete_brief(db: Session, user_id: int, execution_id: int) -> bool:
     # failed one whose refund isn't written yet, loses the user's tokens for
     # good, so lock the row (as admin_actions.delete_analysis does) and only
     # delete a finished brief whose refund is settled.
-    db.execute(text("UPDATE executions SET id=id WHERE id=:id"), {"id": execution_id})
+    lock_execution_row(db, execution_id)
     ex = (
         db.query(Execution)
         .filter(

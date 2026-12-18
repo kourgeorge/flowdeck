@@ -3,11 +3,11 @@
 from collections.abc import Iterable
 from typing import List, Optional
 
-from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from models.db_models import Subscription
+from services.row_locks import lock_user_row
 
 # Briefs and the free morning watchlist job fetch provider data for every
 # subscribed ticker, so an unbounded watchlist turned one flat-priced brief
@@ -34,7 +34,7 @@ def _lock_user(db: Session, user_id: int) -> None:
     # followed + 10 parallel tickers left 28 rows). A real write takes SQLite's
     # writer lock and locks the user row on PostgreSQL, making the count and
     # the insert one step per user; FOR UPDATE alone is ignored by SQLite.
-    db.execute(text("UPDATE users SET id=id WHERE id=:id"), {"id": user_id})
+    lock_user_row(db, user_id)
 
 
 def count_for_user(db: Session, user_id: int) -> int:

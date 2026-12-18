@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from models.db_models import ChatMessage, ChatSession
+from services.row_locks import lock_user_row
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +139,6 @@ def delete_session_for_user(
     db: Session, session_id: int, user_id: int
 ) -> bool:
     """Delete session if it exists and belongs to user. Returns True if deleted."""
-    from sqlalchemy import text
     from models.db_models import ChatTurn
     # Imported here: chat_turn_service imports this module. A "running" turn with
     # no worker in this process is dead and must not keep the session undeletable.
@@ -147,7 +147,7 @@ def delete_session_for_user(
         get_chat_turn_service().fail_dead_turns(
             db, user_id=user_id, session_id=session_id,
         )
-    db.execute(text("UPDATE users SET id=id WHERE id=:id"), {"id": user_id})
+    lock_user_row(db, user_id)
     session = get_session_for_user(db, session_id, user_id)
     if session is None:
         return False
