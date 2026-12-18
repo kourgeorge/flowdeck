@@ -31,6 +31,7 @@ from services.digest_service import (
     email_new_brief,
     find_reusable_brief,
     run_and_store_digest,
+    BriefStillRunning,
     delete_brief as svc_delete_brief,
     get_digest_dates as svc_get_digest_dates,
     get_digests_for_date as svc_get_digests_for_date,
@@ -438,15 +439,37 @@ def get_digests_for_date(
     return DigestListForDateResponse(date=date, briefs=briefs)
 
 
-@router.delete("/digest/briefs/{execution_id}", status_code=204)
+DELETE_BRIEF_NOT_FOUND_DETAIL = "Brief not found or you do not have permission to delete it"
+DELETE_BRIEF_RUNNING_DETAIL = "This brief is still being made. Wait for it to finish, then delete it."
+DELETE_BRIEF_RESPONSES = {
+    404: {
+        "description": "No such brief, or it belongs to someone else.",
+        "content": {"application/json": {"example": {"detail": DELETE_BRIEF_NOT_FOUND_DETAIL}}},
+    },
+    409: {
+        "description": "The brief is still being made. Deleting it now would lose its refund if it fails.",
+        "content": {"application/json": {"example": {"detail": DELETE_BRIEF_RUNNING_DETAIL}}},
+    },
+}
+
+
+@router.delete("/digest/briefs/{execution_id}", status_code=204, responses=DELETE_BRIEF_RESPONSES)
 def delete_brief(
     execution_id: int,
     current_user=Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Delete a User Daily Brief by execution_id. Only the creator can delete. Returns 204 on success, 404 if not found."""
-    if not svc_delete_brief(db, current_user.id, execution_id):
-        raise HTTPException(status_code=404, detail="Brief not found or you do not have permission to delete it")
+    """Delete a User Daily Brief by execution_id. Only the creator can delete.
+
+    Returns 204 on success, 404 if not found, 409 if the brief is still being made.
+    A failed brief is refunded before it is deleted.
+    """
+    try:
+        deleted = svc_delete_brief(db, current_user.id, execution_id)
+    except BriefStillRunning:
+        raise HTTPException(status_code=409, detail=DELETE_BRIEF_RUNNING_DETAIL)
+    if not deleted:
+        raise HTTPException(status_code=404, detail=DELETE_BRIEF_NOT_FOUND_DETAIL)
 
 
 # Per-user cap on "Email this brief". Every send uses the email quota shared

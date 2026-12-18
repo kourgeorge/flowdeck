@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import exists
+from sqlalchemy import exists, text
 from sqlalchemy.orm import Session
 
 from ai_engine.tradingagents.agents.utils.trace_utils import sort_agent_steps
@@ -801,21 +801,41 @@ def find_reusable_brief(
     return None
 
 
+class BriefStillRunning(Exception):
+    """The brief is still being made, so deleting it now would lose its refund."""
+
+
 def delete_brief(db: Session, user_id: int, execution_id: int) -> bool:
     """
     Delete a daily_digest brief (Execution and its Reports; Reports cascade).
     Returns True if deleted, False if not found or not owned by user.
+    Raises BriefStillRunning if the brief has not finished yet.
     """
+    # Every refund path (token_service._refund_failed_execution and the
+    # execution_recovery sweep) needs this row. Deleting a running brief, or a
+    # failed one whose refund isn't written yet, loses the user's tokens for
+    # good, so lock the row (as admin_actions.delete_analysis does) and only
+    # delete a finished brief whose refund is settled.
+    db.execute(text("UPDATE executions SET id=id WHERE id=:id"), {"id": execution_id})
     ex = (
         db.query(Execution)
         .filter(
             Execution.id == execution_id,
             *_user_brief_filters(user_id),
         )
+        .populate_existing()
         .first()
     )
     if not ex:
+        db.rollback()
         return False
+    if ex.status not in ("completed", "failed"):
+        db.rollback()
+        raise BriefStillRunning()
+    if ex.status == "failed":
+        # Does nothing if the refund already exists. It commits, which ends
+        # the lock, but "failed" is final so the row can't change under us.
+        token_service.refund_for_failed_digest(execution_id, db)
     db.delete(ex)
     db.commit()
     return True
