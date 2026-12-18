@@ -529,10 +529,10 @@ def test_turn_whose_submit_raises_fails_and_frees_everything(chat_db, monkeypatc
 
     db = chat_db()
     try:
-        turn = db.get(ChatTurn, turn_id)
-        assert turn.status == "failed"
-        assert turn.error_message == chat_turn_module.UNABLE_TO_START_MESSAGE
-        assert db.get(ChatReservation, turn_id).settled is True
+        # The turn created its session, so the refusal removes both (T-581);
+        # the refund is still written once.
+        assert db.get(ChatTurn, turn_id) is None
+        assert db.get(ChatSession, session_id) is None
         assert token_service.get_balance(1, db) == 100
     finally:
         db.close()
@@ -632,3 +632,172 @@ def test_poll_routes_still_answer_200_when_the_cleanup_write_fails(chat_client, 
     assert detail.json()["active_turn"]["status"] == "running"
     assert chat_client.get("/api/chat/sessions").status_code == 200
     assert _release_rows(chat_db, dead_id) == 0
+
+
+# --- plain pytest: a refused turn leaves no saved message or new session (T-581) ---
+
+QUESTION = "What about NVDA?"
+
+
+class _RecordingChatService:
+    """Completes every turn and keeps the history the agent was given."""
+
+    def __init__(self):
+        self.histories = []
+
+    def chat_stream(self, messages, user_id=None, db=None, context=None):
+        self.histories.append([dict(m) for m in messages])
+        yield 'data: {"type":"token","content":"Fine."}\n\n'
+        yield 'data: {"type":"done","tokens_used":1}\n\n'
+
+
+def _fill_slots(service) -> None:
+    for _ in range(8):
+        assert service._slots.acquire(blocking=False)
+
+
+def _free_slots(service) -> None:
+    for _ in range(8):
+        service._slots.release()
+
+
+def _refuse_submit(*args, **kwargs):
+    raise RuntimeError("cannot schedule new futures after shutdown")
+
+
+def _run(service, streaming, turn_id, session_id, messages):
+    run = service.run_turn_async if streaming else service.run_turn_sync
+    if not streaming:
+        return run(turn_id=turn_id, session_id=session_id, user_id=1, messages=messages, context=None)
+    q = service.subscribe(turn_id)
+    run(turn_id=turn_id, session_id=session_id, user_id=1, messages=messages, context=None)
+    events = []
+    while (event := q.get(timeout=10)) is not None:
+        events.append(event)
+    return events[-1]
+
+
+def _ask(service, session_id=None):
+    return service.prepare_turn(
+        user_id=1, body_messages=[{"role": "user", "content": QUESTION}], session_id=session_id,
+    )
+
+
+@pytest.mark.parametrize("streaming", [False, True], ids=["sync", "stream"])
+@pytest.mark.parametrize("cause", ["capacity", "submit-raises"])
+def test_refused_turns_without_session_leave_nothing_behind(chat_db, monkeypatch, streaming, cause):
+    _seed_balance(chat_db, 100)
+    service = ChatTurnService()
+    turn_ids = []
+    try:
+        if cause == "capacity":
+            _fill_slots(service)
+        else:
+            monkeypatch.setattr(service._workers, "submit", _refuse_submit)
+        for _ in range(2):
+            turn_id, session_id, messages = _ask(service)
+            turn_ids.append(turn_id)
+            result = _run(service, streaming, turn_id, session_id, messages)
+            assert result["type"] == "error"
+        if cause == "capacity":
+            _free_slots(service)
+    finally:
+        service._workers.shutdown(wait=True)
+
+    db = chat_db()
+    try:
+        assert db.query(ChatSession).count() == 0
+        assert db.query(ChatMessage).count() == 0
+        assert token_service.get_balance(1, db) == 100
+    finally:
+        db.close()
+    for turn_id in turn_ids:
+        assert _release_rows(chat_db, turn_id) == 1
+        assert not ChatTurnService.has_live_worker_in_process(turn_id)
+
+
+@pytest.mark.parametrize("streaming", [False, True], ids=["sync", "stream"])
+@pytest.mark.parametrize("cause", ["capacity", "submit-raises"])
+def test_retries_in_a_session_give_the_agent_the_question_once(chat_db, monkeypatch, streaming, cause):
+    _seed_balance(chat_db, 100)
+    agent = _RecordingChatService()
+    monkeypatch.setattr("services.chat_turn_service.get_chat_service", lambda: agent)
+    service = ChatTurnService()
+    real_submit = service._workers.submit
+    refused_ids = []
+    try:
+        first_id, session_id, messages = service.prepare_turn(
+            user_id=1, body_messages=[{"role": "user", "content": "How is AAPL?"}], session_id=None,
+        )
+        assert _run(service, streaming, first_id, session_id, messages)["type"] == "done"
+
+        if cause == "capacity":
+            _fill_slots(service)
+        else:
+            monkeypatch.setattr(service._workers, "submit", _refuse_submit)
+        for _ in range(2):
+            turn_id, same_session, messages = _ask(service, session_id=session_id)
+            assert same_session == session_id
+            refused_ids.append(turn_id)
+            assert _run(service, streaming, turn_id, session_id, messages)["type"] == "error"
+        if cause == "capacity":
+            _free_slots(service)
+        else:
+            monkeypatch.setattr(service._workers, "submit", real_submit)
+
+        turn_id, _, messages = _ask(service, session_id=session_id)
+        assert _run(service, streaming, turn_id, session_id, messages)["type"] == "done"
+    finally:
+        service._workers.shutdown(wait=True)
+
+    last_history = agent.histories[-1]
+    assert [m["content"] for m in last_history].count(QUESTION) == 1
+    db = chat_db()
+    try:
+        assert db.get(ChatSession, session_id) is not None
+        rows = db.query(ChatMessage).filter(ChatMessage.session_id == session_id).order_by(ChatMessage.sort_order).all()
+        assert [(m.role, m.content) for m in rows] == [
+            ("user", "How is AAPL?"), ("assistant", "Fine."), ("user", QUESTION), ("assistant", "Fine."),
+        ]
+        for refused_id in refused_ids:
+            turn = db.get(ChatTurn, refused_id)
+            # The session predates the request, so the refused turn stays as a record.
+            assert turn.status == "failed"
+            assert turn.user_message_id is None
+            assert db.get(ChatReservation, refused_id).settled is True
+            assert _release_rows(chat_db, refused_id) == 1
+    finally:
+        db.close()
+
+
+def test_refused_turn_cleanup_failure_does_not_raise_and_keeps_refund(chat_db, monkeypatch):
+    import sqlalchemy.orm.session as orm_session
+
+    _seed_balance(chat_db, 100)
+    service = ChatTurnService()
+
+    def locked(self, instance):
+        # Only the cleanup deletes through the session (the new ChatSession).
+        raise RuntimeError("database is locked")
+
+    try:
+        _fill_slots(service)
+        turn_id, session_id, messages = _ask(service)
+        monkeypatch.setattr(orm_session.Session, "delete", locked)
+        result = _run(service, False, turn_id, session_id, messages)
+        monkeypatch.undo()
+        _free_slots(service)
+    finally:
+        service._workers.shutdown(wait=True)
+
+    assert result["content"] == chat_turn_module.CAPACITY_FULL_MESSAGE
+    db = chat_db()
+    try:
+        # The whole cleanup rolled back; the refund committed before it stays.
+        assert db.get(ChatTurn, turn_id).status == "failed"
+        assert db.get(ChatSession, session_id) is not None
+        assert token_service.get_balance(1, db) == 100
+    finally:
+        db.close()
+    assert _release_rows(chat_db, turn_id) == 1
+    assert not ChatTurnService.has_live_worker_in_process(turn_id)

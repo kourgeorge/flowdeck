@@ -504,7 +504,9 @@ def test_full_chat_capacity_releases_reservation_without_provider_call(runtime, 
     run = service.run_turn_async if streaming else service.run_turn_sync
     run(turn_id=turn_id, session_id=session_id, user_id=1, messages=history, context=None)
     with runtime.sessions() as db:
-        assert db.get(ChatTurn, turn_id).status == 'failed'
+        # The refused turn created its session, so both are removed (T-581).
+        assert db.get(ChatTurn, turn_id) is None
+        assert db.get(ChatSession, session_id) is None
         assert token_service.get_balance_from_ledger(1, db) == 1000
     provider.assert_not_called()
     service._workers.shutdown(wait=True)

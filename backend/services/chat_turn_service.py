@@ -22,7 +22,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
-from models.db_models import ChatMessage, ChatTurn, ChatReservation
+from models.db_models import ChatMessage, ChatSession, ChatTurn, ChatReservation
 from services import token_service
 from services.row_locks import lock_user_row
 from services.chat_persistence import (
@@ -214,6 +214,12 @@ class ChatTurnService:
         # "running" row is committed, removed once the worker (or the path
         # that refused to start one) is done with it.
         self._live_turns: set[int] = set()
+        # What prepare_turn saved for each turn not yet handed to run_turn_*:
+        # (ids of the request's ChatMessage rows, id of the session it created
+        # or None). A turn refused for capacity, or that never starts, undoes
+        # them, so a retry (as the 503 asks) neither leaves an empty session
+        # behind nor repeats the question in the agent's history.
+        self._turn_writes: dict[int, tuple[List[int], Optional[int]]] = {}
         ChatTurnService._instances.add(self)
 
     @classmethod
@@ -321,6 +327,7 @@ class ChatTurnService:
                 raise ValueError("Session not found")
             if session is not None and get_active_turn_for_session(db, session.id, user_id):
                 raise ChatTurnConflict("A turn is already running in this session")
+            created_session = session is None
             if session is None:
                 session = create_session_for_user(db, user_id)
                 db.flush()
@@ -333,10 +340,12 @@ class ChatTurnService:
             )
             base_sort_order = (next_sort_order if next_sort_order is not None else -1) + 1
             user_message_id: Optional[int] = None
+            saved_message_ids: List[int] = []
             for i, message in enumerate(body_messages):
                 role = message.get("role", "user")
                 content = message.get("content", "")
                 saved = save_user_message(db, session.id, content, base_sort_order + i, role=role)
+                saved_message_ids.append(saved.id)
                 if role == "user":
                     user_message_id = saved.id
                 history.append({"role": role, "content": content})
@@ -369,6 +378,10 @@ class ChatTurnService:
                 raise InsufficientChatBalance("Insufficient token balance for this turn")
             db.add(ChatReservation(turn_id=turn.id, user_id=user_id, amount=reserve))
             db.commit()
+            with self._lock:
+                self._turn_writes[turn.id] = (
+                    saved_message_ids, session.id if created_session else None,
+                )
             return turn.id, session.id, history
         except Exception:
             db.rollback()
@@ -387,8 +400,9 @@ class ChatTurnService:
         messages: List[Dict[str, str]],
         context: Optional[Dict[str, Any]],
     ) -> None:
+        writes = self._pop_turn_writes(turn_id)
         if not self._slots.acquire(blocking=False):
-            self._refuse_turn(turn_id, CAPACITY_FULL_MESSAGE, publish=True)
+            self._refuse_turn(turn_id, CAPACITY_FULL_MESSAGE, publish=True, undo=writes)
             return
         try:
             future = self._workers.submit(self._execute_turn, **{
@@ -402,7 +416,7 @@ class ChatTurnService:
             future.add_done_callback(lambda _future: self._slots.release())
         except Exception:
             self._slots.release()
-            self._refuse_turn(turn_id, UNABLE_TO_START_MESSAGE, publish=True)
+            self._refuse_turn(turn_id, UNABLE_TO_START_MESSAGE, publish=True, undo=writes)
 
     def run_turn_sync(
         self,
@@ -413,34 +427,91 @@ class ChatTurnService:
         messages: List[Dict[str, str]],
         context: Optional[Dict[str, Any]],
     ) -> Dict[str, Any]:
+        writes = self._pop_turn_writes(turn_id)
         if not self._slots.acquire(blocking=False):
-            return self._refuse_turn(turn_id, CAPACITY_FULL_MESSAGE, publish=False)
+            return self._refuse_turn(turn_id, CAPACITY_FULL_MESSAGE, publish=False, undo=writes)
         try:
-            return self._workers.submit(
-                self._execute_turn, turn_id=turn_id, session_id=session_id,
-                user_id=user_id, messages=messages, context=context, publish_events=False,
-            ).result()
-        except Exception:
-            return self._refuse_turn(turn_id, UNABLE_TO_START_MESSAGE, publish=False)
+            try:
+                future = self._workers.submit(
+                    self._execute_turn, turn_id=turn_id, session_id=session_id,
+                    user_id=user_id, messages=messages, context=context, publish_events=False,
+                )
+            except Exception:
+                return self._refuse_turn(turn_id, UNABLE_TO_START_MESSAGE, publish=False, undo=writes)
+            try:
+                return future.result()
+            except Exception:
+                # The worker ran, so the question is already part of the
+                # conversation: fail the turn but keep its messages.
+                return self._refuse_turn(turn_id, UNABLE_TO_START_MESSAGE, publish=False)
         finally:
             self._slots.release()
             self._release_live(turn_id)
 
-    def _refuse_turn(self, turn_id: int, message: str, *, publish: bool) -> Dict[str, Any]:
+    def _pop_turn_writes(self, turn_id: int) -> Optional[tuple[List[int], Optional[int]]]:
+        with self._lock:
+            return self._turn_writes.pop(turn_id, None)
+
+    def _refuse_turn(
+        self,
+        turn_id: int,
+        message: str,
+        *,
+        publish: bool,
+        undo: Optional[tuple[List[int], Optional[int]]] = None,
+    ) -> Dict[str, Any]:
         """Fail a turn that never got a worker; ``publish`` ends any stream subscribers.
 
         Frees the live entry even if the failure write raises, so the row is
-        left to fail_dead_turns instead of being held "live" forever.
+        left to fail_dead_turns instead of being held "live" forever. ``undo``
+        (recorded by prepare_turn) removes the request's messages and the
+        session it created, after the refund is committed.
         """
         try:
             with SessionLocal() as db:
                 payload = self._fail_turn(db, turn_id, message)
+                if undo is not None:
+                    self._undo_turn_writes(db, turn_id, *undo)
                 if publish:
                     self._publish(turn_id, payload)
                     self._publish(turn_id, None)
                 return payload
         finally:
             self._release_live(turn_id)
+
+    def _undo_turn_writes(
+        self, db: Session, turn_id: int, message_ids: List[int], created_session_id: Optional[int],
+    ) -> None:
+        """Delete what prepare_turn saved for a turn that never ran; never raises.
+
+        Runs after _fail_turn committed the refund, so a failure here only
+        leaves the stray rows behind, never a held reservation.
+        """
+        try:
+            turn = db.get(ChatTurn, turn_id)
+            if turn is None or turn.status != "failed":
+                return
+            # Set by hand: SQLite runs without FK enforcement, so ON DELETE
+            # SET NULL would leave the turn pointing at a deleted row.
+            turn.user_message_id = None
+            db.flush()
+            if message_ids:
+                db.query(ChatMessage).filter(
+                    ChatMessage.id.in_(message_ids),
+                    ChatMessage.session_id == turn.session_id,
+                ).delete(synchronize_session=False)
+            if created_session_id is not None and created_session_id == turn.session_id:
+                has_other_messages = db.query(ChatMessage.id).filter(
+                    ChatMessage.session_id == created_session_id,
+                ).first() is not None
+                session = db.get(ChatSession, created_session_id)
+                if session is not None and not has_other_messages:
+                    # Its turns (just this failed one) go with it.
+                    db.delete(session)
+            db.commit()
+        except Exception:
+            logger.exception("Failed to remove messages of refused chat turn turn_id=%s", turn_id)
+            db.rollback()
 
     def _set_turn_state(
         self,
