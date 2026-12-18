@@ -1,8 +1,9 @@
 """Parse the backend's annotated vendor CSV into validated daily closes."""
 import csv
 import io
-import math
 from datetime import date
+
+from ai_engine.processing.numbers import to_positive_price
 
 
 def parse_daily_closes(raw: str):
@@ -12,8 +13,8 @@ def parse_daily_closes(raw: str):
         try:
             day = str(row.get('Date', row.get('date', '')))[:10]
             date.fromisoformat(day)
-            close = float(row.get('Close', row.get('close', '')))
-            if math.isfinite(close) and close > 0:
+            close = to_positive_price(row.get('Close', row.get('close', '')))
+            if close is not None:
                 prices[day] = close
         except (TypeError, ValueError):
             continue
