@@ -181,6 +181,8 @@ Each node **reads** from this state and **returns** a dict of keys to **update**
   - Logs state to `eval_results/{ticker}/TradingAgentsStrategy_logs/full_states_log_{date}.json`.
   - Returns `(final_state, resolve_trade_signal_from_state(final_state))`.
 
+- **Progress view while a run is going.** The backend keeps a status record for each run. `agent_statuses` maps every agent name to `pending`, `in_progress` or `completed`. `current_agents` is the list of agents working right now (several at once during the parallel analyst phase). Both are saved in the SQLite cache and sent by the analyses API (`backend/routers/analyses.py`) so the frontend can show live progress.
+
 - **No memory of past runs.** The researchers, Research Manager and Trader prompts still contain a "past reflections / lessons learned" slot, but it always reads `No past memories found.`. A per-agent vector memory and a step to fill it from trade outcomes used to exist; nothing ever wrote to the memory, so it was removed and the slot text kept unchanged.
 
 ---
