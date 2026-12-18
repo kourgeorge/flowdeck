@@ -83,7 +83,7 @@ Then both `data_api` and `analyses` use these (and share the same message).
 ### 3.4 Schema location (router vs models/schemas)
 
 - **api_keys, subscriptions, me, digest, contact:** Request/response models defined in the router file.
-- **models/schemas.py:** TickerQuote, ReportInsight, etc.
+- **models/schemas.py:** TickerQuote, etc.
 
 **Recommendation:** Move API request/response models to `models/schemas.py` (or `routers/schemas/` per domain if you prefer). Routers import from there. Keeps a single place for API contracts and allows reuse (e.g. `ApiKeyResponse` in OpenAPI and in service tests).
 

@@ -15,27 +15,6 @@ def _sanitize_float(v: Optional[float]) -> Optional[float]:
     return to_finite_float(v)
 
 
-# --- Structured insights layer ---
-
-class ParsedRecommendation(BaseModel):
-    """Structured recommendation parsed from a report (replaces raw regex dict)."""
-    recommendation: str  # "BUY", "SELL", "HOLD"
-    confidence: Optional[float] = None
-    source: str  # e.g. "final_trade_decision", "trader_investment_plan", "general_parsing"
-
-
-class ReportInsight(BaseModel):
-    """Structured metadata for a single report: scores, recommendation, takeaways, staleness."""
-    content: Optional[str] = None
-    score: Optional[int] = None
-    score_label: Optional[str] = None
-    recommendation: Optional[ParsedRecommendation] = None
-    key_takeaways: List[str] = []
-    analysis_date: Optional[str] = None  # date the analysis was run (e.g. YYYY-MM-DD)
-    generated_at: Optional[str] = None   # ISO datetime when report was generated
-    days_ago: Optional[int] = None     # computed: report age in days for staleness display
-
-
 class TickerQuote(BaseModel):
     """Real-time market quote data."""
     ticker: str

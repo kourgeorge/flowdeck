@@ -95,14 +95,6 @@ class ThemeOutput(BaseModel):
 
 
 # ----- Stage 4: Web Research -----
-class WebSearchResult(BaseModel):
-    """One SERP item from SerpAPI (title, snippet, url, domain)."""
-    title: str = Field(default="")
-    snippet: str = Field(default="")
-    url: str = Field(default="")
-    domain: str = Field(default="")
-
-
 class WebLearning(BaseModel):
     """One extracted learning from web search results."""
     text: str = Field(description="Short bullet or insight")
@@ -191,19 +183,6 @@ class AuditOutput(BaseModel):
 
 
 # ----- Final report (conductor output) -----
-class ProvenanceEntry(BaseModel):
-    claim_or_figure_id: str
-    source_field: Optional[str] = None
-    source_ticker: Optional[str] = None
-    source_figure_id: Optional[str] = None
-
-
-class ResearchQAItem(BaseModel):
-    """One research question and the answers/learnings from deep research."""
-    question: str = Field(description="Search/research question asked")
-    answers: List[str] = Field(default_factory=list, description="Key learnings or answers from search results")
-
-
 class ReportJson(BaseModel):
     title: str = Field(default="")
     watchlist_summary: str = Field(default="")

@@ -432,11 +432,6 @@ def deliver_watchlist_update_email(user_email: str, article: dict, moves: list, 
     return FAILED
 
 
-def send_watchlist_update_email(user_email: str, article: dict, moves: list, local_date: str) -> bool:
-    """True only when delivery is confirmed; see deliver_watchlist_update_email for the outcome."""
-    return deliver_watchlist_update_email(user_email, article, moves, local_date) == SENT
-
-
 def send_report_notification(
     to_emails: List[str],
     ticker: str,
