@@ -19,6 +19,11 @@ from ai_engine.tradingagents.agents.utils.trace_utils import sort_agent_steps
 
 logger = logging.getLogger(__name__)
 
+# Agents that start together when the last analyst report lands and finish together on
+# judge_decision. One shared list because each runner kept its own and they drifted: the
+# web runner never marked Neutral completed, the standalone one never set it in_progress.
+DEBATE_AGENTS = ("Bull Researcher", "Bear Researcher", "Neutral Researcher", "Research Manager")
+
 
 def progress_log(msg: str) -> None:
     """Print a progress line to stderr with timestamp."""

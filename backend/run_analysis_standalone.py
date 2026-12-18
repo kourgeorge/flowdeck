@@ -314,16 +314,13 @@ def main() -> None:
                         _written_reports.add(key)
                         _progress_log(f"{agent} completed → {key} saved")
                         if last_analyst_report_key and key == last_analyst_report_key:
-                            agent_statuses["Bull Researcher"] = "in_progress"
-                            agent_statuses["Bear Researcher"] = "in_progress"
-                            agent_statuses["Research Manager"] = "in_progress"
-                            _progress_log("Bull/Bear researchers & Research Manager started")
+                            for name in report_helpers.DEBATE_AGENTS:
+                                agent_statuses[name] = "in_progress"
+                            _progress_log("Bull/Bear/Neutral researchers & Research Manager started")
 
                 if chunk.get("investment_debate_state") and chunk["investment_debate_state"].get("judge_decision"):
-                    agent_statuses["Bull Researcher"] = "completed"
-                    agent_statuses["Bear Researcher"] = "completed"
-                    agent_statuses["Neutral Researcher"] = "completed"
-                    agent_statuses["Research Manager"] = "completed"
+                    for name in report_helpers.DEBATE_AGENTS:
+                        agent_statuses[name] = "completed"
                     agent_statuses["Trader"] = "in_progress"
                     _progress_log("Bull/Bear/Neutral/Research Manager completed → Trader started")
 

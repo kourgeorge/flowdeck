@@ -1056,35 +1056,18 @@ class AnalysisService:
                             _written_reports.add(key)
                             _progress_log(f"{agent} completed → {key} saved")
                         if last_analyst_report_key and key == last_analyst_report_key:
-                            analysis_info["agent_statuses"]["Bull Researcher"] = "in_progress"
-                            analysis_info["agent_statuses"]["Bear Researcher"] = "in_progress"
-                            analysis_info["agent_statuses"]["Neutral Researcher"] = "in_progress"
-                            analysis_info["agent_statuses"]["Research Manager"] = "in_progress"
-                            analysis_info["current_agents"] = ["Bull Researcher", "Bear Researcher", "Neutral Researcher", "Research Manager"]
-                            self._append_agent_transition_activity(
-                                analysis_info,
-                                "Bull Researcher",
-                                "in_progress",
-                                summary="Bull Researcher started the investment debate",
-                            )
-                            self._append_agent_transition_activity(
-                                analysis_info,
-                                "Bear Researcher",
-                                "in_progress",
-                                summary="Bear Researcher started the investment debate",
-                            )
-                            self._append_agent_transition_activity(
-                                analysis_info,
-                                "Neutral Researcher",
-                                "in_progress",
-                                summary="Neutral Researcher started the investment debate",
-                            )
-                            self._append_agent_transition_activity(
-                                analysis_info,
-                                "Research Manager",
-                                "in_progress",
-                                summary="Research Manager started moderating the investment debate",
-                            )
+                            for name in report_helpers.DEBATE_AGENTS:
+                                analysis_info["agent_statuses"][name] = "in_progress"
+                            analysis_info["current_agents"] = list(report_helpers.DEBATE_AGENTS)
+                            for name, summary in (
+                                ("Bull Researcher", "Bull Researcher started the investment debate"),
+                                ("Bear Researcher", "Bear Researcher started the investment debate"),
+                                ("Neutral Researcher", "Neutral Researcher started the investment debate"),
+                                ("Research Manager", "Research Manager started moderating the investment debate"),
+                            ):
+                                self._append_agent_transition_activity(
+                                    analysis_info, name, "in_progress", summary=summary
+                                )
                             self._persist_analysis_status(analysis_run_id)
                             _progress_log("Bull/Bear/Neutral researchers & Research Manager started")
 
@@ -1093,9 +1076,8 @@ class AnalysisService:
                     analysis_info["investment_debate_state"] = debate_state
                     
                     if "judge_decision" in debate_state and debate_state["judge_decision"]:
-                        analysis_info["agent_statuses"]["Bull Researcher"] = "completed"
-                        analysis_info["agent_statuses"]["Bear Researcher"] = "completed"
-                        analysis_info["agent_statuses"]["Research Manager"] = "completed"
+                        for name in report_helpers.DEBATE_AGENTS:
+                            analysis_info["agent_statuses"][name] = "completed"
                         analysis_info["agent_statuses"]["Trader"] = "in_progress"
                         analysis_info["current_agents"] = ["Trader"]
                         self._append_live_activity(
@@ -1112,7 +1094,7 @@ class AnalysisService:
                             summary="Trader started converting the thesis into a trading plan",
                         )
                         self._persist_analysis_status(analysis_run_id)
-                        _progress_log("Bull/Bear/Research Manager completed → Trader started")
+                        _progress_log("Bull/Bear/Neutral/Research Manager completed → Trader started")
                 
                 if "investment_plan" in chunk and chunk["investment_plan"] and "investment_plan" not in _written_reports:
                     content = chunk["investment_plan"]
