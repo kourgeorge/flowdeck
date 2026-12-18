@@ -7,7 +7,6 @@ from ...datasources.info_service_client import (
     get_news as get_news_via_service,
     get_reddit_company_social as get_reddit_company_social_via_service,
     get_global_news as get_global_news_via_service,
-    get_insider_sentiment as get_insider_sentiment_via_service,
     get_insider_transactions as get_insider_transactions_via_service,
     get_polymarket_sentiment as get_polymarket_sentiment_via_service,
     require_info_service,
@@ -235,24 +234,6 @@ def get_global_news(
     """
     require_info_service()
     return get_global_news_via_service(curr_date, look_back_days, limit, query=query)
-
-
-@tool
-def get_insider_sentiment(
-    ticker: Annotated[str, "ticker symbol for the company"],
-    curr_date: Annotated[str, "current date you are trading at, yyyy-mm-dd"],
-) -> str:
-    """
-    Retrieve insider sentiment information about a company.
-    Requires INFO_SERVICE_URL (backend). Agents work only with the backend.
-    Args:
-        ticker (str): Ticker symbol of the company
-        curr_date (str): Current date you are trading at, yyyy-mm-dd
-    Returns:
-        str: A report of insider sentiment data
-    """
-    require_info_service()
-    return get_insider_sentiment_via_service(ticker, curr_date)
 
 
 @tool
