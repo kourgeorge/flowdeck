@@ -539,8 +539,9 @@ def test_turn_whose_submit_raises_fails_and_frees_everything(chat_db, monkeypatc
     assert _release_rows(chat_db, turn_id) == 1
     assert not ChatTurnService.has_live_worker_in_process(turn_id)
     assert provider_calls == []
+    assert result["type"] == "error"
+    assert result["turn_id"] == turn_id
     if streaming:
-        assert result is None
         assert [e["type"] for e in events] == ["error"]
         assert events[0]["turn_id"] == turn_id
     else:

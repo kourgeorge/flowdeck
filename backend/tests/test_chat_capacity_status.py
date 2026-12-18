@@ -60,15 +60,14 @@ def test_unable_to_start_and_other_failures_stay_500(monkeypatch, message):
     assert "Retry-After" not in r.headers
 
 
-def test_stream_capacity_full_is_503_with_retry_after(monkeypatch):
-    # Real ChatTurnService on an in-memory DB: the capacity refusal deletes the
-    # turn and the session it created (T-581), so the stream must not answer
-    # 200 with a "started" event naming those deleted ids.
+def _real_stream_setup(monkeypatch):
+    # Real ChatTurnService on an in-memory DB, so the test sees what a refusal
+    # really deletes (T-581) rather than what a fake claims.
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
     from sqlalchemy.pool import StaticPool
 
-    from models.db_models import ChatMessage, ChatSession, ChatTurn, User
+    from models.db_models import User
     from services import chat_turn_service as chat_turn_module
     from services import token_service
 
@@ -85,8 +84,6 @@ def test_stream_capacity_full_is_503_with_retry_after(monkeypatch):
         lambda: pytest.fail("a refused turn must not call the provider"))
 
     service = chat_turn_module.ChatTurnService()
-    while service._slots.acquire(blocking=False):
-        pass
     monkeypatch.setattr(chat_router, "get_chat_turn_service", lambda: service)
 
     app = FastAPI()
@@ -98,18 +95,49 @@ def test_stream_capacity_full_is_503_with_retry_after(monkeypatch):
             yield db
 
     app.dependency_overrides[database.get_db] = _get_db
-    try:
-        r = TestClient(app).post("/api/chat/stream", json=BODY)
-    finally:
-        service._workers.shutdown(wait=True)
+    return service, SessionLocal, engine, TestClient(app)
 
-    assert r.status_code == 503
-    assert r.json()["detail"] == CAPACITY_FULL_MESSAGE
-    assert r.headers["Retry-After"] == "15"
+
+def _assert_nothing_left(service, SessionLocal):
+    from models.db_models import ChatMessage, ChatSession, ChatTurn
+    from services import token_service
+
     with SessionLocal() as db:
         assert db.query(ChatTurn).count() == 0
         assert db.query(ChatSession).count() == 0
         assert db.query(ChatMessage).count() == 0
         assert token_service.get_balance(1, db) == 100
     assert service._subscribers == {}
+
+
+def test_stream_capacity_full_is_503_with_retry_after(monkeypatch):
+    # The capacity refusal deletes the turn and the session it created, so
+    # the stream must not answer 200 with a "started" event naming those ids.
+    service, SessionLocal, engine, client = _real_stream_setup(monkeypatch)
+    while service._slots.acquire(blocking=False):
+        pass
+    try:
+        r = client.post("/api/chat/stream", json=BODY)
+    finally:
+        service._workers.shutdown(wait=True)
+
+    assert r.status_code == 503
+    assert r.json()["detail"] == CAPACITY_FULL_MESSAGE
+    assert r.headers["Retry-After"] == "15"
+    _assert_nothing_left(service, SessionLocal)
+    engine.dispose()
+
+
+def test_stream_unable_to_start_is_500_before_the_stream(monkeypatch):
+    # A worker pool shut down mid-redeploy refuses the job; that refusal also
+    # deletes the turn and its new session, so the stream must answer 500
+    # (like POST /api/chat) instead of a 200 "started" with ids that 404.
+    service, SessionLocal, engine, client = _real_stream_setup(monkeypatch)
+    service._workers.shutdown(wait=True)
+    r = client.post("/api/chat/stream", json=BODY)
+
+    assert r.status_code == 500
+    assert r.json()["detail"] == UNABLE_TO_START_MESSAGE
+    assert "Retry-After" not in r.headers
+    _assert_nothing_left(service, SessionLocal)
     engine.dispose()

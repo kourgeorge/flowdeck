@@ -31,6 +31,7 @@ from services.chat_persistence import (
 )
 from services.chat_turn_service import (
     CAPACITY_FULL_MESSAGE,
+    UNABLE_TO_START_MESSAGE,
     InsufficientChatBalance,
     ChatInvalidMessages,
     ChatTurnConflict,
@@ -597,6 +598,13 @@ async def chat(
         },
         404: {"content": {"application/json": {"example": {"detail": "Session not found"}}}},
         409: _TURN_CONFLICT_409,
+        500: {
+            "description": (
+                "The turn could not start (for example during a restart). The reserved tokens "
+                "were released and no turn or new session is kept; no event is sent."
+            ),
+            "content": {"application/json": {"example": {"detail": UNABLE_TO_START_MESSAGE}}},
+        },
         503: _CAPACITY_FULL_503,
     },
 )
@@ -635,6 +643,9 @@ async def chat_stream(
       ``GET /api/chat/turns/{turn_id}`` until it ends, then retry.
     - Returns 503 with a Retry-After header, before any event is sent, when every chat slot is busy;
       nothing is charged and no turn or new session is kept.
+    - Returns 500 "Unable to start chat; reserved tokens were released." before any event is sent
+      when the turn cannot start (for example during a restart); nothing is charged and no turn or
+      new session is kept.
     - If session_id is set: load session history, append body.messages, then persist new user + assistant messages on done.
     """
     balance = token_service.get_balance(current_user.id, db)
@@ -679,15 +690,22 @@ async def chat_stream(
         messages=messages,
         context=context,
     )
-    if isinstance(refusal, dict) and refusal.get("content") == CAPACITY_FULL_MESSAGE:
-        # The refusal already deleted the turn (and a session this request
+    if isinstance(refusal, dict):
+        # Any refusal already deleted the turn (and a session this request
         # created, T-581), so a 200 "started" event would hand out ids that
-        # 404 on poll. Answer like POST /api/chat does instead.
+        # 404 on poll. Answer like POST /api/chat does instead: busy slots are
+        # a 503 to retry, a worker pool refusing the job (shutdown, redeploy)
+        # is a 500.
         turn_service.unsubscribe(turn_id, subscriber)
+        if refusal.get("content") == CAPACITY_FULL_MESSAGE:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=CAPACITY_FULL_MESSAGE,
+                headers={"Retry-After": str(CHAT_CAPACITY_RETRY_AFTER_SECONDS)},
+            )
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=CAPACITY_FULL_MESSAGE,
-            headers={"Retry-After": str(CHAT_CAPACITY_RETRY_AFTER_SECONDS)},
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=refusal.get("content") or "Chat agent error",
         )
 
     async def event_generator() -> AsyncIterator[str]:

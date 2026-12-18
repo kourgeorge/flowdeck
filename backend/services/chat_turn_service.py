@@ -400,12 +400,13 @@ class ChatTurnService:
         messages: List[Dict[str, str]],
         context: Optional[Dict[str, Any]],
     ) -> Optional[Dict[str, Any]]:
-        """Start the turn on a worker; returns the refusal payload if every slot is busy.
+        """Start the turn on a worker; returns the refusal payload if it can't start.
 
-        The capacity refusal has already deleted the turn (and the session it
-        created), so the stream route must answer 503 instead of sending a
-        ``started`` event with ids that no longer exist. A failed start
-        returns None and is reported in-stream.
+        Both refusals (every slot busy, or the worker pool refusing the job
+        during shutdown or a redeploy) have already deleted the turn (and the
+        session it created), so the stream route must answer 503 or 500
+        instead of sending a ``started`` event with ids that no longer exist.
+        Returns None once the turn is running on a worker.
         """
         writes = self._pop_turn_writes(turn_id)
         if not self._slots.acquire(blocking=False):
@@ -422,7 +423,7 @@ class ChatTurnService:
             future.add_done_callback(lambda _future: self._slots.release())
         except Exception:
             self._slots.release()
-            self._refuse_turn(turn_id, UNABLE_TO_START_MESSAGE, publish=True, undo=writes)
+            return self._refuse_turn(turn_id, UNABLE_TO_START_MESSAGE, publish=True, undo=writes)
         return None
 
     def run_turn_sync(

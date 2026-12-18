@@ -666,7 +666,7 @@ Returns a Server-Sent Events stream. The **first** event identifies the turn so 
 data: {"type":"started","turn_id":214,"session_id":17,"status":"running"}
 ```
 
-If every chat slot is busy, the stream never starts: you get **503** `{"detail": "Chat capacity is full; reserved tokens were released."}` with `Retry-After: 15`, nothing is charged, and no turn or new session is kept.
+If every chat slot is busy, the stream never starts: you get **503** `{"detail": "Chat capacity is full; reserved tokens were released."}` with `Retry-After: 15`, nothing is charged, and no turn or new session is kept. If the turn cannot start at all (for example during a restart), the stream never starts either: you get **500** `{"detail": "Unable to start chat; reserved tokens were released."}`, with the same guarantees.
 
 Then, until the stream ends:
 
