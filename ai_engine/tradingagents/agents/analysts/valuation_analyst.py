@@ -17,7 +17,6 @@ from ..utils.agent_utils import (
 )
 from ..utils.valuation_tools import (
     calculate_multi_method_valuation,
-    calculate_valuation_summary_table,
     get_peer_comparables,
     get_growth_estimates,
     get_wacc_inputs,
@@ -213,7 +212,10 @@ class ValuationAnalysisOutput(BaseModel):
         )
     )
     valuation_summary: ValuationSummaryTable = Field(
-        description="Deterministic valuation summary generated from calculate_valuation_summary_table"
+        description=(
+            "The valuation_summary returned by calculate_multi_method_valuation, at minimum "
+            "rows and weighted_avg. Leave out rows for methods the tool left out"
+        )
     )
     valuation_bridge: ValuationBridge = Field(
         description="Deterministic bridge from current price to fair value"
@@ -255,7 +257,6 @@ def create_valuation_analyst(llm):
             get_balance_sheet,
             get_cashflow,
             get_income_statement,
-            # calculate_valuation_summary_table removed - redundant with calculate_multi_method_valuation
         ],
         prompt_builder=build_valuation_analyst_prompt,
         structured_output_class=ValuationAnalysisOutput,

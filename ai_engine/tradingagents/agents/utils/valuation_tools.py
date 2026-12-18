@@ -913,39 +913,6 @@ def calculate_valuation_summary(
 
 
 @tool
-def calculate_valuation_summary_table(
-    dcf_bear: Annotated[Optional[float], "DCF bear-case fair value per share, or null if the method was left out"],
-    dcf_base: Annotated[Optional[float], "DCF base-case fair value per share, or null if the method was left out"],
-    dcf_bull: Annotated[Optional[float], "DCF bull-case fair value per share, or null if the method was left out"],
-    pe_comps_bear: Annotated[Optional[float], "P/E comps bear-case fair value per share, or null if the method was left out"],
-    pe_comps_base: Annotated[Optional[float], "P/E comps base-case fair value per share, or null if the method was left out"],
-    pe_comps_bull: Annotated[Optional[float], "P/E comps bull-case fair value per share, or null if the method was left out"],
-    ev_ebitda_bear: Annotated[Optional[float], "EV/EBITDA bear-case fair value per share, or null if the method was left out"],
-    ev_ebitda_base: Annotated[Optional[float], "EV/EBITDA base-case fair value per share, or null if the method was left out"],
-    ev_ebitda_bull: Annotated[Optional[float], "EV/EBITDA bull-case fair value per share, or null if the method was left out"],
-) -> str:
-    """
-    Deterministically compute the valuation summary table.
-
-    Fixed method weights:
-    - DCF: 40%
-    - P/E Comps: 30%
-    - EV/EBITDA: 30%
-
-    Fixed scenario weights for each method's implied value:
-    - Bear: 25%
-    - Base: 50%
-    - Bull: 25%
-    """
-    result = calculate_valuation_summary(
-        dcf={"bear": dcf_bear, "base": dcf_base, "bull": dcf_bull},
-        pe_comps={"bear": pe_comps_bear, "base": pe_comps_base, "bull": pe_comps_bull},
-        ev_ebitda={"bear": ev_ebitda_bear, "base": ev_ebitda_base, "bull": ev_ebitda_bull},
-    )
-    return json.dumps(result, indent=2)
-
-
-@tool
 def get_growth_estimates(
     ticker: Annotated[str, "ticker symbol"],
     curr_date: Annotated[Optional[str], "current date you are trading at, yyyy-mm-dd"] = None,
