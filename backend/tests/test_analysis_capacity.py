@@ -720,3 +720,64 @@ def test_quote_lookup_failure_is_fixed_error_and_charges_nothing(runtime, monkey
     assert "internal" not in r.text
     assert _executions(rt, "SLOW") == 0
     assert _usage_rows(rt) == usage_before
+
+
+def _status_snapshot(info):
+    transitions = [
+        (a["agent"], a["status"], a["summary"])
+        for a in info.get("live_activities", [])
+        if a.get("kind") == "status" and a.get("agent")
+    ]
+    return dict(info["agent_statuses"]), list(info["current_agents"]), transitions
+
+
+@pytest.mark.parametrize("analysts, report_order", [
+    (["market"], ["market_report"]),
+    (["market", "social", "technical"], ["market_report", "sentiment_report", "technical_report"]),
+])
+def test_one_and_many_analysts_start_together_and_hand_off_to_research_manager(runtime, analysts, report_order):
+    # Pins the agent statuses the UI sees. Every analyst starts at once (the graph
+    # always runs them in parallel), and only the last selected analyst's report
+    # hands off to the Research Manager.
+    rt = runtime
+    run_id = rt.record("PAR")
+    snapshots = []
+
+    def stream():
+        info = rt.service.running_analyses[run_id]
+        snapshots.append(_status_snapshot(info))
+        for key in report_order:
+            yield {key: f"Synthetic {key}"}
+            snapshots.append(_status_snapshot(info))
+        yield dict(COMPLETE_REPORTS)
+
+    rt.streams["PAR"] = stream
+    rt.service.start_analysis("PAR", "2026-10-05", run_id, analysts=analysts)
+    rt.executor.shutdown(wait=True)
+    assert rt.execution(run_id)[0] == "completed"
+
+    names = [analysis_service.AGENT_NAMES[a] for a in analysts]
+    downstream = ["Bull Researcher", "Bear Researcher", "Neutral Researcher", "Research Manager"]
+    statuses, current, transitions = snapshots[0]
+    assert current == names
+    assert all(statuses[n] == "in_progress" for n in names)
+    assert all(statuses[n] == "pending" for n in downstream + ["Trader"])
+    assert transitions == [(n, "in_progress", f"{n} started") for n in names]
+
+    # Before the last selected analyst reports, nothing downstream has started.
+    for statuses, current, transitions in snapshots[1:-1]:
+        assert "Research Manager" not in current
+        assert statuses["Research Manager"] == "pending"
+        assert not any(t[0] == "Research Manager" for t in transitions)
+
+    statuses, current, transitions = snapshots[-1]
+    assert all(statuses[n] == "completed" for n in names)
+    assert all(statuses[n] == "in_progress" for n in downstream)
+    assert current == downstream
+    assert [t for t in transitions if t[0] in downstream] == [
+        ("Research Manager", "in_progress", "Research Manager started synthesizing the analyst reports"),
+        ("Bull Researcher", "in_progress", "Bull Researcher started the investment debate"),
+        ("Bear Researcher", "in_progress", "Bear Researcher started the investment debate"),
+        ("Neutral Researcher", "in_progress", "Neutral Researcher started the investment debate"),
+        ("Research Manager", "in_progress", "Research Manager started moderating the investment debate"),
+    ]
