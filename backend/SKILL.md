@@ -1080,7 +1080,7 @@ same brief is still being made, **503** if the digest engine is unavailable.
 ```bash
 GET    /api/digest/history/dates?days=90&timezone=America/New_York
 GET    /api/digest/history/{slot}                 # slot = "2026-08-19" or "w:2026-08-23"
-DELETE /api/digest/briefs/{execution_id}
+DELETE /api/digest/briefs/{execution_id}   # 204, 404, or 409 while the brief is still being made
 POST   /api/digest/briefs/{execution_id}/send-email
 ```
 
@@ -1332,7 +1332,7 @@ API keys do **not** work on the analysis WebSocket — its `?token=` parameter i
 | WS | `/ws/analyses/{analysis_run_id}?token=` | Yes | Live analysis progress |
 | GET | `/api/digest` | Yes | Get or generate a digest (existing brief free; new one or `fresh=true` 20 tokens) |
 | GET | `/api/digest/history/dates`, `/history/{slot}` | Yes | Past digests (free) |
-| DELETE | `/api/digest/briefs/{execution_id}` | Yes | Delete a digest |
+| DELETE | `/api/digest/briefs/{execution_id}` | Yes | Delete a digest (409 `This brief is still being made. Wait for it to finish, then delete it.`) |
 | POST | `/api/digest/briefs/{execution_id}/send-email` | Yes | Email a digest |
 | GET | `/api/digest/schedules` | Yes | Digest schedules |
 | PUT | `/api/digest/schedules/{daily_digest\|weekly_digest}` | Yes | Update a schedule |

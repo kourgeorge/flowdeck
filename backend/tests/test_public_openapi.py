@@ -338,3 +338,12 @@ def test_send_email_documents_202_404_429_503_and_its_limit():
     assert RATE_LIMITS_TEXT in spec["info"]["description"]
     row = next(line for line in API_DESCRIPTION.splitlines() if line.startswith("| 429 "))
     assert SEND_EMAIL_RATE_LIMITED_MESSAGE in row
+
+
+def test_409_row_lists_brief_and_account_delete_conflicts():
+    from routers.digest import DELETE_BRIEF_RUNNING_DETAIL
+    from services.admin_actions import OWN_ACCOUNT_RUNNING_ANALYSIS_MESSAGE
+
+    row = next(l for l in API_DESCRIPTION.splitlines() if l.startswith("| 409 |"))
+    assert DELETE_BRIEF_RUNNING_DETAIL in row
+    assert OWN_ACCOUNT_RUNNING_ANALYSIS_MESSAGE in row

@@ -146,6 +146,10 @@ DIGEST_GET_RESPONSES: Dict[Union[int, str], Dict[str, Any]] = {
 
 
 _QUOTED_DIGEST_TODAY_ONLY = '"' + DIGEST_TODAY_ONLY_DETAIL + '"'
+# Copied, not imported: routers.digest imports this module, so importing it back is circular.
+# test_409_row_lists_brief_and_account_delete_conflicts fails if these drift from the real constants.
+_QUOTED_BRIEF_RUNNING = '"This brief is still being made. Wait for it to finish, then delete it."'
+_QUOTED_ACCOUNT_RUNNING = '"One of your analyses is still running. Wait for it to finish, then delete your account."'
 _QUOTED_LOGIN_LOCK = '"' + login_limiter.LOCKED_MESSAGE + '"'
 _QUOTED_CONTACT_LOCK = '"' + CONTACT_LOCKED_MESSAGE + '"'
 _QUOTED_WIDGETS_BAD_DATE = '"' + WIDGETS_BAD_DATE_DETAIL + '"'
@@ -290,7 +294,7 @@ is insufficient.
 | 403 | Admin access required | `"Admin access required"` |
 | 403 | Signed-in session required (API key used on a session-only route) | `"This action needs a signed-in session. ..."` |
 | 404 | Ticker or resource not found | `"Ticker 'ZZZZ' not found. Check the symbol and try again."` |
-| 409 | Conflict with something already there or still running; nothing is charged | `"A turn is already running in this session"` (`POST /api/chat`, `POST /api/chat/stream`: a session runs one turn at a time) or `"Wait for the running turn to finish before deleting this session"` (`DELETE /api/chat/sessions/{session_id}`) -- poll `GET /api/chat/turns/{turn_id}` until it ends, then retry; `"Email already registered"` (`POST /api/auth/register`); `"You can follow up to 20 stocks. Remove one to add another."` (`POST /api/subscriptions`); `"Your brief for this day is still being made. Try again in a minute."` (`GET /api/digest`, with `Retry-After`) |
+| 409 | Conflict with something already there or still running; nothing is charged | `"A turn is already running in this session"` (`POST /api/chat`, `POST /api/chat/stream`: a session runs one turn at a time) or `"Wait for the running turn to finish before deleting this session"` (`DELETE /api/chat/sessions/{session_id}`) -- poll `GET /api/chat/turns/{turn_id}` until it ends, then retry; """ + _QUOTED_BRIEF_RUNNING + """ (`DELETE /api/digest/briefs/{execution_id}`) or """ + _QUOTED_ACCOUNT_RUNNING + """ (`DELETE /api/auth/account`) -- wait, then retry; `"Email already registered"` (`POST /api/auth/register`); `"You can follow up to 20 stocks. Remove one to add another."` (`POST /api/subscriptions`); `"Your brief for this day is still being made. Try again in a minute."` (`GET /api/digest`, with `Retry-After`) |
 | 422 | Invalid input | `"Invalid ticker symbol: '<SCRIPT>'"` or `"At most 100 tickers per request"` -- the `tickers=` list on `/api/tickers/widgets`, `/api/tickers/event-summaries` and `/api/tickers/events-batch` takes at most 100 symbols after removing blanks and repeats, each matching `""" + TICKER_PATTERN + """` (case-insensitive); send larger lists in chunks of 100. `/api/data/news/batch`, `/api/data/news/batch/stream` and `POST /api/data/reports/batch` follow the same rule with a cap of 50 (`"At most 50 tickers per request"`). `/api/tickers/widgets` also answers `""" + _QUOTED_WIDGETS_BAD_DATE + """` when `date=` is not a real `YYYY-MM-DD` date |
 | 429 | Too many tries (password lock, contact form limit, sign-up limit or "Email this brief" limit); wait `Retry-After` seconds | `""" + _QUOTED_LOGIN_LOCK + """` (wrong passwords on """ + _PASSWORD_LIMITED_LIST + """), `""" + _QUOTED_CONTACT_LOCK + """` (contact), `""" + _QUOTED_REGISTER_LOCK + """` (`POST /api/auth/register`, """ + str(REGISTER_RATE_LIMIT_MAX) + """ new accounts per IP per """ + str(REGISTER_RATE_LIMIT_WINDOW_SECONDS // 60) + """ minutes) or `""" + _QUOTED_SEND_EMAIL_LOCK + """` (`""" + SEND_EMAIL_ROUTE + """`) |
 | 500 | Server-side failure | e.g. analysis pipeline failed to start |
