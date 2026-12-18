@@ -20,7 +20,7 @@ from auth import (
 from config import MAJOR_TICKERS
 from models.db_models import User
 from services import login_limiter
-from services.admin_actions import AdminConflict, prepare_user_deletion
+from services.admin_actions import AdminConflict, fail_dead_chat_turns, prepare_user_deletion
 from services.email_service import send_welcome_email
 from services.subscription_service import subscribe_many
 from services.user_profile_service import ensure_profile_exists
@@ -163,8 +163,10 @@ def delete_account(user: User, password: Optional[str], db: Session, *, ip: Opti
     # Same checks as the admin delete: the cascade would remove a running
     # analysis, its one-run lock and running chat turns while the worker keeps
     # spending on LLM calls.
+    user_id = user.id
+    fail_dead_chat_turns(db, user_id)
     try:
-        user = prepare_user_deletion(db, user.id, own_account=True)
+        user = prepare_user_deletion(db, user_id, own_account=True)
     except (AdminConflict, LookupError) as exc:
         db.rollback()
         raise AuthError(404 if isinstance(exc, LookupError) else 409, str(exc)) from exc

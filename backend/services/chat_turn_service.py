@@ -242,6 +242,23 @@ class ChatTurnService:
         for turn_id in running_ids:
             self.fail_dead_turn(db, turn_id)
 
+    def fail_dead_turns_for_user(self, db: Session, user_id: int) -> None:
+        """Like fail_dead_turns, but over every session of the user.
+
+        Account deletion (own and admin) refuses while any turn is "running",
+        and the admin never opens that user's chat, so nothing else would ever
+        clear a dead turn there before a restart. Commits (or rolls back)
+        ``db``, so call it before taking the deletion row lock.
+        """
+        running_ids = [
+            row.id for row in db.query(ChatTurn.id).filter(
+                ChatTurn.user_id == user_id,
+                ChatTurn.status == "running",
+            ).all()
+        ]
+        for turn_id in running_ids:
+            self.fail_dead_turn(db, turn_id)
+
     def fail_dead_turn(self, db: Session, turn_id: int) -> bool:
         """Fail one "running" turn if no worker here owns it; True if it was failed.
 

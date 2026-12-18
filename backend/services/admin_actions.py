@@ -78,6 +78,17 @@ _OWN_ACCOUNT_MESSAGES = {
 }
 
 
+def fail_dead_chat_turns(db, user_id: int) -> None:
+    """Clear "running" chat turns no worker owns, so they don't block deletion with 409.
+
+    Must run before prepare_user_deletion: it commits or rolls back, which
+    would drop that function's row lock. Imported here to keep admin_actions
+    importable without the chat stack.
+    """
+    from services.chat_turn_service import get_chat_turn_service
+    get_chat_turn_service().fail_dead_turns_for_user(db, user_id)
+
+
 def prepare_user_deletion(db, user_id: int, *, own_account: bool = False):
     """Run every check that must pass before a user row may be deleted.
 
@@ -112,6 +123,7 @@ def prepare_user_deletion(db, user_id: int, *, own_account: bool = False):
 def delete_user(db, user_id: int, actor_id: int):
     if user_id == actor_id:
         raise AdminConflict("You cannot delete your own administrator account")
+    fail_dead_chat_turns(db, user_id)
     user = prepare_user_deletion(db, user_id)
     db.delete(user)
     db.commit()
