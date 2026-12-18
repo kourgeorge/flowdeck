@@ -217,8 +217,8 @@ def main() -> None:
         _report_takeaways,
         analysis_run_id=analysis_run_id,
     )
-    _build_report_json = functools.partial(
-        report_helpers.build_report_json,
+    _build_saved_report = functools.partial(
+        report_helpers.build_saved_report,
         analysis_date=analysis_date,
         generated_at=generated_at,
         models_used=models_used,
@@ -232,19 +232,17 @@ def main() -> None:
     def _write_report(key, content, score, label, llm_usage=None, resources=None, chunk=None, **extra):
         try:
             takeaways = _get_or_extract_takeaways(key, content, chunk)
-            data = _build_report_json(content, score, label, takeaways, **extra)
-            meta = data.get("metadata", {})
-            meta.update({k: v for k, v in data.items() if k not in ("metadata", "content")})
-            report_helpers.apply_llm_usage(meta, llm_usage)
-            if resources is not None:
-                meta["resources"] = resources
-            meta["agent_steps"] = _get_report_agent_steps(chunk, key)
-            save_report(
-                analysis_run_id,
-                key,
-                content=data.get("content", ""),
-                metadata=meta,
+            saved_content, meta = _build_saved_report(
+                content,
+                score,
+                label,
+                takeaways,
+                llm_usage=llm_usage,
+                resources=resources,
+                agent_steps=_get_report_agent_steps(chunk, key),
+                **extra,
             )
+            save_report(analysis_run_id, key, content=saved_content, metadata=meta)
             logger.info("Report saved ticker=%s analysis_run_id=%s report_type=%s", ticker, analysis_run_id, key)
         except Exception as e:
             logger.exception("Failed to save report ticker=%s report_type=%s error=%s", ticker, key, e)

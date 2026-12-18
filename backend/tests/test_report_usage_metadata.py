@@ -55,3 +55,51 @@ def test_standalone_write_report_stores_per_call(monkeypatch, tmp_path):
     assert meta["per_call"] == _PER_CALL
     assert meta["total_tokens"] == 10
     assert meta["cost_usd"] == 0.002
+
+
+def test_build_saved_report_sets_usage_resources_and_steps():
+    from services.analysis_report_helpers import build_saved_report
+
+    steps = [{"agent": "Trader", "step": 1}]
+    resources = [{"title": "10-K"}]
+    content, meta = build_saved_report(
+        "Plan text",
+        4,
+        "Conviction",
+        ["one", "", "two"],
+        llm_usage=_USAGE,
+        resources=resources,
+        agent_steps=steps,
+        analysis_date="2026-03-01",
+        generated_at="2026-03-01T10:00:00",
+        models_used={"deep_think": "m"},
+        event_score=2.5,
+        skipped=None,
+    )
+
+    assert content == "Plan text"
+    assert meta == {
+        "score_label": "Conviction",
+        "analysis_date": "2026-03-01",
+        "generated_at": "2026-03-01T10:00:00",
+        "models_used": {"deep_think": "m"},
+        "score": 4,
+        "key_takeaways": ["one", "two"],
+        "event_score": 2.5,
+        **_USAGE,
+        "resources": resources,
+        "agent_steps": steps,
+    }
+
+
+def test_build_saved_report_leaves_out_resources_when_none():
+    from services.analysis_report_helpers import build_saved_report
+
+    content, meta = build_saved_report(
+        None, None, None, [],
+        agent_steps=[],
+        analysis_date="d", generated_at="g", models_used={},
+    )
+    assert content == ""
+    assert "resources" not in meta and "per_call" not in meta
+    assert meta["agent_steps"] == [] and meta["score_label"] == "Score"

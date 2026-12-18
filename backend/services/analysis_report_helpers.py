@@ -102,6 +102,44 @@ def build_report_json(
     return {"metadata": meta, "content": content or ""}
 
 
+def build_saved_report(
+    content,
+    score,
+    score_label,
+    key_takeaways_list,
+    *,
+    llm_usage: Optional[Dict[str, Any]] = None,
+    resources: Optional[List[Dict[str, Any]]] = None,
+    agent_steps: Optional[List[Dict[str, Any]]] = None,
+    analysis_date,
+    generated_at,
+    models_used,
+    **extra,
+) -> Tuple[str, Dict[str, Any]]:
+    """Return (content, metadata) exactly as both runners pass them to save_report.
+
+    Each runner's _write_report used to assemble this by hand, and the copies drifted
+    (the standalone one dropped per_call). resources=None means "leave the key out",
+    while agent_steps is always stored, matching what both copies did.
+    """
+    data = build_report_json(
+        content,
+        score,
+        score_label,
+        key_takeaways_list,
+        analysis_date=analysis_date,
+        generated_at=generated_at,
+        models_used=models_used,
+        **extra,
+    )
+    meta = data["metadata"]
+    apply_llm_usage(meta, llm_usage)
+    if resources is not None:
+        meta["resources"] = resources
+    meta["agent_steps"] = agent_steps
+    return data["content"], meta
+
+
 def build_investment_plan_metadata(
     chunk: Dict[str, Any],
     content,

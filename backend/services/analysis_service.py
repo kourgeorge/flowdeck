@@ -886,8 +886,8 @@ class AnalysisService:
                 "quick_think": graph.config.get("quick_think_llm", "unknown"),
             }
 
-            _build_report_json = functools.partial(
-                report_helpers.build_report_json,
+            _build_saved_report = functools.partial(
+                report_helpers.build_saved_report,
                 analysis_date=analysis_date,
                 generated_at=generated_at,
                 models_used=models_used,
@@ -922,20 +922,23 @@ class AnalysisService:
             def _write_report(key, content, score, label, llm_usage=None, resources=None, chunk=None, **extra):
                 try:
                     takeaways = _get_or_extract_takeaways(key, content, chunk)
-                    data = _build_report_json(content, score, label, takeaways, **extra)
-                    meta = data.get("metadata", {})
-                    meta.update({k: v for k, v in data.items() if k not in ("metadata", "content")})
-                    report_helpers.apply_llm_usage(meta, llm_usage)
-                    if resources is not None:
-                        meta["resources"] = resources
                     report_agent_steps = _get_report_agent_steps(chunk, key)
-                    meta["agent_steps"] = report_agent_steps
+                    saved_content, meta = _build_saved_report(
+                        content,
+                        score,
+                        label,
+                        takeaways,
+                        llm_usage=llm_usage,
+                        resources=resources,
+                        agent_steps=report_agent_steps,
+                        **extra,
+                    )
                     if report_agent_steps:
                         self._append_live_trace_steps(analysis_info, report_agent_steps)
                     save_report(
                         analysis_info["analysis_run_id"],
                         key,
-                        content=data.get("content", ""),
+                        content=saved_content,
                         metadata=meta,
                     )
                     logger.info(
@@ -943,7 +946,7 @@ class AnalysisService:
                         analysis_run_id, analysis_info["ticker"], key,
                     )
                     if write_reports_to_results:
-                        _write_report_to_filesystem(key, data.get("content", ""), analysis_info["report_dir"])
+                        _write_report_to_filesystem(key, saved_content, analysis_info["report_dir"])
                 except Exception as e:
                     logger.exception(
                         "Failed to save report analysis_run_id=%s report_type=%s error=%s",
