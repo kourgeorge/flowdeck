@@ -311,18 +311,7 @@ def main() -> None:
                             llm_usage=report_usage.get(key),
                             resources=_get_report_resources(chunk, key),
                             chunk=chunk,
-                            fair_value_bear=chunk.get("fair_value_bear") if key == "valuation_report" else None,
-                            fair_value_base=chunk.get("fair_value_base") if key == "valuation_report" else None,
-                            fair_value_bull=chunk.get("fair_value_bull") if key == "valuation_report" else None,
-                            current_discount_pct=chunk.get("current_discount_pct") if key == "valuation_report" else None,
-                            valuation_conviction=chunk.get("valuation_conviction") if key == "valuation_report" else None,
-                            valuation_key_assumptions=chunk.get("valuation_key_assumptions") if key == "valuation_report" else None,
-                            valuation_summary=chunk.get("valuation_summary") if key == "valuation_report" else None,
-                            valuation_bridge=chunk.get("valuation_bridge") if key == "valuation_report" else None,
-                            valuation_sensitivity=chunk.get("valuation_sensitivity") if key == "valuation_report" else None,
-                            dcf=chunk.get("dcf") if key == "valuation_report" else None,
-                            pe_comps=chunk.get("pe_comps") if key == "valuation_report" else None,
-                            ev_ebitda=chunk.get("ev_ebitda") if key == "valuation_report" else None,
+                            **report_helpers.valuation_extra(chunk, key),
                         )
                         _written_reports.add(key)
                         _progress_log(f"{agent} completed → {key} saved")

@@ -149,6 +149,36 @@ def build_investment_plan_metadata(
     return recommendation, confidence, meta
 
 
+# Valuation Analyst outputs copied from the graph chunk into the valuation_report's
+# metadata. Both runners read this one list so a new field can't be saved by
+# analysis_service and silently dropped by the standalone runner (or the reverse).
+VALUATION_REPORT_FIELDS: Tuple[str, ...] = (
+    "fair_value_bear",
+    "fair_value_base",
+    "fair_value_bull",
+    "current_discount_pct",
+    "valuation_conviction",
+    "valuation_key_assumptions",
+    "valuation_summary",
+    "valuation_bridge",
+    "valuation_sensitivity",
+    "dcf",
+    "pe_comps",
+    "ev_ebitda",
+)
+
+
+def valuation_extra(chunk: Dict[str, Any], key: str) -> Dict[str, Any]:
+    """Valuation fields to pass to _write_report for `key`; empty unless it is valuation_report.
+
+    build_report_json drops None extras, so returning {} for other reports matches the
+    old hand-written calls that passed each field as None.
+    """
+    if key != "valuation_report":
+        return {}
+    return {field: chunk.get(field) for field in VALUATION_REPORT_FIELDS}
+
+
 def trader_report_kwargs(chunk: Dict[str, Any], event_meta: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Keyword arguments both runners pass to _write_report for trader_investment_plan.
 
