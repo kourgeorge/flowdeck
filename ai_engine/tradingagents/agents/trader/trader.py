@@ -333,19 +333,15 @@ def _tps_sanity_warnings(
     # a "long" plan next to a SELL call (or a plan for MSFT on an ACME report) was
     # published with a "Copy JSON" button. HOLD has no side rule: holding a long or
     # waiting for a short are both fine.
-    rec = str(recommendation or "").strip().upper()
-    if rec == "SELL" and side == "long":
-        warnings.append("plan side long contradicts SELL")
-    elif rec == "BUY" and side == "short":
-        warnings.append("plan side short contradicts BUY")
     # The headline users see is the Research Manager's call, not the Trader's (the report
     # and signal code read state["recommendation"] first), so a Trader that flipped to BUY
-    # got a long plan published next to a SELL headline. Same HOLD exemption as above.
-    manager_rec = str(manager_recommendation or "").strip().upper()
-    if manager_rec == "SELL" and side == "long":
-        warnings.append("plan side long contradicts the Research Manager's SELL")
-    elif manager_rec == "BUY" and side == "short":
-        warnings.append("plan side short contradicts the Research Manager's BUY")
+    # got a long plan published next to a SELL headline: check both calls.
+    for call, whose in ((recommendation, ""), (manager_recommendation, "the Research Manager's ")):
+        call = str(call or "").strip().upper()
+        if call == "SELL" and side == "long":
+            warnings.append(f"plan side long contradicts {whose}SELL")
+        elif call == "BUY" and side == "short":
+            warnings.append(f"plan side short contradicts {whose}BUY")
     plan_ticker = str(getattr(plan, "instrument", "") or "").strip().upper()
     report_ticker = str(ticker or "").strip().upper()
     if report_ticker and not _same_ticker(plan_ticker, report_ticker):
