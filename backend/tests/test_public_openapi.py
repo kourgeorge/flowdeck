@@ -362,6 +362,7 @@ def test_chat_docs_price_by_llm_tokens_and_list_capacity_503():
 
     row = next(l for l in API_DESCRIPTION.splitlines() if l.startswith("| 503 |"))
     assert CAPACITY_FULL_MESSAGE in row
+    assert "`POST /api/chat/stream`" in row
 
 
 def test_chat_stream_docs_list_capacity_503():

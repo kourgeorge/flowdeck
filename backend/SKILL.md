@@ -1326,8 +1326,8 @@ API keys do **not** work on the analysis WebSocket — its `?token=` parameter i
 | POST | `/api/subscriptions` | Yes | Subscribe (`ticker`, `email_updates`); 409 past 20 stocks |
 | PATCH | `/api/subscriptions/{ticker}` | Yes | Update subscription preferences |
 | DELETE | `/api/subscriptions/{ticker}` | Yes | Unsubscribe (204) |
-| POST | `/api/chat` | Yes | Chat with AI analyst (variable tokens); 409 if the session's turn is still running |
-| POST | `/api/chat/stream` | Yes | Chat with SSE streaming (variable tokens); 409 if the session's turn is still running |
+| POST | `/api/chat` | Yes | Chat with AI analyst (variable tokens); 409 if the session's turn is still running; 503 + Retry-After when every chat slot is busy |
+| POST | `/api/chat/stream` | Yes | Chat with SSE streaming (variable tokens); 409 if the session's turn is still running; 503 + Retry-After when every chat slot is busy |
 | GET/POST | `/api/chat/sessions` | Yes | List / create chat sessions |
 | GET/DELETE | `/api/chat/sessions/{id}` | Yes | Session history / delete (204, or 409 while a turn is running) |
 | GET | `/api/chat/turns/{turn_id}` | Yes | Poll a turn's status |
