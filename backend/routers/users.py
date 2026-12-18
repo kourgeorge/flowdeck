@@ -18,6 +18,7 @@ from auth import SESSION_REQUIRED_MESSAGE, get_current_user_session_only
 from config import get_frontend_url
 from database import get_db
 from models.db_models import User, OAuthState
+from routers._password_lock import password_locked_http, password_locked_response
 from services import login_limiter
 from services.admin_actions import OWN_ACCOUNT_RUNNING_ANALYSIS_MESSAGE
 from services.rate_window import SlotLimit, client_ip
@@ -66,7 +67,7 @@ def _error_example(description: str, detail: str) -> dict:
 
 def _auth_error_to_http(e: AuthError) -> HTTPException:
     if isinstance(e, PasswordTriesLocked):
-        return HTTPException(status_code=e.status_code, detail=e.detail, headers={"Retry-After": str(e.retry_after)})
+        return password_locked_http(e.retry_after, e.detail)
     return HTTPException(status_code=e.status_code, detail=e.detail)
 
 
@@ -113,15 +114,12 @@ def _register_undo(ip: str) -> None:
 REGISTER_RESPONSES = {
     400: _error_example("The password is too short or too long.", "Password must be at least 6 characters"),
     409: _error_example("An account with this email already exists.", "Email already registered"),
-    429: {
-        **_error_example(
-            f"Too many new accounts from this address ({REGISTER_RATE_LIMIT_MAX} per "
-            f"{REGISTER_RATE_LIMIT_WINDOW_SECONDS // 60} minutes). "
-            "Wait the number of seconds in the Retry-After header.",
-            REGISTER_RATE_LIMITED_MESSAGE,
-        ),
-        "headers": {"Retry-After": {"description": "Seconds to wait before trying again.", "schema": {"type": "integer"}}},
-    },
+    429: password_locked_response(
+        f"Too many new accounts from this address ({REGISTER_RATE_LIMIT_MAX} per "
+        f"{REGISTER_RATE_LIMIT_WINDOW_SECONDS // 60} minutes). "
+        "Wait the number of seconds in the Retry-After header.",
+        REGISTER_RATE_LIMITED_MESSAGE,
+    ),
 }
 
 
@@ -133,11 +131,7 @@ def register(req: RegisterRequest, request: Request, db: Session = Depends(get_d
     # no account and sends no welcome email.
     wait = _register_try_begin(ip)
     if wait is not None:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=REGISTER_RATE_LIMITED_MESSAGE,
-            headers={"Retry-After": str(wait)},
-        )
+        raise password_locked_http(wait, REGISTER_RATE_LIMITED_MESSAGE)
     try:
         token, user_id, email = auth_register(req.email, req.password, db)
     except AuthError as e:
@@ -151,14 +145,10 @@ def register(req: RegisterRequest, request: Request, db: Session = Depends(get_d
 
 LOGIN_RESPONSES = {
     401: _error_example("Wrong email or password.", "Invalid email or password"),
-    429: {
-        **_error_example(
-            "Too many failed tries for this email (10) or from this address (30) in 15 minutes. "
-            "Wait the number of seconds in the Retry-After header.",
-            login_limiter.LOCKED_MESSAGE,
-        ),
-        "headers": {"Retry-After": {"description": "Seconds to wait before trying again.", "schema": {"type": "integer"}}},
-    },
+    429: password_locked_response(
+        "Too many failed tries for this email (10) or from this address (30) in 15 minutes. "
+        "Wait the number of seconds in the Retry-After header."
+    ),
 }
 
 
@@ -172,11 +162,7 @@ def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
     # wrong passwords can't all see "not locked" before any is counted.
     wait = login_limiter.try_begin(req.email, ip)
     if wait is not None:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=login_limiter.LOCKED_MESSAGE,
-            headers={"Retry-After": str(wait)},
-        )
+        raise password_locked_http(wait)
     try:
         token, user_id, email = auth_login(req.email, req.password, db)
     except AuthError as e:
@@ -205,14 +191,10 @@ DELETE_ACCOUNT_RESPONSES = {
         "Nothing was deleted: an analysis or chat is still running, or this is the last administrator.",
         OWN_ACCOUNT_RUNNING_ANALYSIS_MESSAGE,
     ),
-    429: {
-        **_error_example(
-            "Too many wrong passwords for this email (10, shared with login) or from this address (30) "
-            "in 15 minutes. Nothing was deleted. Wait the number of seconds in the Retry-After header.",
-            login_limiter.LOCKED_MESSAGE,
-        ),
-        "headers": LOGIN_RESPONSES[429]["headers"],
-    },
+    429: password_locked_response(
+        "Too many wrong passwords for this email (10, shared with login) or from this address (30) "
+        "in 15 minutes. Nothing was deleted. Wait the number of seconds in the Retry-After header."
+    ),
 }
 
 
